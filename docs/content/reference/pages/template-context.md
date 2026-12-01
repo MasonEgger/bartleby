@@ -44,6 +44,7 @@ It is the `Page` object itself, so every attribute is reachable in a template.
 | `taxonomy_links` | dict of lists | The same terms as links. Each entry has `term` and `url`, for example `{"tags": [{"term": "python", "url": "/blog/tags/python/"}]}`. A post in a content type links to that type's term page, which lists its siblings. A page outside any content type links to the global term page. `url` is null when the term has no page, so check it before building an anchor. |
 | `custom_metadata` | dict | Front matter fields that are neither standard nor taxonomy names |
 | `toc` | list | Table of contents entries from the Markdown render |
+| `asset_usage` | dict of bools | Which bundled assets the page needs, read from its rendered HTML. `uses_math` is `true` when the page holds math, so a theme loads KaTeX only where it is used. |
 | `previous`, `next` | Page or null | Neighbors in navigation order |
 | `content_type_name` | string or null | The page's content type |
 | `draft` | bool | The draft flag |

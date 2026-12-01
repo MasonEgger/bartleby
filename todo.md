@@ -21,14 +21,14 @@ Mirrors plan.md. Check sub-steps as execute-plan completes them; a step is done 
 ## Section 2: The bundled typesetter and table sorter
 
 ### Step 3: Per-page asset loading and KaTeX for math (feature)
-- [ ] 1. RED: new tests/test_asset_loading.py: uses_math set on math page, false otherwise; math page HTML includes vendored KaTeX from local static, non-math page neither; no external host referenced
-- [ ] 2. Document: usage-flag helper docstring; ACKNOWLEDGMENTS KaTeX (MIT, version, loaded only on math pages)
-- [ ] 3. GREEN: flag helper (uses_math, one line per later flag) from rendered HTML; module-count pins if it is a new module; vendor KaTeX under base/static; conditional include in base.html with auto-render for arithmatex delimiters
-- [ ] 4. RED: integration (tour carries uses_math + KaTeX assets; home does not)
-- [ ] 5. GREEN: wire into build.py
-- [ ] 6. REFACTOR: one flag helper reused by Steps 4 to 7, 13, and 14
-- [ ] 7. Document: CLAUDE.md asset-loading helper + base KaTeX
-- [ ] 8. Verify: detection both ways + no-CDN + just check
+- [x] 1. RED: new tests/test_asset_loading.py: uses_math set on math page, false otherwise; math page HTML includes vendored KaTeX from local static, non-math page neither; no external host referenced
+- [x] 2. Document: usage-flag helper docstring; ACKNOWLEDGMENTS KaTeX (MIT, version, loaded only on math pages)
+- [x] 3. GREEN: flag helper (uses_math, one line per later flag) from rendered HTML; module-count pins if it is a new module; vendor KaTeX under base/static; conditional include in base.html with auto-render for arithmatex delimiters
+- [x] 4. RED: integration (tour carries uses_math + KaTeX assets; home does not)
+- [x] 5. GREEN: wire into build.py
+- [x] 6. REFACTOR: one flag helper reused by Steps 4 to 7, 13, and 14
+- [x] 7. Document: CLAUDE.md asset-loading helper + base KaTeX
+- [x] 8. Verify: detection both ways + no-CDN + just check
 
 ### Step 4: tablesort for data tables (feature)
 - [ ] 1. RED: uses_tables set on table page, false otherwise and for a highlighttable-only page; table page includes vendored tablesort from local static, prose page does not; no external host

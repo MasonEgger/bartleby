@@ -520,6 +520,30 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     state.output_dir.chmod(0o777 & ~_current_umask())
 
 
+#: Maps each per-page asset-usage flag to the substring whose presence in the
+#: rendered body HTML means the page uses that feature. Steps 4 through 14 each
+#: add one entry so a bundled script or stylesheet loads only where it is needed.
+_ASSET_USAGE_NEEDLES: dict[str, str] = {
+    "uses_math": "arithmatex",
+}
+
+
+def asset_usage_flags(html: str) -> dict[str, bool]:
+    """Decide which bundled assets a page needs from its rendered body HTML.
+
+    A flag is True when its needle appears in the page's already-rendered HTML,
+    so a theme template gates a bundled script or stylesheet on the matching flag
+    and loads it only on a page that uses the feature. The flags are computed in
+    one scan here; later build steps extend them by adding a needle rather than
+    adding a parallel scan.
+
+    :param html: The page's rendered body HTML.
+    :returns: A mapping of flag name (``uses_math`` and the flags later steps add)
+        to whether the page uses that feature.
+    """
+    return {flag: needle in html for flag, needle in _ASSET_USAGE_NEEDLES.items()}
+
+
 def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
     """Phase 3a: render every page's Markdown body to HTML and resolve cross-references.
 
@@ -566,6 +590,7 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
             )
             page.rendered_content = html_content
             page.toc = rendered.toc_tokens
+            page.asset_usage = asset_usage_flags(html_content)
         except (ShortcodeError, ValueError) as exc:
             page_errors.append(PageError(file_path=str(page.source_path), message=str(exc)))
             continue

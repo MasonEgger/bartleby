@@ -15,6 +15,8 @@ _LIBRARY_FOR_FILE = {
     "alpine.min.js": ("Alpine.js", "MIT"),
     "htmx.min.js": ("htmx", "Zero-Clause BSD"),
     "lunr.min.js": ("lunr.js", "MIT"),
+    "katex.min.js": ("KaTeX", "MIT"),
+    "katex-auto-render.min.js": ("KaTeX", "MIT"),
 }
 
 _PACK_ENTRIES = {
@@ -29,6 +31,7 @@ _REQUIRED_ENTRIES = (
     "Alpine.js",
     "htmx",
     "lunr.js",
+    "KaTeX",
     "Tailwind CSS",
     "modern-normalize",
     "Octicons",

@@ -54,6 +54,11 @@ The full notices that their licenses require are reproduced under Notices below.
   https://github.com/tailwindlabs/tailwindcss.
   The compiled CSS also carries Tailwind's preflight reset, which is derived from modern-normalize (MIT, Copyright Nicolas Gallagher, Jonathan Neal, and Sindre Sorhus, https://github.com/sindresorhus/modern-normalize).
   Compatible: MIT into MIT.
+- **KaTeX 0.16.11**, `themes/base/static/css/katex.min.css`, `themes/base/static/js/katex.min.js`, the auto-render contrib script as `themes/base/static/js/katex-auto-render.min.js`, and the 20 woff2 fonts in `themes/base/static/css/fonts/`.
+  MIT, Copyright 2013-2020 Khan Academy and other contributors.
+  https://github.com/KaTeX/KaTeX.
+  Compatible: MIT into MIT.
+  The files are the unmodified upstream dist, renamed only for the auto-render script; Bartleby bundles them and loads them from the site's own static path only on a page that holds math, so no CDN is ever requested.
 
 ## Adapted Code and Assets
 

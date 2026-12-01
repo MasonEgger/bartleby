@@ -53,6 +53,14 @@
   <link rel="stylesheet" href="/css/click_to_load.css">
   <script defer src="/js/click_to_load.js"></script>
   {% endif %}
+  {# Bundled KaTeX loads only on a page whose rendered body holds an arithmatex element
+     (the uses_math flag), so a page without math fetches no typesetter and no fonts. #}
+  {% if page is defined and page.asset_usage and page.asset_usage.get('uses_math') %}
+  <link rel="stylesheet" href="/css/katex.min.css">
+  <script defer src="/js/katex.min.js"></script>
+  <script defer src="/js/katex-auto-render.min.js"></script>
+  <script defer src="/js/math.js"></script>
+  {% endif %}
   <script defer src="/js/alpine.min.js"></script>
   <script defer src="/js/htmx.min.js"></script>
   <script defer src="/js/lunr.min.js"></script>

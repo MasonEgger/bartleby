@@ -86,6 +86,9 @@ class Page:
     toc: list[Any] = field(default_factory=list)
     #: Taxonomy name to the page's terms as links, filled at template-context build time.
     taxonomy_links: dict[str, list[TermLink]] = field(default_factory=dict)
+    #: Per-page bundled-asset usage flags (``uses_math`` and the flags later steps add),
+    #: computed from the rendered body so a theme template loads an asset only where used.
+    asset_usage: dict[str, bool] = field(default_factory=dict)
 
     @property
     def content(self) -> str:

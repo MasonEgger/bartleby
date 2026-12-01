@@ -269,10 +269,56 @@ def test_scrivener_muted_pins() -> None:
 
 
 def test_scrivener_focus_ring_meets_the_non_text_floor() -> None:
-    """The margin accent draws the focus ring; in dark mode it is mixed 40% toward #c2d6ff."""
+    """The margin accent draws the focus ring; in dark mode it is mixed 40% toward #cfeccf."""
     light_ring = _token("sc-margin", css_path=SCRIVENER_CSS)
-    dark_ring = mix(_token("sc-margin", dark=True, css_path=SCRIVENER_CSS), "#c2d6ff", 0.4)
+    dark_ring = mix(_token("sc-margin", dark=True, css_path=SCRIVENER_CSS), "#cfeccf", 0.4)
     assert contrast(light_ring, _token("sc-paper", css_path=SCRIVENER_CSS)) >= AA_NON_TEXT
     assert (
         contrast(dark_ring, _token("sc-paper", dark=True, css_path=SCRIVENER_CSS)) >= AA_NON_TEXT
     )
+
+
+# The forest-green accent (--sc-link, same hue as --sc-margin) prints as link text on the
+# page and its surfaces, and as the fence label. Each pair holds AA text contrast. Dark mode
+# lifts the accent 40% toward a pale green (#cfeccf), matching the dark block of tailwind.css.
+
+
+def _scrivener_accent(*, dark: bool) -> dict[str, str]:
+    ink = _token("sc-ink", dark=dark, css_path=SCRIVENER_CSS)
+    paper = _token("sc-paper", dark=dark, css_path=SCRIVENER_CSS)
+    accent = _token("sc-link", dark=dark, css_path=SCRIVENER_CSS)
+    if dark:
+        accent = mix(accent, "#cfeccf", 0.4)
+    return {
+        "accent": accent,
+        "paper": paper,
+        "surface": mix(ink, paper, _mix_share("sc-surface", dark=dark, css_path=SCRIVENER_CSS)),
+        # The .code-label ground is ink 8% over paper (the background in tailwind.css).
+        "label_bg": mix(ink, paper, 0.08),
+    }
+
+
+# Each entry: (name, background token, light ratio, dark ratio). The ratios are the computed
+# values rounded to two places, so a palette edit that moves a pair shows up here beside AA.
+_SCRIVENER_ACCENT_PAIRS = [
+    ("link_on_paper", "paper", 6.36, 7.81),
+    ("link_on_surface", "surface", 5.88, 7.00),
+    ("label_on_label_bg", "label_bg", 5.46, 6.47),
+]
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+@pytest.mark.parametrize(
+    ("pair", "background", "light_ratio", "dark_ratio"),
+    _SCRIVENER_ACCENT_PAIRS,
+    ids=[entry[0] for entry in _SCRIVENER_ACCENT_PAIRS],
+)
+def test_scrivener_accent_pairs_meet_aa(
+    pair: str, background: str, light_ratio: float, dark_ratio: float, *, dark: bool
+) -> None:
+    """The forest-green links and fence label clear 4.5:1 on every ground, at the pinned ratio."""
+    mode = _scrivener_accent(dark=dark)
+    ratio = contrast(mode["accent"], mode[background])
+    expected = dark_ratio if dark else light_ratio
+    assert ratio >= AA_TEXT, f"{pair} {'dark' if dark else 'light'} is {ratio:.2f}:1"
+    assert round(ratio, 2) == pytest.approx(expected, abs=0.005), f"{pair} is {ratio:.2f}:1"

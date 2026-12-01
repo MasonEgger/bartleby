@@ -162,6 +162,10 @@ The themes reference documents the three-column layout, `nav.toc-fold`, and the 
 
 ### Changed
 
+Scrivener's accent moved from blue to forest green, the same hue material uses, and the fence label now carries it.
+Each pair holds AA text contrast, and `tests/test_theme_contrast.py` pins the new ratios.
+Both themes now render a fence environment's name as a tab welded to the block's top-right edge, lifted onto the page ground so it reads as a label outside the code and never collides with the Copy button.
+
 Material prose links are underlined at all times, since the link green is 2.27:1 against the body text, under the 3:1 a color-only link needs.
 Material's muted text moved from a 62% to a 68% mix of text into page, and faint from 38% to 50%, so secondary copy clears 4.5:1 on every surface and the line-number gutter uses muted; header nav links are no longer faded to 80%.
 Material honors `prefers-reduced-motion` for every transition, as scrivener already did.

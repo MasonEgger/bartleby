@@ -2,6 +2,8 @@
 
 ## Recent
 <!-- 10 most recent lessons, newest first -->
+- A theme token used as link text must clear WCAG AA on every ground it prints on, not just the page background: scrivener's `a{}` puts `--sc-link` on washed admonitions and the ink-8% fence-label strip, so the plan's forest green `#1f801f` (4.14 on the label) had to darken to `#1a6b1a`; compute the ratios with a script before adopting a literal hex (2026-12-01)
+- `pre { overflow-x: auto }` computes overflow-y to auto too, so it clips on both axes and a code-block edge tab cannot ride above the block; weld the tab to the top-right corner inside a reserved top band and shift the Copy button left to clear it (2026-12-01)
 - A generated plan gets a structure check before it is reported as written: every Task step has sub-steps 1 to 5 and every Feature step 1 to 8 inside its `text` fence, and todo.md has one checkbox per sub-step. The first Goal 10 draft shipped seven Task steps with no "3. Do the work" block and the report did not say so (2026-11-30)
 - A plan section that waits on another repo's release names a guess. Before the run starts, read the released docs and CHANGELOG, re-verify the dependency floors, and rewrite the section against the real contracts; markwright moved from 0.3.0 to 0.5.0 while the Goal 10 plan still said "the markwright release" (2026-11-30)
 - Render the markup a plan step claims exists before writing the step. The Goal 10 draft said highlighted code already carried line anchors; a `linenums="1"` fence in fact renders an unstyled `<table class="highlighttable">` until `pymdownx.highlight` gets `anchor_linenums`, `line_spans`, and `linenums_style: pymdownx-inline` (2026-11-30)
@@ -10,8 +12,6 @@
 - A tree-node dataclass with `parent` and `children` fields needs `eq=False`: `list.index(node)` compares siblings with the generated `__eq__`, which recurses through the links until `RecursionError`. Identity is the equality a tree wants (2026-10-14)
 - Python-Markdown carries no source positions, so a finding on rendered HTML maps back to a line by searching `page.raw_content` for a distinctive needle (image file name, heading text, href) and adding the front-matter offset, computed as `text[: len(text) - len(raw_content)].count("\n")` from the file (2026-10-14)
 - A command that reads rendered HTML (lint) must render through the build's own phase (`build.render_content`), not a private loop: the private loop in `_cmd_lint` skipped plugin hooks and the theme's icon dirs, so its HTML differed from what the build embeds (2026-10-14)
-- Prose in a generated skill is parsed too: `test_every_command_in_every_skill_parses_against_the_real_cli` runs every `bartleby ...` code span through argparse, so an example must be a real invocation (`--skip orphaned-page`), never a placeholder like `--rules IDS` (2026-10-14)
-- The accessibility pass repairs markwright's embed strings by substitution, so a raw `<iframe src="https://www.youtube.com/embed/...">` in content also gets a title; a lint fixture for a missing iframe title needs a different src (2026-10-14)
 
 ## Architecture
 - Two sibling modules that need each other's types (`linting` runs `linting_a11y`, which builds `Finding`) get a leaf module for the shared shapes (`lint_rules.py`: `Rule`, `Finding`); the runner re-exports them so importers keep their path. A function-local import to dodge the cycle is the pattern lessons.md already refused on 2026-10-12 (2026-10-14)
@@ -171,6 +171,8 @@
 - A docs line that quotes a command's count (`Ejected theme 'scrivener' (56 files)`, `34 modules`) drifts with every added file; pin each one with a test that runs the command or lists the directory and compares to the quoted number (2026-10-13)
 
 ## Design
+- A theme token used as link text must clear WCAG AA on every ground it prints on, not just the page background: scrivener's `a{}` puts `--sc-link` on washed admonitions and the ink-8% fence-label strip, so the plan's forest green `#1f801f` (4.14 on the label) had to darken to `#1a6b1a`; compute the ratios with a script before adopting a literal hex (2026-12-01)
+- `pre { overflow-x: auto }` computes overflow-y to auto too, so it clips on both axes and a code-block edge tab cannot ride above the block; weld the tab to the top-right corner inside a reserved top band and shift the Copy button left to clear it (2026-12-01)
 - Fading white text to 80% opacity on a 5:1 colored bar drops it to 3.8:1; that one rule was 88 of material's 132 axe nodes. Mark nav state with a background or an inset underline, never by dimming the text (2026-10-14)
 - A pure green that passes 4.5:1 under white text or on white paper needs its green channel at or below about 137; CSS forestgreen (`#228b22`) is at 139 and lands at 4.39:1. So an accent cannot be a lighter green than the primary in light mode: pick a softer green at the same lightness (`#2e7d32`) and give dark mode its own literal lighter greens (2026-10-14)
 - A colored rule on the left edge plus a tinted box is the generic callout kit; when a syntax has an upstream reference (do-markdownit for markwright), read its `styles/` before inventing a treatment. DigitalOcean tints the whole code block per environment and gives callouts a wash with no edge rule, so scrivener now does the same (2026-10-13)

@@ -1235,9 +1235,12 @@
   pre.environment-fourth,
   pre.environment-fifth {
     position: relative;
+    /* Reserve a band at the top so the name tab sits clear of the first code line. */
+    padding-top: 2rem;
     background: color-mix(in srgb, var(--bm-env) 12%, var(--bm-bg));
   }
-  /* The environment's name as a tag in the top-right corner, left of the Copy button when there is one. */
+  /* The environment's name as a tab welded to the block's top-right edge, lifted
+     onto the page ground so it reads as a label outside the code, not over it. */
   pre.environment-local::before { content: "local"; }
   pre.environment-second::before { content: "second"; }
   pre.environment-third::before { content: "third"; }
@@ -1245,8 +1248,14 @@
   pre.environment-fifth::before { content: "fifth"; }
   pre[class*="environment-"]::before {
     position: absolute;
-    top: 0.5rem;
-    right: 0.5rem;
+    top: 0;
+    right: 0;
+    padding: 0.15rem 0.6rem;
+    border: 1px solid var(--bm-border);
+    border-top: 0;
+    border-right: 0;
+    border-bottom-left-radius: var(--bm-radius);
+    background: var(--bm-bg);
     color: var(--bm-text-muted);
     font-family: var(--bb-font-text, Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif);
     font-size: 0.7rem;
@@ -1255,8 +1264,9 @@
     text-transform: uppercase;
     pointer-events: none;
   }
-  pre[class*="environment-"]:has(> .code-copy-button)::before {
-    right: 3.75rem;
+  /* The tab owns the corner, so the Copy button shifts left to clear it. */
+  pre[class*="environment-"] > .code-copy-button {
+    right: 5rem;
   }
 
   /* Line prefixes: each line is an <li data-prefix>; the prefix is drawn in a gutter. */

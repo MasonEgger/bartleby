@@ -5,11 +5,11 @@ Mirrors plan.md. Check sub-steps as execute-plan completes them; a step is done 
 ## Section 1: Scrivener accent, environment tabs, and the header search field
 
 ### Step 1: Scrivener's forest green accent and environment edge tabs (task)
-- [ ] 1. Scope: scrivener tailwind.css accent + code-label + environment edge tab; material environment edge tab to match; regenerate both main.css; re-pin test_theme_contrast.py at AA
-- [ ] 2. Tooling: frontend-design, python; just theme-css; scratch build + browser both modes
-- [ ] 3. Do: forest green accent + labels; environment name as top-right edge tab clear of Copy; recompile; update contrast pins
-- [ ] 4. Verify: just check (contrast green); green links/labels + top-right env tab both themes/modes; screenshots to Mason
-- [ ] 5. Document: CHANGELOG; scrivener design note in tailwind.config.js
+- [x] 1. Scope: scrivener tailwind.css accent + code-label + environment edge tab; material environment edge tab to match; regenerate both main.css; re-pin test_theme_contrast.py at AA
+- [x] 2. Tooling: frontend-design, python; just theme-css; scratch build + browser both modes
+- [x] 3. Do: forest green accent + labels; environment name as top-right edge tab clear of Copy; recompile; update contrast pins
+- [x] 4. Verify: just check (contrast green); green links/labels + top-right env tab both themes/modes; screenshots to Mason
+- [x] 5. Document: CHANGELOG; scrivener design note in tailwind.config.js
 
 ### Step 2: The header search field in both themes (task)
 - [ ] 1. Scope: both themes search_trigger.html button becomes a text field; search.js open handler takes an initial query; .search-trigger rules; regenerate main.css; trigger tests + contrast pins

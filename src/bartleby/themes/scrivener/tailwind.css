@@ -17,8 +17,8 @@
   :root {
     --sc-paper: var(--bb-color-bg, #fafaf9);
     --sc-ink: var(--bb-color-text, #1f2328);
-    --sc-margin: var(--bb-color-accent, #1f5fbf);
-    --sc-link: var(--bb-color-primary, #1f5fbf);
+    --sc-margin: var(--bb-color-accent, #1a6b1a);
+    --sc-link: var(--bb-color-primary, #1a6b1a);
     --sc-surface: color-mix(in srgb, var(--sc-ink) 4%, var(--sc-paper));
     --sc-muted: color-mix(in srgb, var(--sc-ink) 72%, var(--sc-paper));
     --sc-ruling: color-mix(in srgb, var(--sc-ink) 14%, var(--sc-paper));
@@ -58,8 +58,8 @@
   [data-theme="dark"] {
     --sc-paper: var(--bb-color-bg-dark, #16181d);
     --sc-ink: var(--bb-color-text-dark, #e6e6e3);
-    --sc-margin: color-mix(in srgb, var(--bb-color-accent, #1f5fbf) 40%, #c2d6ff);
-    --sc-link: color-mix(in srgb, var(--bb-color-primary, #1f5fbf) 40%, #c2d6ff);
+    --sc-margin: color-mix(in srgb, var(--bb-color-accent, #1a6b1a) 40%, #cfeccf);
+    --sc-link: color-mix(in srgb, var(--bb-color-primary, #1a6b1a) 40%, #cfeccf);
     --sc-surface: color-mix(in srgb, var(--sc-ink) 5%, var(--sc-paper));
     --sc-muted: color-mix(in srgb, var(--sc-ink) 68%, var(--sc-paper));
     --sc-ruling: color-mix(in srgb, var(--sc-ink) 16%, var(--sc-paper));
@@ -1296,7 +1296,7 @@
     border-bottom: 0;
     border-radius: var(--sc-radius) var(--sc-radius) 0 0;
     background: color-mix(in srgb, var(--sc-ink) 8%, var(--sc-paper));
-    color: var(--sc-ink);
+    color: var(--sc-margin);
     font-family: var(--sc-font-ui);
     font-size: 0.8125rem;
     font-weight: 600;
@@ -1331,9 +1331,12 @@
   pre.environment-fourth,
   pre.environment-fifth {
     position: relative;
+    /* Reserve a band at the top so the name tab sits clear of the first code line. */
+    padding-top: calc(var(--sc-ruling-unit) + var(--sc-quarter));
     background: color-mix(in srgb, var(--sc-env) 10%, var(--sc-paper));
   }
-  /* The environment's name as a tag in the top-right corner, left of the Copy button when there is one. */
+  /* The environment's name as a tab welded to the block's top-right edge, lifted
+     onto a paper ground so it reads as a label outside the code, not over it. */
   pre.environment-local::before { content: "local"; }
   pre.environment-second::before { content: "second"; }
   pre.environment-third::before { content: "third"; }
@@ -1341,8 +1344,14 @@
   pre.environment-fifth::before { content: "fifth"; }
   pre[class*="environment-"]::before {
     position: absolute;
-    top: var(--sc-quarter);
-    right: var(--sc-quarter);
+    top: 0;
+    right: 0;
+    padding: 0.125rem var(--sc-half);
+    border: 1px solid var(--sc-ruling);
+    border-top: 0;
+    border-right: 0;
+    border-bottom-left-radius: var(--sc-radius);
+    background: var(--sc-paper);
     color: var(--sc-muted);
     font-family: var(--sc-font-ui);
     font-size: 0.75rem;
@@ -1351,8 +1360,9 @@
     text-transform: uppercase;
     pointer-events: none;
   }
-  pre[class*="environment-"]:has(> .code-copy-button)::before {
-    right: 4rem;
+  /* The tab owns the corner, so the Copy button shifts left to clear it. */
+  pre[class*="environment-"] > .code-copy-button {
+    right: 5rem;
   }
 
   /* Line prefixes: each line is an <li data-prefix>; the prefix is drawn in a gutter. */

@@ -139,6 +139,8 @@ Installed entries can be folded into plan.md per-section Tools blocks; not-insta
    The reference is the fifteen feature pages under mkdocs-material's "Reference" section: admonitions, annotations, buttons, code blocks, content tabs, data tables, diagrams, footnotes, formatting, grids, icons and emoji, images, lists, math, and tooltips.
    The split is the one the embeds already use (decided 2026-10-14): markwright is the batteries-included Markdown library and owns the authoring syntax and the HTML contract for each feature; Bartleby owns the CSS, the scripts, and the bundled assets.
    The markwright side (annotations, a grid and cards block, a button contract, a `mermaid` fence, icon shortcodes from host-supplied directories, an opt-in lightbox hook) is tracked at MasonEgger/markwright#16 and is specified, planned, and shipped in that repo first; Bartleby consumes the release that carries it and stays on markwright's option defaults.
+   That release is markwright 0.4.0 (2026-11-22), which also added `[tab NAME]` sets; markwright 0.5.0 (2026-11-30) added in-process render diagnostics.
+   Bartleby consumes 0.5.0: as the host it supplies the two icon pack directories (`icons.packs`, the one option it sets), and it reports markwright's render diagnostics as labeled build warnings in place of its own fence walk (recorded 2026-11-30).
    Bartleby ships what cannot live in a Markdown library because it is JavaScript or a font: KaTeX typesets every `arithmatex` element, mermaid renders every `mermaid` fence, and tablesort sorts the tables, each bundled in the `base` theme, credited in ACKNOWLEDGMENTS.md, and loaded only on a page that needs it; no page fetches from a CDN.
    The pieces mkdocs-material builds in its own theme code get Bartleby equivalents in `base` with both themes styled: annotation tooltips, buttons, grids and cards, inline icons with size classes, image alignment and figures, a lightbox, tooltips for titles and abbreviations and footnotes, code line selection with a shareable hash, and linked content tabs.
    Icon shortcodes resolve against the packs the themes already ship, Octicons and Lucide (decided 2026-10-14; Material Design Icons, FontAwesome, and Simple Icons are deferred).
@@ -166,6 +168,7 @@ Installed entries can be folded into plan.md per-section Tools blocks; not-insta
 
 **Shipped:**
 - v0.1.1-stabilization: the theme system with bundled base, material, and scrivener themes, plus the docs showcase, developer experience, and agent surface stabilization (.ai-sessions/v0.1.1-stabilization/)
+- goal-8-first-run: the first-run experience and three-column docs layout, markwright 0.3.0 integration, the config command surface, and the accessibility pass (.ai-sessions/goal-8-first-run/)
 
 **Deferred:**
 - `bartleby migrate mkdocs`: a one-shot command that reads `mkdocs.yml`, writes `bartleby.yml`, and reports what did not map. The chosen answer for migrators instead of a config alias layer (decided 2026-10-09).

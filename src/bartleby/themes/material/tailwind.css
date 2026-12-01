@@ -28,6 +28,8 @@
     --bm-code-bg: color-mix(in srgb, var(--bm-text) 5%, var(--bm-bg));
     --bm-code-text: color-mix(in srgb, var(--bm-text) 90%, var(--bm-accent));
     --bm-on-primary: #ffffff;
+    --bm-search-border: color-mix(in srgb, var(--bm-on-primary) 70%, var(--bm-primary));
+    --bm-search-placeholder: color-mix(in srgb, var(--bm-on-primary) 94%, var(--bm-primary));
     --bm-radius: var(--bb-radius, 0.125rem);
     --bm-mark: color-mix(in srgb, #ffeb3b 50%, transparent);
     --bm-env-local: #607d8b;
@@ -232,18 +234,29 @@
     }
   }
 
+  /* Header search field (partials/search_trigger.html). It sits transparent on the green header
+     bar and opens the modal; the placeholder is AA text and the border clears 3:1 on the bar. */
   .search-trigger {
+    flex: 0 1 12rem;
+    min-width: 7rem;
     padding: 0.35rem 0.7rem;
-    border: 1px solid color-mix(in srgb, var(--bm-on-primary) 45%, transparent);
+    border: 1px solid var(--bm-search-border);
     border-radius: var(--bm-radius);
     background: transparent;
-    color: inherit;
+    color: var(--bm-on-primary);
     font: inherit;
     font-size: 0.8rem;
-    cursor: pointer;
+  }
+  .search-trigger::placeholder {
+    color: var(--bm-search-placeholder);
+    opacity: 1;
   }
   .search-trigger:hover {
-    background: color-mix(in srgb, var(--bm-on-primary) 14%, transparent);
+    border-color: var(--bm-on-primary);
+  }
+  .search-trigger:focus-visible {
+    outline: 2px solid var(--bm-on-primary);
+    outline-offset: 2px;
   }
 
   /* Color-mode switch (partials/color_mode_toggle.html from base): the thumb sits under the active icon. */

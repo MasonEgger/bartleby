@@ -126,9 +126,13 @@ Break one and the matching feature fails quietly.
   The search script highlights matches only inside it.
   Without the attribute it falls back to `main article`, then `main`.
   The bundled themes also give that element a layout class: `prose-column` in `scrivener`.
-- The search component opens on a `bartleby:search-open` event on `window`.
-  A trigger button dispatches it with `window.dispatchEvent(new CustomEvent('bartleby:search-open'))`.
-  The component also opens on `/` and on Ctrl+K or Cmd+K, so search stays reachable if you drop the trigger.
+- The search modal opens on a `bartleby:search-open` event on `window`.
+  The bundled header field binds the `bartlebySearchTrigger()` Alpine component from `base`'s `static/js/search.js`.
+  That component dispatches the event with the typed text in `detail.query` on click, on typing, and on Enter or ArrowDown, and never on bare Tab focus (a modal that opened on focus would fail WCAG 2.2 SC 3.2.1).
+  `show()` seeds the modal query from `detail.query` and runs the search once the index loads.
+  A bare event with no `detail.query` opens the modal without seeding it, so the modal keeps the query it last held (empty on the first open).
+  The `bartlebySearch()` modal component binds `/` and Ctrl+K or Cmd+K itself, so search stays reachable if you drop the field.
+  A custom trigger of your own can still dispatch the bare `bartleby:search-open` event to open the modal.
 - `base.html` includes the search modal, `partials/search.html`, right after the header, inside the `header` block, when the `search` feature is on.
   If you override the whole `header` block, include `partials/search.html` yourself.
   Write the modal markup against the `bartlebySearch()` Alpine component that `static/js/search.js` registers.

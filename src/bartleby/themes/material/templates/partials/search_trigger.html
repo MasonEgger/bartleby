@@ -1,2 +1,8 @@
-{# Material search trigger. It sits outside the modal's x-data scope, so it opens the modal with a window event. #}
-<button type="button" class="search-trigger" x-cloak x-data x-on:click="window.dispatchEvent(new CustomEvent('bartleby:search-open'))" aria-haspopup="dialog" aria-label="Search the site">Search</button>
+{# Material search trigger: a header text field that sits outside the modal's x-data scope. #}
+{# It binds the bartlebySearchTrigger component from base's static/js/search.js, which opens #}
+{# the modal with the bartleby:search-open window event and carries the typed text in detail.query. #}
+<input type="search" class="search-trigger" x-data="bartlebySearchTrigger()" x-cloak
+  aria-label="Search the site"
+  aria-haspopup="dialog"
+  placeholder="Search"
+  autocomplete="off">

@@ -12,11 +12,11 @@ Mirrors plan.md. Check sub-steps as execute-plan completes them; a step is done 
 - [x] 5. Document: CHANGELOG; scrivener design note in tailwind.config.js
 
 ### Step 2: The header search field in both themes (task)
-- [ ] 1. Scope: both themes search_trigger.html button becomes a text field; search.js open handler takes an initial query; .search-trigger rules; regenerate main.css; trigger tests + contrast pins
-- [ ] 2. Tooling: frontend-design, python; just theme-css; scratch build + browser + axe-core
-- [ ] 3. Do: tests first; input type=search with accessible name; opens on click, typing, Enter, ArrowDown with detail.query; no focus handler (SC 3.2.1, see the CLAUDE_HELP flag); search.js show() takes the query; style + pins
-- [ ] 4. Verify: field markup present, old button gone; click/typing/shortcuts open, Tab does not, Escape returns focus closed; axe-core zero; just check
-- [ ] 5. Document: CHANGELOG; CLAUDE.md "Theme system" search sentences
+- [x] 1. Scope: both themes search_trigger.html button becomes a text field; search.js open handler takes an initial query; .search-trigger rules; regenerate main.css; trigger tests + contrast pins
+- [x] 2. Tooling: frontend-design, python; just theme-css; scratch build + browser + axe-core
+- [x] 3. Do: tests first; input type=search with accessible name; opens on click, typing, Enter, ArrowDown with detail.query; no focus handler (SC 3.2.1, see the CLAUDE_HELP flag); search.js show() takes the query; style + pins
+- [x] 4. Verify: field markup present, old button gone; click/typing/shortcuts open, Tab does not, Escape returns focus closed; axe-core zero; just check
+- [x] 5. Document: CHANGELOG; CLAUDE.md "Theme system" search sentences
 
 ## Section 2: The bundled typesetter and table sorter
 

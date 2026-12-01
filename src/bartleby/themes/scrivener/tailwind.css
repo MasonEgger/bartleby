@@ -22,6 +22,7 @@
     --sc-surface: color-mix(in srgb, var(--sc-ink) 4%, var(--sc-paper));
     --sc-muted: color-mix(in srgb, var(--sc-ink) 72%, var(--sc-paper));
     --sc-ruling: color-mix(in srgb, var(--sc-ink) 14%, var(--sc-paper));
+    --sc-search-border: color-mix(in srgb, var(--sc-ink) 55%, var(--sc-paper));
     --sc-wash: color-mix(in srgb, var(--sc-ink) 5%, var(--sc-paper));
     --sc-radius: var(--bb-radius, 2px);
     --sc-mark: #f4e7a6;
@@ -63,6 +64,7 @@
     --sc-surface: color-mix(in srgb, var(--sc-ink) 5%, var(--sc-paper));
     --sc-muted: color-mix(in srgb, var(--sc-ink) 68%, var(--sc-paper));
     --sc-ruling: color-mix(in srgb, var(--sc-ink) 16%, var(--sc-paper));
+    --sc-search-border: color-mix(in srgb, var(--sc-ink) 55%, var(--sc-paper));
     --sc-wash: color-mix(in srgb, var(--sc-ink) 6%, var(--sc-paper));
     --sc-mark: color-mix(in srgb, #e3c34a 30%, transparent);
     --sc-env-local: #9aa1ad;
@@ -236,19 +238,31 @@
     }
   }
 
+  /* Header search field (partials/search_trigger.html). It sits on the paper header and opens
+     the modal; the placeholder is muted text at AA and the border clears 3:1 on paper. */
   .search-trigger {
-    padding: 0.25rem 0.75rem;
-    border: 1px solid var(--sc-ruling);
+    flex: 0 1 12rem;
+    min-width: 7rem;
+    padding: 0.3rem 0.65rem;
+    border: 1px solid var(--sc-search-border);
     border-radius: var(--sc-radius);
-    background: transparent;
+    background: var(--sc-paper);
     color: var(--sc-ink);
     font-family: var(--sc-font-ui);
     font-size: 0.875rem;
     line-height: 1.25rem;
-    cursor: pointer;
+  }
+  .search-trigger::placeholder {
+    color: var(--sc-muted);
+    opacity: 1;
   }
   .search-trigger:hover {
     border-color: var(--sc-ink);
+  }
+  .search-trigger:focus-visible {
+    outline: 2px solid var(--sc-margin);
+    outline-offset: 1px;
+    border-color: var(--sc-margin);
   }
 
   /* Color-mode switch (partials/color_mode_toggle.html from base): the thumb sits under the active icon. */

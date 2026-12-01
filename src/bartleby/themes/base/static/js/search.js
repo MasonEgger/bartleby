@@ -21,11 +21,20 @@
  *             element (the modal), so focus never leaves the dialog
  *   refs:     x-ref="trigger" (an opening button inside the modal's scope, optional)
  *             and x-ref="input" (the field)
- *   opening:  the component also opens on the `bartleby:search-open` window event
- *             (dispatch it from a trigger outside the modal's scope), on "/" when
- *             focus is not in an input, textarea, select, or contenteditable
- *             element, and on Ctrl+K or Cmd+K. Search stays reachable even if a
- *             theme override drops its trigger.
+ *   opening:  the component also opens on the `bartleby:search-open` window event.
+ *             This file also registers a second Alpine component, `bartlebySearchTrigger`,
+ *             for the header field (partials/search_trigger.html, outside the modal's
+ *             scope). The field binds it with x-data and stays markup only; the
+ *             component's init() dispatches the window event on click, on typing
+ *             (skipping an IME composition, firing on compositionend instead), and on
+ *             Enter or ArrowDown, carrying the field value in `detail.query`. show()
+ *             seeds the modal query with it and runs the search once the index has
+ *             loaded, leaving the caret at the end, and ignores a repeat event while
+ *             already open so returnFocus keeps pointing at the field. "/" (when focus
+ *             is not in an input, textarea, select, or contenteditable element) and
+ *             Ctrl+K or Cmd+K open without seeding a query, as a bare event does: the
+ *             modal keeps the query it last held (empty on the first open). Search
+ *             stays reachable even if a theme override drops the field.
  * The theme owns every class name and all presentation.
  */
 (function () {
@@ -116,7 +125,7 @@
         returnFocus: null,
         init: function () {
           var component = this;
-          window.addEventListener("bartleby:search-open", function () { component.show(); });
+          window.addEventListener("bartleby:search-open", function (event) { component.show(event.detail); });
           this.$root.addEventListener("keydown", function (event) { component.trap(event); });
           document.addEventListener("keydown", function (event) {
             if (component.open) { return; }
@@ -131,11 +140,24 @@
             }
           });
         },
-        show: function () {
+        show: function (detail) {
+          // A second open event (the header field can dispatch compositionend then input
+          // for one edit) must not overwrite returnFocus with the modal's own input, or
+          // close() would focus a hidden element and keyboard focus would be lost.
+          if (this.open) { return; }
           this.returnFocus = document.activeElement;
           this.open = true;
+          var initial = detail && typeof detail.query === "string" ? detail.query : "";
+          if (initial) { this.query = initial; }
           this.load();
-          this.$nextTick(function () { this.$refs.input.focus(); }.bind(this));
+          this.$nextTick(function () {
+            var input = this.$refs.input;
+            input.focus();
+            if (initial) {
+              input.setSelectionRange(input.value.length, input.value.length);
+              this.search();
+            }
+          }.bind(this));
         },
         trap: function (event) {
           if (!this.open || event.key !== "Tab") { return; }
@@ -222,6 +244,30 @@
         },
         mark: function (element, text) {
           element.replaceChildren(highlightEnabled ? fragmentOf(text, patternOf(termsOf(this.query))) : document.createTextNode(text));
+        }
+      };
+    });
+
+    // The header search field. It sits outside the modal's scope, so it opens the modal
+    // with the bartleby:search-open window event, carrying what the reader typed in
+    // detail.query. A theme's partials/search_trigger.html is markup only and binds this.
+    Alpine.data("bartlebySearchTrigger", function () {
+      return {
+        init: function () {
+          var field = this.$el;
+          function reveal(clear) {
+            window.dispatchEvent(new CustomEvent("bartleby:search-open", { detail: { query: field.value } }));
+            if (clear) { field.value = ""; }
+          }
+          field.addEventListener("click", function () { reveal(false); });
+          field.addEventListener("input", function (event) { if (!event.isComposing) { reveal(true); } });
+          field.addEventListener("compositionend", function () { reveal(true); });
+          field.addEventListener("keydown", function (event) {
+            if (event.key === "Enter" || event.key === "ArrowDown") {
+              event.preventDefault();
+              reveal(false);
+            }
+          });
         }
       };
     });

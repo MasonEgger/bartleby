@@ -322,3 +322,34 @@ def test_scrivener_accent_pairs_meet_aa(
     expected = dark_ratio if dark else light_ratio
     assert ratio >= AA_TEXT, f"{pair} {'dark' if dark else 'light'} is {ratio:.2f}:1"
     assert round(ratio, 2) == pytest.approx(expected, abs=0.005), f"{pair} is {ratio:.2f}:1"
+
+
+def test_material_search_field_meets_aa() -> None:
+    """The field placeholder is AA text and its border clears 3:1 on the green header."""
+    primary = _token("bm-primary")
+    on_primary = _token("bm-on-primary")
+    border = mix(on_primary, primary, _mix_share("bm-search-border"))
+    placeholder = mix(on_primary, primary, _mix_share("bm-search-placeholder"))
+    assert contrast(border, primary) >= AA_NON_TEXT, f"border is {contrast(border, primary):.2f}:1"
+    assert round(contrast(border, primary), 2) == pytest.approx(3.31, abs=0.005)
+    assert contrast(placeholder, primary) >= AA_TEXT, (
+        f"placeholder is {contrast(placeholder, primary):.2f}:1"
+    )
+    assert round(contrast(placeholder, primary), 2) == pytest.approx(4.65, abs=0.005)
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_scrivener_search_field_meets_aa(dark: bool) -> None:
+    """The header field placeholder is AA text and its border clears 3:1 on paper, both modes."""
+    ink = _token("sc-ink", dark=dark, css_path=SCRIVENER_CSS)
+    paper = _token("sc-paper", dark=dark, css_path=SCRIVENER_CSS)
+    border = mix(ink, paper, _mix_share("sc-search-border", dark=dark, css_path=SCRIVENER_CSS))
+    placeholder = mix(ink, paper, _mix_share("sc-muted", dark=dark, css_path=SCRIVENER_CSS))
+    assert contrast(border, paper) >= AA_NON_TEXT, f"border is {contrast(border, paper):.2f}:1"
+    assert contrast(placeholder, paper) >= AA_TEXT, (
+        f"placeholder is {contrast(placeholder, paper):.2f}:1"
+    )
+    assert round(contrast(border, paper), 2) == pytest.approx(5.07 if dark else 3.59, abs=0.005)
+    assert round(contrast(placeholder, paper), 2) == pytest.approx(
+        7.11 if dark else 6.14, abs=0.005
+    )

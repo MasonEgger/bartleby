@@ -67,6 +67,11 @@
   <script defer src="/js/tablesort.min.js"></script>
   <script defer src="/js/tables.js"></script>
   {% endif %}
+  {# The tooltip script loads only on a page whose rendered body holds an abbreviation,
+     a footnote reference, or a titled link (the uses_tooltips flag). #}
+  {% if page is defined and page.asset_usage and page.asset_usage.get('uses_tooltips') %}
+  <script defer src="/js/tooltips.js"></script>
+  {% endif %}
   <script defer src="/js/alpine.min.js"></script>
   <script defer src="/js/htmx.min.js"></script>
   <script defer src="/js/lunr.min.js"></script>

@@ -391,3 +391,60 @@ def test_scrivener_search_field_meets_aa(dark: bool) -> None:
     assert round(contrast(placeholder, paper), 2) == pytest.approx(
         7.11 if dark else 6.14, abs=0.005
     )
+
+
+# The tooltip tooltips.js shows reads tokens from each theme's .tooltip rule: its text on the
+# tooltip surface (AA text), the border against the page where the border separates the
+# tooltip (3:1), and the abbr dotted underline as a non-text cue (3:1). Each is checked in
+# both color modes, and the token is read from the rule so a restyle updates the pins.
+
+
+def _rule_body(css_path: Path, selector_pattern: str) -> str:
+    """The declaration block of the first rule whose selector matches ``selector_pattern``."""
+    match = re.search(selector_pattern, css_path.read_text(encoding="utf-8"))
+    assert match is not None, f"{css_path.name} has no rule matching {selector_pattern!r}"
+    return match.group(1)
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_material_tooltip_colors_meet_contrast(dark: bool) -> None:
+    """Text on the tooltip surface clears AA; the border and the abbr underline clear 3:1."""
+    tooltip = _rule_body(MATERIAL_CSS, r"\n  \.tooltip \{([^}]*)\}")
+    abbr = _rule_body(MATERIAL_CSS, r"abbr\[title\],\n  abbr\[data-bartleby-title\] \{([^}]*)\}")
+    assert "background: var(--bm-surface)" in tooltip and "color: var(--bm-text)" in tooltip
+    assert "1px solid var(--bm-text-faint)" in tooltip
+    assert "text-decoration-color: var(--bm-text-muted)" in abbr
+    text = _token("bm-text", dark=dark)
+    bg = _token("bm-bg", dark=dark)
+    surface = mix(bg, WHITE if dark else BLACK, 0.94 if dark else 0.96)
+    faint = mix(text, bg, _mix_share("bm-text-faint"))
+    muted = mix(text, bg, _mix_share("bm-text-muted"))
+    text_on_surface = contrast(text, surface)
+    assert text_on_surface >= AA_TEXT, f"tooltip text is {text_on_surface:.2f}:1"
+    assert round(text_on_surface, 2) == pytest.approx(14.77 if not dark else 11.05, abs=0.01)
+    assert contrast(faint, bg) >= AA_NON_TEXT, f"tooltip border is {contrast(faint, bg):.2f}:1"
+    assert contrast(muted, bg) >= AA_NON_TEXT, f"abbr underline is {contrast(muted, bg):.2f}:1"
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_scrivener_tooltip_colors_meet_contrast(dark: bool) -> None:
+    """Ink on the tooltip surface clears AA; the border and the abbr underline clear 3:1."""
+    tooltip = _rule_body(SCRIVENER_CSS, r"\n  \.tooltip \{([^}]*)\}")
+    abbr = _rule_body(SCRIVENER_CSS, r"abbr\[title\],\n  abbr\[data-bartleby-title\] \{([^}]*)\}")
+    assert "background: var(--sc-surface)" in tooltip and "color: var(--sc-ink)" in tooltip
+    assert "1px solid var(--sc-search-border)" in tooltip
+    assert "text-decoration-color: var(--sc-muted)" in abbr
+    ink = _token("sc-ink", dark=dark, css_path=SCRIVENER_CSS)
+    paper = _token("sc-paper", dark=dark, css_path=SCRIVENER_CSS)
+    surface = mix(ink, paper, _mix_share("sc-surface", dark=dark, css_path=SCRIVENER_CSS))
+    border = mix(ink, paper, _mix_share("sc-search-border", dark=dark, css_path=SCRIVENER_CSS))
+    muted = mix(ink, paper, _mix_share("sc-muted", dark=dark, css_path=SCRIVENER_CSS))
+    ink_on_surface = contrast(ink, surface)
+    assert ink_on_surface >= AA_TEXT, f"tooltip text is {ink_on_surface:.2f}:1"
+    assert round(ink_on_surface, 2) == pytest.approx(13.99 if not dark else 12.73, abs=0.01)
+    assert contrast(border, paper) >= AA_NON_TEXT, (
+        f"tooltip border is {contrast(border, paper):.2f}:1"
+    )
+    assert contrast(muted, paper) >= AA_NON_TEXT, (
+        f"abbr underline is {contrast(muted, paper):.2f}:1"
+    )

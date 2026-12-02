@@ -211,6 +211,8 @@ control
 control-arrow
 # Sortable data-table header, marked by tables.js
 sortable
+# Tooltip shown by tooltips.js for an abbreviation, a titled link, or a footnote
+tooltip
 # Utilities toggled at runtime or by Markdown attributes
 hidden
 block

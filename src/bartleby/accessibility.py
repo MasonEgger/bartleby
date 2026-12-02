@@ -18,6 +18,8 @@ and color-blind readers need are added here rather than per theme:
   placeholder names.
 - Each table takes ``tabindex="0"`` so it can be scrolled from the keyboard when the
   theme lets a wide table scroll inside its box.
+- Each ``abbr`` that carries a ``title`` takes ``tabindex="0"``, so a keyboard user can
+  focus it and the tooltip script can show its definition on focus as well as on hover.
 - markwright's embeds get the attributes they ship without: a title on the YouTube
   iframe, a label on the image-compare slider, and keyboard focus on the slideshow's
   scroll container. These are a stopgap until markwright emits them.
@@ -160,7 +162,7 @@ class AdmonitionMarker(Treeprocessor):
 
 
 class ControlLabels(Treeprocessor):
-    """Name each task-list checkbox after its item and make each table focusable."""
+    """Name each task-list checkbox, and make each table and titled abbr focusable."""
 
     def run(self, root: etree.Element) -> None:
         for item in root.iter("li"):
@@ -169,6 +171,12 @@ class ControlLabels(Treeprocessor):
         for table in root.iter("table"):
             if table.get("tabindex") is None:
                 table.set("tabindex", "0")
+        # An abbr is not focusable on its own, so a keyboard user cannot reach the
+        # definition in its title. Giving each titled abbr tabindex="0" lets the tooltip
+        # script show that definition on focus the same way it does on hover.
+        for abbr in root.iter("abbr"):
+            if abbr.get("title") is not None and abbr.get("tabindex") is None:
+                abbr.set("tabindex", "0")
 
     def _label_checkbox(self, item: etree.Element) -> None:
         # In a loose list the checkbox and text sit in the item's first paragraph.

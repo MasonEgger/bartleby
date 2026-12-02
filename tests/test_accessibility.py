@@ -166,6 +166,15 @@ def test_admonition_and_environment_cues_reach_the_tour_page(built_site: Path) -
     assert '<span class="visually-hidden">Environment local. </span>' in html
 
 
+def test_abbreviations_are_keyboard_focusable(built_site: Path) -> None:
+    """An abbr with a title takes tabindex=0 so a keyboard user can reach its definition."""
+    abbreviations = _parse(built_site / TOUR).all("abbr")
+    assert abbreviations, "the tour shows no abbreviation"
+    for attrs, _text in abbreviations:
+        assert attrs.get("title") is not None, attrs
+        assert attrs.get("tabindex") == "0", attrs
+
+
 def test_search_script_traps_focus_inside_the_dialog() -> None:
     script = (bundled_theme_root("base") / "static" / "js" / "search.js").read_text("utf-8")
     assert "trap: function (event)" in script

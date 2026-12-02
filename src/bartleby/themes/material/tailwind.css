@@ -1538,4 +1538,42 @@
     content: "\2193";
     color: var(--bm-text);
   }
+
+  /* An abbreviation marks itself with a dotted underline and a help cursor; the underline
+     is muted text, which clears the 3:1 non-text floor on the page and a surface (pinned
+     in tests/test_theme_contrast.py). The second selector keeps the mark while tooltips.js
+     has parked the title in its own data-bartleby-title attribute. */
+  abbr[title],
+  abbr[data-bartleby-title] {
+    text-decoration: underline dotted;
+    text-decoration-color: var(--bm-text-muted);
+    text-underline-offset: 0.2em;
+    cursor: help;
+  }
+
+  /* The shared tooltip tooltips.js shows for an abbreviation, a titled link, or a footnote.
+     Its text-on-surface text clears AA and its faint edge clears 3:1 on the page, both
+     pinned in tests/test_theme_contrast.py. The global prefers-reduced-motion rule covers it. */
+  .tooltip {
+    position: fixed;
+    z-index: 60;
+    max-width: 20rem;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--bm-text-faint);
+    border-radius: var(--bm-radius);
+    background: var(--bm-surface);
+    color: var(--bm-text);
+    font-size: 0.8rem;
+    line-height: 1.45;
+    box-shadow: 0 0.15rem 0.5rem rgb(0 0 0 / 0.25);
+  }
+  .tooltip p {
+    margin: 0;
+  }
+  /* A link inside a footnote tooltip is underlined, so it is told from the body text by more
+     than color (WCAG 1.4.1), matching the prose links the footnote list already underlines. */
+  .tooltip a {
+    color: var(--bm-link);
+    text-decoration: underline;
+  }
 }

@@ -26,6 +26,14 @@ KATEX_JS = "/js/katex.min.js"
 TABLESORT_JS = "/js/tablesort.min.js"
 TABLES_INIT_JS = "/js/tables.js"
 
+# The tooltip script loads from the theme's own static path.
+TOOLTIPS_JS = "/js/tooltips.js"
+
+# The three serializations that carry a tooltip, as the pipeline emits them.
+ABBR_HTML = '<p>The <abbr title="HyperText Markup Language">HTML</abbr> spec.</p>'
+FOOTNOTE_HTML = '<sup id="fnref:1"><a class="footnote-ref" href="#fn:1">1</a></sup>'
+TITLED_LINK_HTML = '<p>See <a href="https://example.com" title="The example site">here</a>.</p>'
+
 # A data table after the accessibility pass; a numbered code block's layout table.
 DATA_TABLE_HTML = '<table tabindex="0"><thead><tr><th>Name</th></tr></thead></table>'
 HIGHLIGHT_TABLE_HTML = '<table class="highlighttable"><tbody><tr><td>1</td></tr></tbody></table>'
@@ -57,6 +65,42 @@ def test_no_table_leaves_uses_tables_false() -> None:
 def test_highlighttable_alone_leaves_uses_tables_false() -> None:
     """A numbered code block's layout table is not a data table, so the flag stays False."""
     assert asset_usage_flags(HIGHLIGHT_TABLE_HTML)["uses_tables"] is False
+
+
+def test_abbreviation_sets_uses_tooltips() -> None:
+    """A page whose rendered body holds an abbreviation uses tooltips."""
+    assert asset_usage_flags(ABBR_HTML)["uses_tooltips"] is True
+
+
+def test_footnote_reference_sets_uses_tooltips() -> None:
+    """A page whose rendered body holds a footnote reference uses tooltips."""
+    assert asset_usage_flags(FOOTNOTE_HTML)["uses_tooltips"] is True
+
+
+def test_titled_link_sets_uses_tooltips() -> None:
+    """A page whose rendered body holds a link with a title uses tooltips."""
+    assert asset_usage_flags(TITLED_LINK_HTML)["uses_tooltips"] is True
+
+
+def test_no_tooltip_trigger_leaves_uses_tooltips_false() -> None:
+    """A page with no abbreviation, footnote, or titled link does not use tooltips."""
+    html = '<p>Prose with a plain <a href="https://example.com">link</a> and no title.</p>'
+    assert asset_usage_flags(html)["uses_tooltips"] is False
+
+
+def test_tooltip_markup_inside_a_code_block_leaves_uses_tooltips_false() -> None:
+    """An ``<abbr`` or titled ``<a`` shown in a code block is escaped, so the flag stays False."""
+    html = (
+        "<pre><code>&lt;abbr title=&quot;x&quot;&gt; "
+        "and &lt;a title=&quot;y&quot;&gt;</code></pre>"
+    )
+    assert asset_usage_flags(html)["uses_tooltips"] is False
+
+
+def test_link_with_only_a_data_title_leaves_uses_tooltips_false() -> None:
+    """A ``data-title`` is not a title attribute, so a link that has only one does not count."""
+    html = '<p>A <a href="https://example.com" data-title="not a tooltip">link</a>.</p>'
+    assert asset_usage_flags(html)["uses_tooltips"] is False
 
 
 def test_data_table_beside_a_code_block_still_sets_uses_tables() -> None:
@@ -148,3 +192,15 @@ def test_tour_carries_uses_tables_and_the_home_page_does_not(built_scaffold: Pat
     home_html = (built_scaffold / HOME).read_text(encoding="utf-8")
     assert TABLESORT_JS in tour_html and TABLES_INIT_JS in tour_html
     assert TABLESORT_JS not in home_html and TABLES_INIT_JS not in home_html
+
+
+def test_tooltip_page_includes_the_tooltip_script(built_scaffold: Path) -> None:
+    """The tour, which holds an abbreviation and a footnote, loads the tooltip script locally."""
+    html = (built_scaffold / TOUR).read_text(encoding="utf-8")
+    assert TOOLTIPS_JS in html
+
+
+def test_prose_page_includes_no_tooltip_script(built_scaffold: Path) -> None:
+    """The home page, with no abbreviation, footnote, or titled link, loads no tooltip script."""
+    html = (built_scaffold / HOME).read_text(encoding="utf-8")
+    assert TOOLTIPS_JS not in html

@@ -1631,4 +1631,43 @@
     content: "\2193";
     color: var(--sc-ink);
   }
+
+  /* An abbreviation marks itself with a dotted underline and a help cursor; the underline
+     is muted ink, which clears the 3:1 non-text floor on paper and a surface (pinned in
+     tests/test_theme_contrast.py). The second selector keeps the mark while tooltips.js has
+     parked the title in its own data-bartleby-title attribute. */
+  abbr[title],
+  abbr[data-bartleby-title] {
+    text-decoration: underline dotted;
+    text-decoration-color: var(--sc-muted);
+    text-underline-offset: 0.2em;
+    cursor: help;
+  }
+
+  /* The shared tooltip tooltips.js shows for an abbreviation, a titled link, or a footnote.
+     Its ink-on-surface text clears AA and its search-border edge clears 3:1 on paper, both
+     pinned in tests/test_theme_contrast.py. The global prefers-reduced-motion rule covers it. */
+  .tooltip {
+    position: fixed;
+    z-index: 60;
+    max-width: 20rem;
+    padding: var(--sc-quarter) var(--sc-half);
+    border: 1px solid var(--sc-search-border);
+    border-radius: var(--sc-radius);
+    background: var(--sc-surface);
+    color: var(--sc-ink);
+    font-family: var(--sc-font-ui);
+    font-size: 0.85rem;
+    line-height: 1.45;
+    box-shadow: 0 0.15rem 0.5rem rgb(0 0 0 / 0.18);
+  }
+  .tooltip p {
+    margin: 0;
+  }
+  /* A link inside a footnote tooltip is underlined, so it is told from the body text by more
+     than color (WCAG 1.4.1), matching the prose links the footnote list already underlines. */
+  .tooltip a {
+    color: var(--sc-link);
+    text-decoration: underline;
+  }
 }

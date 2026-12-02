@@ -43,11 +43,11 @@ Mirrors plan.md. Check sub-steps as execute-plan completes them; a step is done 
 ## Section 3: Theme-behavior reference features on stock markup
 
 ### Step 5: Tooltips for titles, abbreviations, and footnotes (task)
-- [ ] 1. Scope: base tooltips.js + conditional include; uses_tooltips flag + tests; accessibility.py abbr tabindex + test; .tooltip and abbr[title] rules both themes + safelist; regenerate main.css; contrast pin
-- [ ] 2. Tooling: frontend-design, python; just theme-css; scratch page (abbreviation, titled link, footnote); browser + axe-core
-- [ ] 3. Do: Python tests first; abbr[title] gets tabindex=0; uses_tooltips flag; tooltips.js (one shared role=tooltip element, hover + focus, Escape, hoverable, title moved to data-title, aria-describedby, shared positioner, footnote body copy); styling + pin
-- [ ] 4. Verify: include only where a trigger is present; three tooltip kinds on hover and focus, both modes; Escape; pointer onto tooltip; axe-core zero; lint zero; just check
-- [ ] 5. Document: CHANGELOG; CLAUDE.md "Accessibility pass" abbr tabindex + tooltips.js and uses_tooltips
+- [x] 1. Scope: base tooltips.js + conditional include; uses_tooltips flag + tests; accessibility.py abbr tabindex + test; .tooltip and abbr[title] rules both themes + safelist; regenerate main.css; contrast pin
+- [x] 2. Tooling: frontend-design, python; just theme-css; scratch page (abbreviation, titled link, footnote); browser + axe-core
+- [x] 3. Do: Python tests first; abbr[title] gets tabindex=0; uses_tooltips flag; tooltips.js (one shared role=tooltip element, hover + focus, Escape, hoverable, title moved to data-title, aria-describedby, shared positioner, footnote body copy); styling + pin
+- [x] 4. Verify: include only where a trigger is present; three tooltip kinds on hover and focus, both modes; Escape; pointer onto tooltip; axe-core zero; lint zero; just check
+- [x] 5. Document: CHANGELOG; CLAUDE.md "Accessibility pass" abbr tabindex + tooltips.js and uses_tooltips
 
 ### Step 6: Code line selection with a shareable hash (feature)
 - [ ] 1. RED: numbered fence renders no table, a __span- per line, a __codelineno- link per line; unnumbered fence unchanged; label/environment/hl_lines kept; site override wins; aria-label="Line N"; lint zero findings; uses_code_lines both ways

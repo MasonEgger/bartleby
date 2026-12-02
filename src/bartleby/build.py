@@ -520,14 +520,28 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     state.output_dir.chmod(0o777 & ~_current_umask())
 
 
+#: Matches an ``<a>`` opening tag that carries its own ``title`` attribute. The lookbehind
+#: refuses a ``-`` or word character before ``title`` so ``data-title`` does not count: a
+#: ``data-title`` the author sets through ``attr_list`` is not a tooltip trigger, so it must
+#: not load the script. A titled link in a code block is serialized as escaped text
+#: (``&lt;a ``) and split across spans, so this pattern never matches inside one.
+_TITLED_LINK_RE = re.compile(r"<a\s[^>]*(?<![-\w])title=")
+
 #: Maps each per-page asset-usage flag to a predicate over the rendered body HTML
 #: that is True when the page uses that feature. Steps 4 through 14 each add one
 #: entry so a bundled script or stylesheet loads only where it is needed. Most
 #: flags are a plain substring test; ``uses_tables`` excludes a numbered code
-#: block's layout table, which is a ``<table class="highlighttable">``.
+#: block's layout table, which is a ``<table class="highlighttable">``, and
+#: ``uses_tooltips`` fires on the three stock markups the tooltip script handles: an
+#: abbreviation, a footnote reference, and a link with a title.
 _ASSET_USAGE_DETECTORS: dict[str, Callable[[str], bool]] = {
     "uses_math": lambda html: "arithmatex" in html,
     "uses_tables": lambda html: html.count("<table") > html.count('<table class="highlighttable"'),
+    "uses_tooltips": lambda html: (
+        "<abbr " in html
+        or 'class="footnote-ref"' in html
+        or _TITLED_LINK_RE.search(html) is not None
+    ),
 }
 
 

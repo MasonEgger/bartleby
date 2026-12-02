@@ -52,7 +52,7 @@ TOUR_HOOKS: dict[str, str] = {
     "table": '<table tabindex="0">',
     "footnote": 'class="footnote"',
     "definition list": "<dl>",
-    "abbreviation": '<abbr title="HyperText Markup Language">',
+    "abbreviation": '<abbr tabindex="0" title="HyperText Markup Language">',
     "attr_list": 'id="tour-note"',
     "youtube": '<iframe title="YouTube video" src="https://www.youtube.com/embed/jNQXAC9IVRw"',
     "codepen": 'class="codepen"',

@@ -59,6 +59,12 @@ The full notices that their licenses require are reproduced under Notices below.
   https://github.com/KaTeX/KaTeX.
   Compatible: MIT into MIT.
   The files are the unmodified upstream dist, renamed only for the auto-render script; Bartleby bundles them and loads them from the site's own static path only on a page that holds math, so no CDN is ever requested.
+- **tablesort 5.2.1**, `themes/base/static/js/tablesort.min.js`.
+  MIT, Copyright Tristen Brown.
+  https://github.com/tristen/tablesort.
+  Compatible: MIT into MIT.
+  The file is the unmodified upstream dist shipped in the npm `tablesort@5.3.0` tarball (its header self-identifies as the 5.2.1 build); Bartleby bundles it and loads it from the site's own static path only on a page with a data table, so no CDN is ever requested.
+  Keyboard operation and the sortable-header affordance live in Bartleby's own `themes/base/static/js/tables.js`, not in the vendored file.
 
 ## Adapted Code and Assets
 

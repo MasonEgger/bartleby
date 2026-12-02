@@ -209,6 +209,8 @@ image-left
 image-right
 control
 control-arrow
+# Sortable data-table header, marked by tables.js
+sortable
 # Utilities toggled at runtime or by Markdown attributes
 hidden
 block

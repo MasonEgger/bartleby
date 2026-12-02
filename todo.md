@@ -31,14 +31,14 @@ Mirrors plan.md. Check sub-steps as execute-plan completes them; a step is done 
 - [x] 8. Verify: detection both ways + no-CDN + just check
 
 ### Step 4: tablesort for data tables (feature)
-- [ ] 1. RED: uses_tables set on table page, false otherwise and for a highlighttable-only page; table page includes vendored tablesort from local static, prose page does not; no external host
-- [ ] 2. Document: ACKNOWLEDGMENTS tablesort (MIT, version, loaded only on table pages)
-- [ ] 3. GREEN: extend helper with uses_tables; vendor tablesort; conditional include + init (tables with a thead, not .highlighttable); keyboard-operable headers with aria-sort; sortable-header styling both themes + safelist + regenerate
-- [ ] 4. RED: integration (table page carries uses_tables + tablesort; prose page does not)
-- [ ] 5. GREEN: wire minimally
-- [ ] 6. REFACTOR: reuse Step 3 helper, no second scan
-- [ ] 7. Document: CHANGELOG (sortable tables; KaTeX + tablesort bundled, per-page)
-- [ ] 8. Verify: flag both ways + no-CDN; header sorts by click and keyboard in both themes; just check
+- [x] 1. RED: uses_tables set on table page, false otherwise and for a highlighttable-only page; table page includes vendored tablesort from local static, prose page does not; no external host
+- [x] 2. Document: ACKNOWLEDGMENTS tablesort (MIT, version, loaded only on table pages)
+- [x] 3. GREEN: extend helper with uses_tables; vendor tablesort; conditional include + init (tables with a thead, not .highlighttable); keyboard-operable headers with aria-sort; sortable-header styling both themes + safelist + regenerate
+- [x] 4. RED: integration (table page carries uses_tables + tablesort; prose page does not)
+- [x] 5. GREEN: wire minimally
+- [x] 6. REFACTOR: reuse Step 3 helper, no second scan
+- [x] 7. Document: CHANGELOG (sortable tables; KaTeX + tablesort bundled, per-page)
+- [x] 8. Verify: flag both ways + no-CDN; header sorts by click and keyboard in both themes; just check
 
 ## Section 3: Theme-behavior reference features on stock markup
 

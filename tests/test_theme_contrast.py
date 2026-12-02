@@ -217,6 +217,25 @@ def test_material_focus_ring_meets_the_non_text_floor() -> None:
     assert contrast(WHITE, _token("bm-primary")) >= AA_NON_TEXT
 
 
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_material_sortable_glyph_meets_the_non_text_floor(dark: bool) -> None:
+    """Idle muted and active text clear the 3:1 non-text floor on page and surface."""
+    css = MATERIAL_CSS.read_text(encoding="utf-8")
+    glyph = re.search(r"th\.sortable::after \{([^}]*)\}", css)
+    assert glyph is not None and "var(--bm-text-muted)" in glyph.group(1), (
+        "idle sort glyph no longer uses the muted token"
+    )
+    mode = _material_mode(dark=dark)
+    text = _token("bm-text", dark=dark)
+    for ground in ("bg", "surface"):
+        assert contrast(mode["muted"], mode[ground]) >= AA_NON_TEXT, (
+            f"idle glyph on {ground} is {contrast(mode['muted'], mode[ground]):.2f}:1"
+        )
+        assert contrast(text, mode[ground]) >= AA_NON_TEXT, (
+            f"active glyph on {ground} is {contrast(text, mode[ground]):.2f}:1"
+        )
+
+
 def test_material_header_links_are_the_on_primary_color() -> None:
     """Header nav links are not faded: white at 80% on the green was 3.83:1."""
     css = MATERIAL_CSS.read_text(encoding="utf-8")
@@ -276,6 +295,25 @@ def test_scrivener_focus_ring_meets_the_non_text_floor() -> None:
     assert (
         contrast(dark_ring, _token("sc-paper", dark=True, css_path=SCRIVENER_CSS)) >= AA_NON_TEXT
     )
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_scrivener_sortable_glyph_meets_the_non_text_floor(dark: bool) -> None:
+    """Idle muted and active ink clear the 3:1 non-text floor on paper and surface."""
+    css = SCRIVENER_CSS.read_text(encoding="utf-8")
+    glyph = re.search(r"th\.sortable::after \{([^}]*)\}", css)
+    assert glyph is not None and "var(--sc-muted)" in glyph.group(1), (
+        "idle sort glyph no longer uses the muted token"
+    )
+    mode = _scrivener_mode(dark=dark)
+    ink = _token("sc-ink", dark=dark, css_path=SCRIVENER_CSS)
+    for ground in ("paper", "surface"):
+        assert contrast(mode["muted"], mode[ground]) >= AA_NON_TEXT, (
+            f"idle glyph on {ground} is {contrast(mode['muted'], mode[ground]):.2f}:1"
+        )
+        assert contrast(ink, mode[ground]) >= AA_NON_TEXT, (
+            f"active glyph on {ground} is {contrast(ink, mode[ground]):.2f}:1"
+        )
 
 
 # The forest-green accent (--sc-link, same hue as --sc-margin) prints as link text on the

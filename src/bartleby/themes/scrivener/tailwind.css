@@ -1604,4 +1604,31 @@
     outline: 2px solid var(--sc-margin);
     outline-offset: 2px;
   }
+
+  /* Sortable data-table headers. tables.js marks each sortable header and makes
+     it keyboard-operable; tablesort toggles aria-sort. The glyph shows state by
+     shape, so the direction never rests on color. The idle glyph is muted ink,
+     which holds the 3:1 non-text floor on the paper and a surface (pinned in
+     tests/test_theme_contrast.py); the active glyph is full-strength ink. The
+     global focus-visible ring (var(--sc-margin)) covers the keyboard affordance. */
+  th.sortable {
+    position: relative;
+    padding-right: 1.4em;
+    cursor: pointer;
+  }
+  th.sortable::after {
+    content: "\2195";
+    position: absolute;
+    right: 0.45em;
+    color: var(--sc-muted);
+    font-size: 0.85em;
+  }
+  th.sortable[aria-sort="ascending"]::after {
+    content: "\2191";
+    color: var(--sc-ink);
+  }
+  th.sortable[aria-sort="descending"]::after {
+    content: "\2193";
+    color: var(--sc-ink);
+  }
 }

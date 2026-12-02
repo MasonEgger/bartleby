@@ -72,7 +72,7 @@ from bartleby.theme_loader import select_theme
 from bartleby.urls import generate_all_urls
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from jinja2 import Environment
 
@@ -520,28 +520,31 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     state.output_dir.chmod(0o777 & ~_current_umask())
 
 
-#: Maps each per-page asset-usage flag to the substring whose presence in the
-#: rendered body HTML means the page uses that feature. Steps 4 through 14 each
-#: add one entry so a bundled script or stylesheet loads only where it is needed.
-_ASSET_USAGE_NEEDLES: dict[str, str] = {
-    "uses_math": "arithmatex",
+#: Maps each per-page asset-usage flag to a predicate over the rendered body HTML
+#: that is True when the page uses that feature. Steps 4 through 14 each add one
+#: entry so a bundled script or stylesheet loads only where it is needed. Most
+#: flags are a plain substring test; ``uses_tables`` excludes a numbered code
+#: block's layout table, which is a ``<table class="highlighttable">``.
+_ASSET_USAGE_DETECTORS: dict[str, Callable[[str], bool]] = {
+    "uses_math": lambda html: "arithmatex" in html,
+    "uses_tables": lambda html: html.count("<table") > html.count('<table class="highlighttable"'),
 }
 
 
 def asset_usage_flags(html: str) -> dict[str, bool]:
     """Decide which bundled assets a page needs from its rendered body HTML.
 
-    A flag is True when its needle appears in the page's already-rendered HTML,
+    A flag is True when its predicate matches the page's already-rendered HTML,
     so a theme template gates a bundled script or stylesheet on the matching flag
     and loads it only on a page that uses the feature. The flags are computed in
-    one scan here; later build steps extend them by adding a needle rather than
+    one scan here; later build steps extend them by adding a detector rather than
     adding a parallel scan.
 
     :param html: The page's rendered body HTML.
-    :returns: A mapping of flag name (``uses_math`` and the flags later steps add)
-        to whether the page uses that feature.
+    :returns: A mapping of flag name (``uses_math``, ``uses_tables``, and the flags
+        later steps add) to whether the page uses that feature.
     """
-    return {flag: needle in html for flag, needle in _ASSET_USAGE_NEEDLES.items()}
+    return {flag: detector(html) for flag, detector in _ASSET_USAGE_DETECTORS.items()}
 
 
 def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:

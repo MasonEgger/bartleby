@@ -59,6 +59,10 @@ Incremental rebuilds are a non-goal, and the flag always ran a full rebuild.
 
 ### Added
 
+Bundled assets load per page: the build reads each page's rendered HTML and ships a script or stylesheet only where the page uses it.
+Math pages get the vendored KaTeX, and a page with a data table gets the vendored tablesort (both MIT, no CDN); a page with neither fetches neither.
+A data table is now sortable by clicking a column header or pressing Enter or Space on it, with the sort direction shown by a glyph and `aria-sort`; a numbered code block's layout table is left alone.
+
 The Markdown pipeline ends with an accessibility pass (`bartleby.accessibility`) that every theme inherits.
 Each admonition title and `???` summary starts with an icon for its type (ten Octicons added to the `base` theme, overridable per theme) and, when the title is custom, hidden text that reads the type word first.
 Each `[environment NAME]` code block starts with hidden text naming the environment, and both bundled themes print the name as a tag in the block's corner.

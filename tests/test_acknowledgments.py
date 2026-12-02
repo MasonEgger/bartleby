@@ -17,6 +17,7 @@ _LIBRARY_FOR_FILE = {
     "lunr.min.js": ("lunr.js", "MIT"),
     "katex.min.js": ("KaTeX", "MIT"),
     "katex-auto-render.min.js": ("KaTeX", "MIT"),
+    "tablesort.min.js": ("tablesort", "MIT"),
 }
 
 _PACK_ENTRIES = {
@@ -32,6 +33,7 @@ _REQUIRED_ENTRIES = (
     "htmx",
     "lunr.js",
     "KaTeX",
+    "tablesort",
     "Tailwind CSS",
     "modern-normalize",
     "Octicons",

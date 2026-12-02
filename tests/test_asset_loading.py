@@ -22,6 +22,14 @@ HOME = "index.html"
 KATEX_CSS = "/css/katex.min.css"
 KATEX_JS = "/js/katex.min.js"
 
+# The vendored table sorter and its init script load from the theme's own static path.
+TABLESORT_JS = "/js/tablesort.min.js"
+TABLES_INIT_JS = "/js/tables.js"
+
+# A data table after the accessibility pass; a numbered code block's layout table.
+DATA_TABLE_HTML = '<table tabindex="0"><thead><tr><th>Name</th></tr></thead></table>'
+HIGHLIGHT_TABLE_HTML = '<table class="highlighttable"><tbody><tr><td>1</td></tr></tbody></table>'
+
 
 def test_arithmatex_element_sets_uses_math() -> None:
     """A page whose rendered body holds an arithmatex element uses math."""
@@ -33,6 +41,39 @@ def test_no_arithmatex_leaves_uses_math_false() -> None:
     """A page with no arithmatex element does not use math."""
     html = "<p>No math here, only prose and a <code>code span</code>.</p>"
     assert asset_usage_flags(html)["uses_math"] is False
+
+
+def test_markdown_table_sets_uses_tables() -> None:
+    """A page whose rendered body holds a data table uses tables."""
+    assert asset_usage_flags(DATA_TABLE_HTML)["uses_tables"] is True
+
+
+def test_no_table_leaves_uses_tables_false() -> None:
+    """A page with no table does not use tables."""
+    html = "<p>Prose only, with a <code>code span</code> and no table.</p>"
+    assert asset_usage_flags(html)["uses_tables"] is False
+
+
+def test_highlighttable_alone_leaves_uses_tables_false() -> None:
+    """A numbered code block's layout table is not a data table, so the flag stays False."""
+    assert asset_usage_flags(HIGHLIGHT_TABLE_HTML)["uses_tables"] is False
+
+
+def test_data_table_beside_a_code_block_still_sets_uses_tables() -> None:
+    """A page that also holds a numbered code block counts its data table as a data table."""
+    assert asset_usage_flags(DATA_TABLE_HTML + HIGHLIGHT_TABLE_HTML)["uses_tables"] is True
+
+
+def test_vendored_tablesort_references_no_external_host() -> None:
+    """The bundled table sorter fetches nothing off-site; its one off-site string is the credit."""
+    script = (bundled_theme_root("base") / "static" / "js" / "tablesort.min.js").read_text(
+        encoding="utf-8"
+    )
+    assert "https://" not in script
+    for host in ("cdn", "jsdelivr", "unpkg", "cdnjs", "googleapis"):
+        assert host not in script
+    # The only off-site string is the license comment's attribution URL, not a fetch.
+    assert script.count("http://") == 1
 
 
 @pytest.fixture(scope="module")
@@ -85,3 +126,25 @@ def test_tour_loads_katex_and_the_home_page_does_not(built_scaffold: Path) -> No
     # The KaTeX references in the built page are local, not a CDN.
     assert "https://cdn" not in tour_html
     assert "katex" not in home_html
+
+
+def test_table_page_includes_the_vendored_tablesort(built_scaffold: Path) -> None:
+    """The tour, which holds a data table, loads tablesort and its init from the local path."""
+    html = (built_scaffold / TOUR).read_text(encoding="utf-8")
+    assert TABLESORT_JS in html
+    assert TABLES_INIT_JS in html
+
+
+def test_prose_page_includes_no_tablesort(built_scaffold: Path) -> None:
+    """The home page, which has no table, loads neither tablesort nor its init script."""
+    html = (built_scaffold / HOME).read_text(encoding="utf-8")
+    assert TABLESORT_JS not in html
+    assert TABLES_INIT_JS not in html
+
+
+def test_tour_carries_uses_tables_and_the_home_page_does_not(built_scaffold: Path) -> None:
+    """Integration: the scaffold tour sorts its data table and the home page loads no sorter."""
+    tour_html = (built_scaffold / TOUR).read_text(encoding="utf-8")
+    home_html = (built_scaffold / HOME).read_text(encoding="utf-8")
+    assert TABLESORT_JS in tour_html and TABLES_INIT_JS in tour_html
+    assert TABLESORT_JS not in home_html and TABLES_INIT_JS not in home_html

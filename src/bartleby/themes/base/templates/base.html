@@ -61,6 +61,12 @@
   <script defer src="/js/katex-auto-render.min.js"></script>
   <script defer src="/js/math.js"></script>
   {% endif %}
+  {# Bundled tablesort loads only on a page whose rendered body holds a data table
+     (the uses_tables flag), so a page without one fetches no table sorter. #}
+  {% if page is defined and page.asset_usage and page.asset_usage.get('uses_tables') %}
+  <script defer src="/js/tablesort.min.js"></script>
+  <script defer src="/js/tables.js"></script>
+  {% endif %}
   <script defer src="/js/alpine.min.js"></script>
   <script defer src="/js/htmx.min.js"></script>
   <script defer src="/js/lunr.min.js"></script>

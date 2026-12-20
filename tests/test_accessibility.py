@@ -11,6 +11,14 @@ import pytest
 
 from bartleby.build import build
 from bartleby.cli import main
+from bartleby.config import (
+    AIConfig,
+    BartlebyConfig,
+    DevServerConfig,
+    SiteConfig,
+    ThemeConfig,
+)
+from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
 from bartleby.themes import bundled_theme_root
 
 if TYPE_CHECKING:
@@ -195,6 +203,49 @@ def test_theme_css_carries_the_keyboard_and_motion_rules(theme: str) -> None:
     cues = (".admonition-icon", ".skip-link:focus-visible", "pre.environment-local:before")
     for selector in cues:
         assert selector in compiled, f"{theme} main.css lacks {selector}"
+
+
+def _rendered_body(source: str, config_dir: Path) -> str:
+    """Render ``source`` through the real pipeline, so the accessibility pass runs."""
+    config = BartlebyConfig(
+        site=SiteConfig(title="t", url="u"),
+        nav=None,
+        theme=ThemeConfig(),
+        authors_file=".authors.yml",
+        content_types={},
+        taxonomies={},
+        exclude_patterns=[],
+        markdown_extensions=[],
+        plugins=[],
+        extra_css=[],
+        extra_js=[],
+        ai=AIConfig(),
+        dev_server=DevServerConfig(),
+        config_dir=config_dir,
+        markwright={},
+    )
+    return render_markdown(source, create_markdown_renderer(config)).html
+
+
+def test_numbered_line_links_carry_an_accessible_line_label(tmp_path: Path) -> None:
+    """Each numbered line's link takes aria-label=Line N, since CSS draws the number."""
+    html = _rendered_body('```python linenums="1"\nprint("hi")\nvalue = 1\n```\n', tmp_path)
+    assert '<a aria-label="Line 1" href="#__codelineno-0-1">' in html
+    assert '<a aria-label="Line 2" href="#__codelineno-0-2">' in html
+
+
+def test_numbered_line_label_follows_a_custom_start(tmp_path: Path) -> None:
+    """A block that starts at linenums=5 labels its first line Line 5, the number it shows."""
+    html = _rendered_body('```python linenums="5"\nprint("hi")\nvalue = 1\n```\n', tmp_path)
+    assert '<a aria-label="Line 5" href="#__codelineno-0-5">' in html
+    assert '<a aria-label="Line 6" href="#__codelineno-0-6">' in html
+
+
+def test_unnumbered_line_anchors_are_not_focusable_links(tmp_path: Path) -> None:
+    """An unnumbered block shows no numbers, so its line anchors carry no href to tab to."""
+    html = _rendered_body('```python\nprint("hi")\n```\n', tmp_path)
+    assert 'href="#__codelineno-0-1"' not in html
+    assert '<a id="__codelineno-0-1" name="__codelineno-0-1"></a>' in html
 
 
 def test_material_prose_links_are_underlined() -> None:

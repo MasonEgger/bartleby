@@ -72,6 +72,11 @@
   {% if page is defined and page.asset_usage and page.asset_usage.get('uses_tooltips') %}
   <script defer src="/js/tooltips.js"></script>
   {% endif %}
+  {# The code line-selection script loads only on a page whose rendered body holds a
+     numbered code block, keyed on the data-linenos the inline numbers carry. #}
+  {% if page is defined and page.asset_usage and page.asset_usage.get('uses_code_lines') %}
+  <script defer src="/js/code_lines.js"></script>
+  {% endif %}
   <script defer src="/js/alpine.min.js"></script>
   <script defer src="/js/htmx.min.js"></script>
   <script defer src="/js/lunr.min.js"></script>

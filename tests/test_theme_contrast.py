@@ -448,3 +448,90 @@ def test_scrivener_tooltip_colors_meet_contrast(dark: bool) -> None:
     assert contrast(muted, paper) >= AA_NON_TEXT, (
         f"abbr underline is {contrast(muted, paper):.2f}:1"
     )
+
+
+# Code line numbers and the selected line. The inline number is drawn in the muted token on
+# the code surface (AA text). A selected line takes a token-safe accent wash: every syntax
+# token, the inherited code text, and the bold accent number all clear AA on it, and the
+# marker glyph (the accent, non-text) clears 3:1. Each is read from the rule and the token,
+# in both color modes, so a palette or tint change updates the pins here.
+
+
+def _syntax_tokens(css_path: Path, *, dark: bool) -> list[str]:
+    """Every ``--*-tok-*`` color in the light or dark block of a theme's tailwind.css."""
+    block = _block(css_path, dark=dark)
+    return re.findall(r"--\w+-tok-\w+:\s*(#[0-9a-f]{6})", block)
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_material_line_number_uses_the_muted_token_on_the_code_surface(dark: bool) -> None:
+    """The inline line number is the muted token, AA text on the code background both modes."""
+    gutter = _rule_body(MATERIAL_CSS, r"\.highlight \[data-linenos\]::before \{([^}]*)\}")
+    assert "color: var(--bm-text-muted)" in gutter
+    mode = _material_mode(dark=dark)
+    ratio = contrast(mode["muted"], mode["code_bg"])
+    assert ratio >= AA_TEXT, f"line number is {ratio:.2f}:1"
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_material_selected_line_keeps_tokens_and_number_at_aa(dark: bool) -> None:
+    """Every syntax token and the bold accent number clear AA on the selected-line wash."""
+    selected = _rule_body(
+        MATERIAL_CSS, r"\.highlight \[id\^=\"__span-\"\]\.is-selected \{([^}]*)\}"
+    )
+    number = _rule_body(
+        MATERIAL_CSS,
+        r"\.highlight \[id\^=\"__span-\"\]\.is-selected \[data-linenos\]::before \{([^}]*)\}",
+    )
+    assert "background: var(--bm-code-sel)" in selected
+    assert "color: var(--bm-accent)" in number and "font-weight: 700" in number
+    accent = _token("bm-accent", dark=dark)
+    tint = mix(accent, _token("bm-bg", dark=dark), _mix_share("bm-code-sel", dark=dark))
+    code_text = mix(_token("bm-text", dark=dark), accent, 0.90 if not dark else 0.85)
+    tokens = [*_syntax_tokens(MATERIAL_CSS, dark=dark), code_text]
+    lowest = min(contrast(token, tint) for token in tokens)
+    assert lowest >= AA_TEXT, f"lowest token on the selection is {lowest:.2f}:1"
+    assert round(lowest, 2) == pytest.approx(4.63 if not dark else 4.85, abs=0.02)
+    number_ratio = contrast(accent, tint)
+    assert number_ratio >= AA_TEXT, f"selected number is {number_ratio:.2f}:1"
+    assert round(number_ratio, 2) == pytest.approx(4.63 if not dark else 6.74, abs=0.02)
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_scrivener_line_number_uses_the_muted_token_on_the_code_surface(dark: bool) -> None:
+    """The inline line number is the muted token, AA text on the code wash both modes."""
+    gutter = _rule_body(SCRIVENER_CSS, r"\.highlight \[data-linenos\]::before \{([^}]*)\}")
+    assert "color: var(--sc-muted)" in gutter
+    mode = _scrivener_mode(dark=dark)
+    ratio = contrast(mode["muted"], mode["wash"])
+    assert ratio >= AA_TEXT, f"line number is {ratio:.2f}:1"
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_scrivener_selected_line_keeps_tokens_and_number_at_aa(dark: bool) -> None:
+    """Every syntax token and the bold margin-accent number clear AA on the selected wash."""
+    selected = _rule_body(
+        SCRIVENER_CSS, r"\.highlight \[id\^=\"__span-\"\]\.is-selected \{([^}]*)\}"
+    )
+    number = _rule_body(
+        SCRIVENER_CSS,
+        r"\.highlight \[id\^=\"__span-\"\]\.is-selected \[data-linenos\]::before \{([^}]*)\}",
+    )
+    assert "background: var(--sc-code-sel)" in selected
+    assert "color: var(--sc-margin)" in number and "font-weight: 700" in number
+    margin = _token("sc-margin", dark=dark, css_path=SCRIVENER_CSS)
+    if dark:
+        # The dark --sc-margin is the base green mixed 40% toward a pale green, as the
+        # dark block of tailwind.css defines it and the accent test reads it.
+        margin = mix(margin, "#cfeccf", 0.4)
+    ink = _token("sc-ink", dark=dark, css_path=SCRIVENER_CSS)
+    paper = _token("sc-paper", dark=dark, css_path=SCRIVENER_CSS)
+    muted = mix(ink, paper, _mix_share("sc-muted", dark=dark, css_path=SCRIVENER_CSS))
+    tint = mix(margin, paper, _mix_share("sc-code-sel", dark=dark, css_path=SCRIVENER_CSS))
+    tokens = [*_syntax_tokens(SCRIVENER_CSS, dark=dark), ink, muted]
+    lowest = min(contrast(token, tint) for token in tokens)
+    assert lowest >= AA_TEXT, f"lowest token on the selection is {lowest:.2f}:1"
+    assert round(lowest, 2) == pytest.approx(4.85 if not dark else 4.82, abs=0.02)
+    number_ratio = contrast(margin, tint)
+    assert number_ratio >= AA_TEXT, f"selected number is {number_ratio:.2f}:1"
+    assert round(number_ratio, 2) == pytest.approx(5.50 if not dark else 6.12, abs=0.02)

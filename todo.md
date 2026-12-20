@@ -50,14 +50,14 @@ Mirrors plan.md. Check sub-steps as execute-plan completes them; a step is done 
 - [x] 5. Document: CHANGELOG; CLAUDE.md "Accessibility pass" abbr tabindex + tooltips.js and uses_tooltips
 
 ### Step 6: Code line selection with a shareable hash (feature)
-- [ ] 1. RED: numbered fence renders no table, a __span- per line, a __codelineno- link per line; unnumbered fence unchanged; label/environment/hl_lines kept; site override wins; aria-label="Line N"; lint zero findings; uses_code_lines both ways
-- [ ] 2. Document: comment beside the bundled pymdownx.highlight options; accessibility.py docstring (line-number label)
-- [ ] 3. GREEN: pymdownx.highlight in _BUNDLED_EXTENSION_CONFIGS (anchor_linenums, line_spans, pymdownx-inline); aria-label postprocessor in accessibility.py; uses_code_lines flag
-- [ ] 4. RED: code_lines.js included only on pages with a numbered block; contrast pins for line-number and selected-line text
-- [ ] 5. GREEN: base code_lines.js (hash line or range, click, shift-click, replaceState); conditional include; numbers drawn from data-linenos; .is-selected tint + bold number + gutter marker, no left rule; safelist + regenerate
-- [ ] 6. REFACTOR: flag in the Step 3 helper, label beside the other fenced-block repairs, no second scan
-- [ ] 7. Document: CHANGELOG; markdown-extensions.md bundled highlight options; CLAUDE.md "Bundled extension options" + "Accessibility pass"
-- [ ] 8. Verify: coverage of markup, label, flag; browser (select, range, reload hashed URL, Copy stays clean, both modes); docs + scaffold diff limited to numbered blocks; just check
+- [x] 1. RED: numbered fence renders no table, a __span- per line, a __codelineno- link per line; unnumbered fence unchanged; label/environment/hl_lines kept; site override wins; aria-label="Line N"; lint zero findings; uses_code_lines both ways
+- [x] 2. Document: comment beside the bundled pymdownx.highlight options; accessibility.py docstring (line-number label)
+- [x] 3. GREEN: pymdownx.highlight in _BUNDLED_EXTENSION_CONFIGS (anchor_linenums, line_spans, pymdownx-inline); aria-label postprocessor in accessibility.py; uses_code_lines flag
+- [x] 4. RED: code_lines.js included only on pages with a numbered block; contrast pins for line-number and selected-line text
+- [x] 5. GREEN: base code_lines.js (hash line or range, click, shift-click, replaceState); conditional include; numbers drawn from data-linenos; .is-selected tint + bold number + gutter marker, no left rule; safelist + regenerate
+- [x] 6. REFACTOR: flag in the Step 3 helper, label beside the other fenced-block repairs, no second scan
+- [x] 7. Document: CHANGELOG; markdown-extensions.md bundled highlight options; CLAUDE.md "Bundled extension options" + "Accessibility pass"
+- [x] 8. Verify: coverage of markup, label, flag; browser (select, range, reload hashed URL, Copy stays clean, both modes); docs + scaffold diff limited to numbered blocks; just check
 
 ### Step 7: Linked content tabs and image alignment and figures (task)
 - [ ] 1. Scope: base linked_tabs.js + conditional include; uses_tabs flag + tests; image-alignment and figure/figcaption rules both themes; regenerate main.css; caption contrast pin if unpinned

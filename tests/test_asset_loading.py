@@ -29,6 +29,23 @@ TABLES_INIT_JS = "/js/tables.js"
 # The tooltip script loads from the theme's own static path.
 TOOLTIPS_JS = "/js/tooltips.js"
 
+# The code line-selection script loads from the theme's own static path.
+CODE_LINES_JS = "/js/code_lines.js"
+
+# A numbered code block after rendering carries a ``data-linenos`` number per line; an
+# unnumbered block carries only the anchor spans with none.
+NUMBERED_CODE_HTML = (
+    '<div class="highlight"><pre><span></span><code>'
+    '<span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1"></a>'
+    '<a href="#__codelineno-0-1"><span class="linenos" data-linenos="1 "></span></a>'
+    "print</code></pre></div>"
+)
+UNNUMBERED_CODE_HTML = (
+    '<div class="highlight"><pre><span></span><code>'
+    '<span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1"></a>'
+    "print</code></pre></div>"
+)
+
 # The three serializations that carry a tooltip, as the pipeline emits them.
 ABBR_HTML = '<p>The <abbr title="HyperText Markup Language">HTML</abbr> spec.</p>'
 FOOTNOTE_HTML = '<sup id="fnref:1"><a class="footnote-ref" href="#fn:1">1</a></sup>'
@@ -118,6 +135,49 @@ def test_vendored_tablesort_references_no_external_host() -> None:
         assert host not in script
     # The only off-site string is the license comment's attribution URL, not a fetch.
     assert script.count("http://") == 1
+
+
+def test_numbered_code_block_sets_uses_code_lines() -> None:
+    """A page whose rendered body holds a numbered code block uses code line selection."""
+    assert asset_usage_flags(NUMBERED_CODE_HTML)["uses_code_lines"] is True
+
+
+def test_unnumbered_code_block_leaves_uses_code_lines_false() -> None:
+    """A page with only unnumbered code blocks has no line numbers to select."""
+    assert asset_usage_flags(UNNUMBERED_CODE_HTML)["uses_code_lines"] is False
+
+
+@pytest.fixture(scope="module")
+def built_with_numbered_block(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A scaffold site with one extra page that holds a numbered code block."""
+    root = tmp_path_factory.mktemp("code_lines")
+    main(["new", "site", str(root / "site"), "--quiet"])
+    page = root / "site" / "content" / "snippet.md"
+    page.write_text(
+        '# Snippet\n\n```python linenums="1"\nprint("hi")\nvalue = 1\n```\n',
+        encoding="utf-8",
+    )
+    build(root / "site" / "bartleby.yml")
+    return root / "site" / "site"
+
+
+def test_numbered_block_page_includes_the_code_lines_script(
+    built_with_numbered_block: Path,
+) -> None:
+    """The page with a numbered block loads code_lines.js from the theme's own static path."""
+    numbered = next(
+        path
+        for path in built_with_numbered_block.rglob("*.html")
+        if "data-linenos" in path.read_text(encoding="utf-8")
+    )
+    assert CODE_LINES_JS in numbered.read_text(encoding="utf-8")
+
+
+def test_prose_page_includes_no_code_lines_script(built_with_numbered_block: Path) -> None:
+    """The home page, with no numbered block, loads no code line-selection script."""
+    html = (built_with_numbered_block / HOME).read_text(encoding="utf-8")
+    assert "data-linenos" not in html
+    assert CODE_LINES_JS not in html
 
 
 @pytest.fixture(scope="module")

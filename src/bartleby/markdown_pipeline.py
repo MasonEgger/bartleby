@@ -81,9 +81,20 @@ _BUNDLED_EXTENSIONS: tuple[str, ...] = (
 # default emits MathJax 2 ``<script type="math/tex">`` blocks that neither one typesets.
 # Emoji are the characters themselves (``to_alt`` on the twemoji index), so a page makes
 # no request to an emoji CDN; ``to_svg`` or ``to_png`` opts a site into images.
+# The highlight options buy per-line anchors and no layout table: ``line_spans`` wraps
+# each line in ``<span id="__span-B-N">``, ``anchor_linenums`` makes each number a real
+# link to ``#__codelineno-B-N`` (so a reader can tab to it and share it), and
+# ``pymdownx-inline`` draws the number from CSS rather than a two-column
+# ``<table class="highlighttable">``. A site can set ``linenums_style: table`` to get the
+# old layout back; the override keeps ``anchor_linenums`` so the numbers stay links.
 _BUNDLED_EXTENSION_CONFIGS: dict[str, dict[str, object]] = {
     "pymdownx.tabbed": {"alternate_style": True},
     "pymdownx.arithmatex": {"generic": True},
+    "pymdownx.highlight": {
+        "anchor_linenums": True,
+        "line_spans": "__span",
+        "linenums_style": "pymdownx-inline",
+    },
     "pymdownx.emoji": {
         "emoji_index": "pymdownx.emoji.twemoji",
         "emoji_generator": "pymdownx.emoji.to_alt",

@@ -27,6 +27,9 @@
     --bm-link: var(--bm-primary-dark);
     --bm-code-bg: color-mix(in srgb, var(--bm-text) 5%, var(--bm-bg));
     --bm-code-text: color-mix(in srgb, var(--bm-text) 90%, var(--bm-accent));
+    /* The selected code line: a pale accent wash over the page ground, kept light enough
+       that every syntax token still clears AA on it (see tests/test_theme_contrast.py). */
+    --bm-code-sel: color-mix(in srgb, var(--bm-accent) 8%, var(--bm-bg));
     --bm-on-primary: #ffffff;
     --bm-search-border: color-mix(in srgb, var(--bm-on-primary) 70%, var(--bm-primary));
     --bm-search-placeholder: color-mix(in srgb, var(--bm-on-primary) 94%, var(--bm-primary));
@@ -64,6 +67,7 @@
     --bm-link: #6fbf6f;
     --bm-code-bg: color-mix(in srgb, var(--bm-text) 7%, var(--bm-bg));
     --bm-code-text: color-mix(in srgb, var(--bm-text) 85%, var(--bm-accent));
+    --bm-code-sel: color-mix(in srgb, var(--bm-accent) 14%, var(--bm-bg));
     --bm-mark: color-mix(in srgb, #ffeb3b 26%, transparent);
     --bm-env-local: #90a4ae;
     --bm-env-second: #26a69a;
@@ -1156,6 +1160,52 @@
   }
   .highlight .hll {
     background: var(--bm-mark);
+  }
+
+  /* Inline line numbers (pymdownx-inline): the number is drawn from data-linenos in the
+     muted gutter, never selectable, so a copy carries only the code. pymdownx pads every
+     line in a block to one width, so the number box is sized to its own content and never
+     clips, whether the block has nine lines or a thousand. A fixed marker slot sits before
+     the number on every numbered line, so selecting a line shows its glyph in that slot
+     without moving the code. The link has no underline and takes the accent focus ring. */
+  .highlight [data-linenos]::before {
+    content: attr(data-linenos);
+    margin-right: 0.5ch;
+    color: var(--bm-text-muted);
+    white-space: pre;
+    user-select: none;
+  }
+  .highlight a[href^="#__codelineno-"] {
+    color: inherit;
+    text-decoration: none;
+  }
+  .highlight a[href^="#__codelineno-"]::before {
+    content: "";
+    display: inline-block;
+    width: 1.25ch;
+    user-select: none;
+  }
+  .highlight a[href^="#__codelineno-"]:focus-visible {
+    outline: 2px solid var(--bm-accent);
+    outline-offset: -2px;
+    border-radius: 2px;
+  }
+  /* A selected line (code_lines.js) takes a token-safe wash that keeps every syntax token
+     at AA, plus two non-color cues outside copied text: the number turns bold accent and the
+     reserved gutter slot shows a marker glyph. The code font is monospace, so a bold number
+     keeps its width and the code does not shift. No colored left rule. The scroll offset is
+     the html scroll-padding-top, which scrollIntoView honors, so no scroll-margin is set
+     here (a second offset would double the clearance below the sticky header). */
+  .highlight [id^="__span-"].is-selected {
+    background: var(--bm-code-sel);
+  }
+  .highlight [id^="__span-"].is-selected a[href^="#__codelineno-"]::before {
+    content: "\25b8";
+    color: var(--bm-accent);
+  }
+  .highlight [id^="__span-"].is-selected [data-linenos]::before {
+    color: var(--bm-accent);
+    font-weight: 700;
   }
 
   /* markwright class hooks. markwright ships no CSS; these rules skin its output the way

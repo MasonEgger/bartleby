@@ -533,7 +533,11 @@ _TITLED_LINK_RE = re.compile(r"<a\s[^>]*(?<![-\w])title=")
 #: flags are a plain substring test; ``uses_tables`` excludes a numbered code
 #: block's layout table, which is a ``<table class="highlighttable">``, and
 #: ``uses_tooltips`` fires on the three stock markups the tooltip script handles: an
-#: abbreviation, a footnote reference, and a link with a title.
+#: abbreviation, a footnote reference, and a link with a title. ``uses_code_lines`` fires
+#: on a numbered code block, whose inline line numbers carry ``data-linenos``, which an
+#: unnumbered block has none of. Like the others it is a plain substring test, so a code
+#: sample that shows the literal ``data-linenos`` markup also loads the script; that is
+#: harmless, since the script only acts on a real numbered block's line anchors.
 _ASSET_USAGE_DETECTORS: dict[str, Callable[[str], bool]] = {
     "uses_math": lambda html: "arithmatex" in html,
     "uses_tables": lambda html: html.count("<table") > html.count('<table class="highlighttable"'),
@@ -542,6 +546,7 @@ _ASSET_USAGE_DETECTORS: dict[str, Callable[[str], bool]] = {
         or 'class="footnote-ref"' in html
         or _TITLED_LINK_RE.search(html) is not None
     ),
+    "uses_code_lines": lambda html: "data-linenos" in html,
 }
 
 

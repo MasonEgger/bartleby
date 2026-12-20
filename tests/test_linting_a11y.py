@@ -194,6 +194,16 @@ class TestLinks:
         )
         assert lint_accessibility([page], config) == []
 
+    def test_numbered_code_block_has_no_link_findings(
+        self, page_from: PageFactory, config: BartlebyConfig
+    ) -> None:
+        """Each numbered line's link has a name, and the unnumbered block's anchors have none."""
+        page = page_from(
+            '```python linenums="1"\nprint("hi")\nvalue = 1\n```\n\n```python\nplain = True\n```\n'
+        )
+        assert "data-linenos" in page.rendered_content
+        assert lint_accessibility([page], config) == []
+
     @pytest.mark.parametrize(
         "text",
         ["here", "Click here", "link", "this", "Read more", "more", "Learn more...", "(here)"],

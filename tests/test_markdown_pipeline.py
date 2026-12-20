@@ -122,6 +122,58 @@ def test_pymdownx_tasklist() -> None:
     assert "checkbox" in html
 
 
+def test_numbered_fence_renders_inline_line_anchors_not_a_layout_table() -> None:
+    """A ``linenums`` fence is a plain ``pre > code`` with a line span and link per line."""
+    source = '```python linenums="1"\nprint("hi")\nx = 1\n```\n'
+    renderer = create_markdown_renderer(_config())
+    html = render_markdown(source, renderer).html
+    assert "<table" not in html
+    assert html.count('<span id="__span-') == 2
+    assert html.count('href="#__codelineno-') == 2
+    assert html.count('<span class="linenos" data-linenos="') == 2
+    assert '<span id="__span-0-1">' in html
+    assert 'href="#__codelineno-0-1"><span class="linenos" data-linenos="1 ">' in html
+
+
+def test_unnumbered_fence_renders_no_line_numbers() -> None:
+    """An unnumbered fence carries no visible line number: no ``linenos`` span, no number."""
+    source = '```python\nprint("hi")\nx = 1\n```\n'
+    renderer = create_markdown_renderer(_config())
+    html = render_markdown(source, renderer).html
+    assert "<table" not in html
+    assert "data-linenos" not in html
+    assert 'class="linenos"' not in html
+
+
+def test_numbered_fence_keeps_label_environment_and_highlighted_lines() -> None:
+    """A numbered fence still carries its label, its environment wash, and an ``hl_lines`` mark."""
+    source = (
+        '```python linenums="1" hl_lines="2"\n'
+        "[label app.py]\n[environment local]\nprint('hi')\nx = 1\n```\n"
+    )
+    renderer = create_markdown_renderer(_config())
+    html = render_markdown(source, renderer).html
+    assert '<div class="code-label" title="app.py">app.py</div>' in html
+    assert 'class="environment-local"' in html
+    assert '<span class="hll">' in html
+    # The marked line is line 2, the one whose anchor is __codelineno-0-2.
+    marked = html.split('<span class="hll">', 1)[1]
+    assert "__codelineno-0-2" in html
+    assert marked.startswith('<a aria-label="Line 2" href="#__codelineno-0-2">')
+
+
+def test_table_linenums_override_wins_and_keeps_anchor_linenums() -> None:
+    """A site ``linenums_style: table`` override restores the table and keeps anchored numbers."""
+    overrides: list[dict[str, object] | str] = [
+        {"name": "pymdownx.highlight", "config": {"linenums_style": "table"}}
+    ]
+    renderer = create_markdown_renderer(_config(markdown_extensions=overrides))
+    html = render_markdown('```python linenums="1"\nprint("hi")\n```\n', renderer).html
+    assert '<table class="highlighttable">' in html
+    # anchor_linenums stays on, so the table's line number is itself a link.
+    assert '<a href="#__codelineno-0-1">1</a>' in html
+
+
 _TABS_SOURCE = '=== "Python"\n\n    one\n\n=== "Bash"\n\n    two\n'
 
 

@@ -32,7 +32,18 @@ See [Configure markwright and Click-to-Load Embeds](../../guides/posts/configure
 
 ## `pymdownx`
 
-Bartleby sets options on three of these, and a `markdown_extensions` override merges over them.
+Bartleby sets options on four of these, and a `markdown_extensions` override merges over them.
+
+`pymdownx.highlight` runs with `anchor_linenums` on, `line_spans: __span`, and `linenums_style: pymdownx-inline`.
+A numbered code block (one with `linenums`) is then a plain `pre > code` whose line numbers are real links a reader can tab to, click to select a line, and share through the URL hash, rather than a two-column `<table class="highlighttable">`.
+Set `linenums_style: table` to get the old layout back; the override keeps `anchor_linenums`, so the table's numbers stay links.
+
+```yaml
+markdown_extensions:
+  - name: pymdownx.highlight
+    config:
+      linenums_style: table
+```
 
 `pymdownx.tabbed` runs with `alternate_style` on, which is the style the bundled themes expect.
 Setting another `pymdownx.tabbed` key, such as `separator`, keeps the alternate style; set `alternate_style: false` if you need the other markup.

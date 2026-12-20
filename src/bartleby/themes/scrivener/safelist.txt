@@ -216,6 +216,8 @@ control-arrow
 sortable
 # Tooltip shown by tooltips.js for an abbreviation, a titled link, or a footnote
 tooltip
+# Selected code line, toggled by code_lines.js (no template references it)
+is-selected
 # Utilities toggled at runtime or by Markdown attributes
 hidden
 block

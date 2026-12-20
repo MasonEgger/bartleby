@@ -24,6 +24,9 @@
     --sc-ruling: color-mix(in srgb, var(--sc-ink) 14%, var(--sc-paper));
     --sc-search-border: color-mix(in srgb, var(--sc-ink) 55%, var(--sc-paper));
     --sc-wash: color-mix(in srgb, var(--sc-ink) 5%, var(--sc-paper));
+    /* The selected code line: a pale margin-accent wash over paper, kept light enough that
+       every syntax token still clears AA on it (see tests/test_theme_contrast.py). */
+    --sc-code-sel: color-mix(in srgb, var(--sc-margin) 10%, var(--sc-paper));
     --sc-radius: var(--bb-radius, 2px);
     --sc-mark: #f4e7a6;
     --sc-env-local: #6b7280;
@@ -66,6 +69,7 @@
     --sc-ruling: color-mix(in srgb, var(--sc-ink) 16%, var(--sc-paper));
     --sc-search-border: color-mix(in srgb, var(--sc-ink) 55%, var(--sc-paper));
     --sc-wash: color-mix(in srgb, var(--sc-ink) 6%, var(--sc-paper));
+    --sc-code-sel: color-mix(in srgb, var(--sc-margin) 14%, var(--sc-paper));
     --sc-mark: color-mix(in srgb, #e3c34a 30%, transparent);
     --sc-env-local: #9aa1ad;
     --sc-env-second: #7aa5d8;
@@ -1251,6 +1255,52 @@
   }
   .highlight .hll {
     background: var(--sc-mark);
+  }
+
+  /* Inline line numbers (pymdownx-inline): the number is drawn from data-linenos in the
+     muted gutter, never selectable, so a copy carries only the code. pymdownx pads every
+     line in a block to one width, so the number box is sized to its own content and never
+     clips, whether the block has nine lines or a thousand. A fixed marker slot sits before
+     the number on every numbered line, so selecting a line shows its glyph in that slot
+     without moving the code. The link has no underline and takes the margin-accent ring. */
+  .highlight [data-linenos]::before {
+    content: attr(data-linenos);
+    margin-right: 0.5ch;
+    color: var(--sc-muted);
+    white-space: pre;
+    user-select: none;
+  }
+  .highlight a[href^="#__codelineno-"] {
+    color: inherit;
+    text-decoration: none;
+  }
+  .highlight a[href^="#__codelineno-"]::before {
+    content: "";
+    display: inline-block;
+    width: 1.25ch;
+    user-select: none;
+  }
+  .highlight a[href^="#__codelineno-"]:focus-visible {
+    outline: 2px solid var(--sc-margin);
+    outline-offset: -2px;
+    border-radius: var(--sc-radius);
+  }
+  /* A selected line (code_lines.js) takes a token-safe wash that keeps every syntax token
+     at AA, plus two non-color cues outside copied text: the number turns bold margin-accent
+     and the reserved gutter slot shows a marker glyph. The code font is monospace, so a bold
+     number keeps its width and the code does not shift. No rule on the edge. The scroll
+     offset is the html scroll-padding-top, which scrollIntoView honors, so no scroll-margin
+     is set here (a second offset would double the clearance below the sticky header). */
+  .highlight [id^="__span-"].is-selected {
+    background: var(--sc-code-sel);
+  }
+  .highlight [id^="__span-"].is-selected a[href^="#__codelineno-"]::before {
+    content: "\25b8";
+    color: var(--sc-margin);
+  }
+  .highlight [id^="__span-"].is-selected [data-linenos]::before {
+    color: var(--sc-margin);
+    font-weight: 700;
   }
 
   /* markwright class hooks. markwright ships no CSS; these rules skin its output in

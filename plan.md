@@ -50,7 +50,7 @@ Verified against the tree at commit `c4c4ed2`.
 - **Icon shortcode packs are Octicons and Lucide only.**
   Full sets and shortcode prefixes for Material Design Icons, FontAwesome, and Simple Icons are Deferred.
 - **Both shortcode packs ship whole.**
-  `base` vendors the full Octicons and Lucide sets, about 2,300 small SVG files in the wheel and in an ejected theme; Section 3 Step 3 records the size change for Mason.
+  `base` vendors the full Octicons and Lucide sets, about 3,300 small SVG files (788 Octicons and 2,537 Lucide at the versions checked on 2026-12-24) in the wheel and in an ejected theme; Section 3 Step 3 records the size change for Mason.
 - **The accessibility bar holds throughout.**
   Every addition passes the axe-core audit, the contrast pins, and `bartleby lint` at zero findings on the tour and the docs.
 - **markwright is consumed, not changed.**
@@ -96,7 +96,7 @@ Verification is build-and-grep plus a browser, since the gate has no JS unit run
 **NOTE**: Two stock-markup features.
 Linked content tabs: mkdocs-material keeps same-labeled tabs in sync across a page.
 `pymdownx.tabbed` (alternate style) emits `div.tabbed-set` with radio inputs and `label[for]` elements, and both themes already style it, so `base` ships the small script that links sets by label text.
-The script selects by class and label text and never by an id prefix, so it also covers the `[tab NAME]` sets markwright emits with the same classes once Section 5 lands.
+The script selects by class and label text and never by an id prefix, so it also covers the `[tab NAME]` sets markwright emits with the same classes once Section 3 Step 1 turns `markwright.tabs` on; Section 3 Step 4 confirms it.
 Image alignment and figures: `![shot](a.png){ align=left }` renders `<img align="left">` through `attr_list`, and `md_in_html` with `pymdownx.blocks.caption` gives a `figure` with a `figcaption`, so that half is CSS in both themes.
 
 ```text
@@ -280,7 +280,8 @@ A diagnostic stays a warning in every mode, `--strict` included, which is what t
      - Test that the diagnostic text table has a message and a fix hint for each of the seven documented reasons, and that an unlisted reason still produces a line that names the directive and points at the markwright docs.
      - Remove the tests of `fence_environment_limits` and `disallowed_environments`; this step deletes both functions.
    - In tests/test_build.py:
-     - Test that a page with 4 lines of front matter and an unclosed `[grid]` on body line 3 logs exactly one warning that starts with the page's source path and line 7, names `[grid]`, and ends with a `(fix: ...)` hint.
+     - Test that a page with 4 lines of front matter and an unclosed `[tab One]` on body line 3 logs exactly one warning that starts with the page's source path and line 7, names `[tab]`, and ends with a `(fix: ...)` hint.
+     - Test that a `[grid]` line with no list after it and no `[/grid]` (markwright reports reason `no-target` with `line` and `directive` both `None`) logs exactly one warning that starts with the page's source path, carries no line number, and ends with a `(fix: ...)` hint.
      - Test that a page with `[environment zed]` in a fence, built with `markwright: {fence: {allowed_environments: [a]}}`, logs exactly one warning (not two) that names `zed` and tells the author to add it to `markwright.fence.allowed_environments` or set `markwright.warn` to false.
      - Test that the same site with `markwright: {warn: false}` logs no diagnostic warning and still builds.
      - Test that when a plugin's `on_page_read_source` replaces the page source, or shortcode expansion changes the body's line count, the warning names the file without a line number.
@@ -293,7 +294,7 @@ A diagnostic stays a warning in every mode, `--strict` included, which is what t
 
 3. GREEN: Write MINIMAL code to make tests pass:
    - src/bartleby/markdown_pipeline.py: import `Diagnostic` and `RenderWarning` from `markwright`; add `diagnostics: list[Diagnostic]` to `RenderedContent`; in `render_markdown`, run `convert` inside `warnings.catch_warnings()` with `RenderWarning` ignored and copy the renderer's `markwright_diagnostics` into the result (an absent attribute, when every diagnostic-reporting extension is disabled, is an empty list; read it without letting `Any` leak under mypy strict).
-   - src/bartleby/markdown_pipeline.py: add one table keyed by `Diagnostic.reason` that gives Bartleby's message and fix hint. Compose the message from `diagnostic.directive` and the reason, not from `diagnostic.message`, because markwright's message quotes a body-relative line. Hints: `unclosed` says to add the matching closer on its own line; `stray-closer` says to remove it or add the opener; `card-outside-grid` says to put the `[card]` inside a `[grid]` ... `[/grid]` block; `disallowed-environment` says to add the name to `markwright.fence.allowed_environments` or set `markwright.warn` to false; `no-target` says to put the directive directly before the block it applies to; `unmatched-marker` and `malformed-marker` say to fix the `(N)` marker or the numbered list item it points at, in the words markwright's docs use for those two reasons.
+   - src/bartleby/markdown_pipeline.py: add one table keyed by `Diagnostic.reason` that gives Bartleby's message and fix hint. Compose the message from `diagnostic.directive` and the reason, not from `diagnostic.message`, because markwright's message quotes a body-relative line. A `no-target` diagnostic carries `directive=None` and `line=None` as its normal shape (an unclosed `[grid]` or an `[annotate]` with no list after it reads as the list form), so the table composes a message and a source label without either when they are absent. Hints: `unclosed` says to add the matching closer on its own line; `stray-closer` says to remove it or add the opener; `card-outside-grid` says to put the `[card]` inside a `[grid]` ... `[/grid]` block; `disallowed-environment` says to add the name to `markwright.fence.allowed_environments` or set `markwright.warn` to false; `no-target` says to put the directive directly before the block it applies to; `unmatched-marker` and `malformed-marker` say to fix the `(N)` marker or the numbered list item it points at, in the words markwright's docs use for those two reasons.
    - src/bartleby/build.py `_render_page_bodies`: after `render_markdown`, when the resolved markwright config has `warn` on, log one `_LOGGER.warning(format_error(...))` per diagnostic with `source` set to the page's source path plus `:<line>` when the line maps, and the hint from the table.
 
 4. RED: Add integration tests:
@@ -324,7 +325,7 @@ Octicon file names carry the size, so the shortcodes are `:octicons-alert-16:` a
 `attr_list` already attaches classes to the span (`:lucide-check:{ .lg }` renders `class="mw-icon lg"`), and that is how the size classes are applied.
 Octicons carry no `fill` attribute and Lucide draws with `stroke="currentColor"` and `fill="none"`, so the color rule must fill only an `svg` that has no `fill` attribute.
 Do not add Material Design Icons, FontAwesome, or Simple Icons files or shortcode prefixes (Deferred); the few files already under `base/icons/material`, `fontawesome-brands`, and `simple` stay as they are.
-Vendoring about 2,300 files into `base` changes the `Ejected theme 'scrivener' (N files)` line that tests/test_docs_reference.py pins.
+Vendoring about 3,300 files into `base` changes the `Ejected theme 'scrivener' (N files)` line that tests/test_docs_reference.py pins.
 
 ```text
 1. RED: Write pack-resolution and shortcode tests first:
@@ -348,7 +349,7 @@ Vendoring about 2,300 files into `base` changes the `Ejected theme 'scrivener' (
 
 2. Document:
    - Docstrings on the pack helper (the root-most rule and why) and on the `packs` merge in the renderer factory.
-   - ACKNOWLEDGMENTS.md: Octicons (MIT, GitHub, the vendored version) and Lucide (ISC, the vendored version, with the license text Lucide's LICENSE requires, including its notice for the icons derived from Feather); keep the existing Lucide sun entry. tests/test_acknowledgments.py must still pass.
+   - ACKNOWLEDGMENTS.md: Octicons (MIT, GitHub, the vendored version) and Lucide (ISC, the vendored version, with the license text Lucide's LICENSE requires, including its notice for the icons derived from Feather); keep the existing Lucide sun entry. tests/test_acknowledgments.py walks every directory under base/icons and fails on one `_PACK_ENTRIES` does not list, so add `"lucide": ("Lucide", "ISC")` to `_PACK_ENTRIES` in that file. The test takes the first bullet whose first line holds `Lucide` and whose text holds `lucide`, and wants `ISC` on that bullet's second line; the existing Lucide sun bullet matches first, so keep ISC on its second line or place the pack bullet above it.
 
 3. GREEN: Write MINIMAL code to make tests pass:
    - Vendor the packs with no build-time or run-time network use: download the `@primer/octicons` npm tarball at one pinned version and copy `build/svg/*.svg` into src/bartleby/themes/base/icons/octicons/; download the `lucide-static` npm tarball at one pinned version and copy `icons/*.svg` into src/bartleby/themes/base/icons/lucide/. Where an upstream Octicon differs from one of the 15 committed files, take upstream and confirm tests/test_accessibility.py still passes.
@@ -418,9 +419,9 @@ Keep both themes free of colored left rules on cards.
 ### Step 5: The mermaid fence and the image lightbox (task)
 
 **NOTE**: Two contracts that pair a markwright hook with a bundled script.
-Mermaid: a closed fence at column 0 whose info string is exactly `mermaid`, with blank lines around it, becomes `<pre class="mermaid">` holding the escaped diagram text with no `<code>`; a mermaid fence in a list item or a block quote stays a code block.
+Mermaid: a closed fence at column 0 whose info string is exactly `mermaid`, with blank lines around it, becomes `<pre class="mermaid">` holding the escaped diagram text with no `<code>`; a mermaid fence inside a block quote stays a highlighted code block. A mermaid fence indented under a list item still becomes `pre.mermaid` inside the `li` (markwright's docs call that placement unsupported, but 0.5.0 renders it), so `uses_mermaid`, mermaid_init.js, and the `pre.mermaid` rules must hold for a diagram inside a list item as well as at column 0.
 markwright loads nothing, so the host loads and starts Mermaid; markwright's own docs load it from a CDN, which Bartleby must not do.
-Bartleby vendors Mermaid's self-contained browser build (`dist/mermaid.min.js`, MIT, about 3 MB) into `base`, extends the per-page usage-flag helper (`_ASSET_USAGE_DETECTORS` in src/bartleby/build.py) with `uses_mermaid`, and loads it only on a page with a diagram.
+Bartleby vendors Mermaid's self-contained browser build (`dist/mermaid.min.js`, MIT, about 2.7 MB) into `base`, extends the per-page usage-flag helper (`_ASSET_USAGE_DETECTORS` in src/bartleby/build.py) with `uses_mermaid`, and loads it only on a page with a diagram.
 The Copy button already skips these blocks, because it selects `pre > code`; the code-line script, the environment tab, and the code-block chrome must skip them too.
 Lightbox: `[lightbox URL]` or `[lightbox URL ALT TEXT]` on its own line becomes `<a class="mw-lightbox" href="URL"><img src="URL" alt="ALT" /></a>`, and the host script intercepts clicks on `a.mw-lightbox`.
 With no script the link opens the image file, which is the fallback to keep.
@@ -428,7 +429,7 @@ A lightbox with no alt text is an image link with no accessible name, which `bar
 
 ```text
 1. Scope:
-   - Artifact(s): src/bartleby/themes/base/static/js/mermaid.min.js (vendored) and src/bartleby/themes/base/static/js/mermaid_init.js; src/bartleby/themes/base/static/js/lightbox.js and src/bartleby/themes/base/templates/partials/lightbox.html (the `<dialog>` markup); `uses_mermaid` and `uses_lightbox` on the per-page usage-flag helper (`_ASSET_USAGE_DETECTORS`) and their conditional includes in src/bartleby/themes/base/templates/base.html; `pre.mermaid`, lightbox link, and dialog rules in both themes' tailwind.css + safelist.txt; regenerated main.css; ACKNOWLEDGMENTS.md (Mermaid, MIT, version); tests in tests/test_asset_loading.py and tests/test_linting_a11y.py; the `Ejected theme ... (N files)` docs line.
+   - Artifact(s): src/bartleby/themes/base/static/js/mermaid.min.js (vendored), its row in tests/test_acknowledgments.py, and src/bartleby/themes/base/static/js/mermaid_init.js; src/bartleby/themes/base/static/js/lightbox.js and src/bartleby/themes/base/templates/partials/lightbox.html (the `<dialog>` markup); `uses_mermaid` and `uses_lightbox` on the per-page usage-flag helper (`_ASSET_USAGE_DETECTORS`) and their conditional includes in src/bartleby/themes/base/templates/base.html; `pre.mermaid`, lightbox link, and dialog rules in both themes' tailwind.css + safelist.txt; regenerated main.css; ACKNOWLEDGMENTS.md (Mermaid, MIT, version); tests in tests/test_asset_loading.py and tests/test_linting_a11y.py; the `Ejected theme ... (N files)` docs line.
    - Desired end state: a `mermaid` fence renders as a diagram that follows the color mode, on pages that have one, and no page without a diagram loads Mermaid; an image written with `[lightbox ...]` opens in a dialog that keyboard users can open and close; both themes, both color modes; no request leaves the site.
 
 2. Tooling:
@@ -437,7 +438,7 @@ A lightbox with no alt text is an image link with no accessible name, which `bar
    - External: mermaid.md and lightbox.md under ~/Code/MasonEgger/markwright/docs/extensions/ (read only); the `mermaid` npm tarball at one pinned version and its LICENSE; `just theme-css`; `uv run bartleby build` on a scratch page; a browser with the network panel open and axe-core through Playwright.
 
 3. Do the work:
-   - Vendor `dist/mermaid.min.js` from the `mermaid` npm tarball at one pinned version into src/bartleby/themes/base/static/js/. Use the single-file build, not the ESM build, which fetches chunks on demand. Record the version and the MIT license in ACKNOWLEDGMENTS.md.
+   - Vendor `dist/mermaid.min.js` from the `mermaid` npm tarball at one pinned version into src/bartleby/themes/base/static/js/. Use the single-file build, not the ESM build, which fetches chunks on demand. Record the version and the MIT license in ACKNOWLEDGMENTS.md, in a bullet that starts `**Mermaid`, names `mermaid.min.js`, and names MIT. tests/test_acknowledgments.py globs base for `**/*.min.js` and fails on a file its table does not know, so add `"mermaid.min.js": ("Mermaid", "MIT")` to `_LIBRARY_FOR_FILE` and `Mermaid` to `_REQUIRED_ENTRIES` in that file.
    - Add `uses_mermaid` to the per-page usage-flag helper (`_ASSET_USAGE_DETECTORS`) (true when the rendered HTML has `<pre class="mermaid">`) and `uses_lightbox` (true when it has `mw-lightbox`). In tests/test_asset_loading.py, test each flag both ways, that base.html includes mermaid.min.js and mermaid_init.js only when `uses_mermaid` is set and lightbox.js with the dialog partial only when `uses_lightbox` is set, and that none of the includes names an off-site host.
    - Add src/bartleby/themes/base/static/js/mermaid_init.js (ABOUTME header): keep each `pre.mermaid` block's source text, call `mermaid.initialize` with `startOnLoad: false`, `securityLevel: "strict"`, and the Mermaid theme that matches `document.documentElement.dataset.theme` (`dark` or `default`), then `mermaid.run()`. Watch `data-theme` on the root element and render again from the kept source when the reader switches color mode.
    - Style `pre.mermaid` in both themes' tailwind.css as a plain centered block: no code background, no monospace overflow box, no environment tab. Make the code-line script (code_lines.js) and the environment-tab rule skip `pre.mermaid`. With JavaScript off the diagram source stays readable as text.

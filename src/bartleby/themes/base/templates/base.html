@@ -77,6 +77,11 @@
   {% if page is defined and page.asset_usage and page.asset_usage.get('uses_code_lines') %}
   <script defer src="/js/code_lines.js"></script>
   {% endif %}
+  {# The linked content tabs script loads only on a page whose rendered body holds a
+     tab set (the uses_tabs flag). #}
+  {% if page is defined and page.asset_usage and page.asset_usage.get('uses_tabs') %}
+  <script defer src="/js/linked_tabs.js"></script>
+  {% endif %}
   <script defer src="/js/alpine.min.js"></script>
   <script defer src="/js/htmx.min.js"></script>
   <script defer src="/js/lunr.min.js"></script>

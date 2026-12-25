@@ -538,6 +538,7 @@ _TITLED_LINK_RE = re.compile(r"<a\s[^>]*(?<![-\w])title=")
 #: unnumbered block has none of. Like the others it is a plain substring test, so a code
 #: sample that shows the literal ``data-linenos`` markup also loads the script; that is
 #: harmless, since the script only acts on a real numbered block's line anchors.
+#: ``uses_tabs`` fires on a ``pymdownx.tabbed`` set, whose wrapper carries ``tabbed-set``.
 _ASSET_USAGE_DETECTORS: dict[str, Callable[[str], bool]] = {
     "uses_math": lambda html: "arithmatex" in html,
     "uses_tables": lambda html: html.count("<table") > html.count('<table class="highlighttable"'),
@@ -547,6 +548,7 @@ _ASSET_USAGE_DETECTORS: dict[str, Callable[[str], bool]] = {
         or _TITLED_LINK_RE.search(html) is not None
     ),
     "uses_code_lines": lambda html: "data-linenos" in html,
+    "uses_tabs": lambda html: "tabbed-set" in html,
 }
 
 

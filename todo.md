@@ -4,7 +4,7 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: Linked content tabs and image alignment
 
-- [ ] Step 1: Linked content tabs and image alignment and figures
+- [x] Step 1: Linked content tabs and image alignment and figures
 
 ## Section 2: The new-page command and the CLI-first scaffold
 

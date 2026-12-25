@@ -32,6 +32,18 @@ TOOLTIPS_JS = "/js/tooltips.js"
 # The code line-selection script loads from the theme's own static path.
 CODE_LINES_JS = "/js/code_lines.js"
 
+# The linked content tabs script loads from the theme's own static path.
+LINKED_TABS_JS = "/js/linked_tabs.js"
+
+# A tab set as ``pymdownx.tabbed`` (alternate style) renders it: radio inputs with labels.
+TABBED_HTML = (
+    '<div class="tabbed-set tabbed-alternate" data-tabs="1:2">'
+    '<input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" />'
+    '<input id="__tabbed_1_2" name="__tabbed_1" type="radio" />'
+    '<div class="tabbed-labels"><label for="__tabbed_1_1">Python</label>'
+    '<label for="__tabbed_1_2">Shell</label></div></div>'
+)
+
 # A numbered code block after rendering carries a ``data-linenos`` number per line; an
 # unnumbered block carries only the anchor spans with none.
 NUMBERED_CODE_HTML = (
@@ -264,3 +276,38 @@ def test_prose_page_includes_no_tooltip_script(built_scaffold: Path) -> None:
     """The home page, with no abbreviation, footnote, or titled link, loads no tooltip script."""
     html = (built_scaffold / HOME).read_text(encoding="utf-8")
     assert TOOLTIPS_JS not in html
+
+
+def test_tabbed_block_sets_uses_tabs() -> None:
+    """A page whose rendered body holds a tab set uses linked tabs."""
+    assert asset_usage_flags(TABBED_HTML)["uses_tabs"] is True
+
+
+def test_no_tabbed_block_leaves_uses_tabs_false() -> None:
+    """A page with no tab set does not use linked tabs."""
+    html = "<p>Prose only, with a <code>code span</code> and no tabs.</p>"
+    assert asset_usage_flags(html)["uses_tabs"] is False
+
+
+def test_tabbed_page_includes_the_linked_tabs_script(built_scaffold: Path) -> None:
+    """The tour, which holds tab sets, loads linked_tabs.js from the theme's own static path."""
+    html = (built_scaffold / TOUR).read_text(encoding="utf-8")
+    assert "tabbed-set" in html
+    assert f'<script defer src="{LINKED_TABS_JS}"></script>' in html
+
+
+def test_prose_page_includes_no_linked_tabs_script(built_scaffold: Path) -> None:
+    """The home page, with no tab set, loads no linked tabs script."""
+    html = (built_scaffold / HOME).read_text(encoding="utf-8")
+    assert "tabbed-set" not in html
+    assert LINKED_TABS_JS not in html
+
+
+def test_linked_tabs_script_ships_in_the_base_theme() -> None:
+    """The linked tabs script is bundled in base and references no external host."""
+    script = (bundled_theme_root("base") / "static" / "js" / "linked_tabs.js").read_text(
+        encoding="utf-8"
+    )
+    assert script.startswith("// ABOUTME: ")
+    assert "http://" not in script
+    assert "https://" not in script

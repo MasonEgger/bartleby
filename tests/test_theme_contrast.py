@@ -535,3 +535,30 @@ def test_scrivener_selected_line_keeps_tokens_and_number_at_aa(dark: bool) -> No
     number_ratio = contrast(margin, tint)
     assert number_ratio >= AA_TEXT, f"selected number is {number_ratio:.2f}:1"
     assert round(number_ratio, 2) == pytest.approx(5.50 if not dark else 6.12, abs=0.02)
+
+
+@pytest.mark.parametrize(
+    ("css_path", "token"),
+    [(MATERIAL_CSS, "--bm-text-muted"), (SCRIVENER_CSS, "--sc-muted")],
+    ids=["material", "scrivener"],
+)
+def test_figcaption_is_the_muted_text_token(css_path: Path, token: str) -> None:
+    """A figure caption is muted text, which the muted pins above hold at AA on the page."""
+    css = css_path.read_text(encoding="utf-8")
+    caption = re.search(r"\.prose figcaption \{([^}]*)\}", css)
+    assert caption is not None, "no figcaption rule"
+    assert f"color: var({token});" in caption.group(1)
+
+
+@pytest.mark.parametrize("css_path", [MATERIAL_CSS, SCRIVENER_CSS], ids=["material", "scrivener"])
+def test_figure_alignment_stays_off_the_wrapped_content(css_path: Path) -> None:
+    """A figure sets no text-align, which a captioned code block or table would inherit.
+
+    The image centers by its own margins and only the caption centers its text.
+    """
+    css = css_path.read_text(encoding="utf-8")
+    figure = re.search(r"\.prose figure \{([^}]*)\}", css)
+    caption = re.search(r"\.prose figcaption \{([^}]*)\}", css)
+    assert caption is not None
+    assert figure is None or "text-align" not in figure.group(1)
+    assert "text-align: center;" in caption.group(1)

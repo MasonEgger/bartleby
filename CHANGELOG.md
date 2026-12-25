@@ -66,6 +66,10 @@ An abbreviation, a link with a title, and a footnote reference show a styled too
 A numbered code block (`linenums`) renders without a layout table, so each line number is a real link that reads as "Line N" for a screen reader.
 Clicking a line number selects the line and writes a shareable URL hash, shift-click extends the selection to a range, and opening the hashed URL selects the lines and scrolls to them.
 The numbers stay out of copied text, a selected line carries a non-color cue beside its tint in both themes, and the line-selection script loads only on a page that holds a numbered block.
+Content tabs that share a label stay in sync across a page: picking "Python" in one tab set picks "Python" in every set that has it, by click or arrow key, and a set without that label is left alone.
+The set you clicked keeps its place on screen when a set above it changes height, and the linking script loads only on a page with a tab set.
+An image with `{ align=left }` or `{ align=right }` floats beside the text in both themes, the next heading clears it, and on a phone-width screen it drops to a centered block.
+A figure made with a `/// caption` block centers its image and shows the caption below it in muted text.
 
 The Markdown pipeline ends with an accessibility pass (`bartleby.accessibility`) that every theme inherits.
 Each admonition title and `???` summary starts with an icon for its type (ten Octicons added to the `base` theme, overridable per theme) and, when the title is custom, hidden text that reads the type word first.

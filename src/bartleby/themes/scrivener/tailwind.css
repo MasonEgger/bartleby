@@ -1720,4 +1720,43 @@
     color: var(--sc-link);
     text-decoration: underline;
   }
+
+  /* Image alignment and figures. attr_list writes align="left" or align="right" onto an img;
+     the image floats with a margin on the text side, and the next heading clears the float.
+     At phone width the float drops and the image is a centered block. A captioned figure
+     (pymdownx.blocks.caption) centers its image by margin and its caption text, never the
+     figure, whose alignment a captioned code block or table would inherit. The figcaption is
+     muted text, which clears AA on the page (pinned in tests/test_theme_contrast.py). */
+  .prose img[align="left"] {
+    float: left;
+    max-width: 50%;
+    margin: 0.25em var(--sc-half) var(--sc-half) 0;
+  }
+  .prose img[align="right"] {
+    float: right;
+    max-width: 50%;
+    margin: 0.25em 0 var(--sc-half) var(--sc-half);
+  }
+  .prose :is(h1, h2, h3, h4, h5, h6) {
+    clear: both;
+  }
+  @media (max-width: 40rem) {
+    .prose img:is([align="left"], [align="right"]) {
+      float: none;
+      display: block;
+      max-width: 100%;
+      margin: var(--sc-half) auto;
+    }
+  }
+  .prose figure img {
+    display: block;
+    margin-inline: auto;
+  }
+  .prose figcaption {
+    text-align: center;
+    color: var(--sc-muted);
+    font-family: var(--sc-font-ui);
+    font-size: 0.875em;
+    line-height: 1.5;
+  }
 }

@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from bartleby.config import BartlebyConfig
     from bartleby.content import Page
 
@@ -36,9 +38,7 @@ class Navigation:
 
 def build_navigation(config: BartlebyConfig, pages: list[Page]) -> Navigation:
     """Build navigation from explicit config or auto-generate from ``pages``."""
-    listing_paths = tuple(
-        content_type.path.strip("/") for content_type in config.content_types.values()
-    )
+    listing_paths = content_type_dirs(config)
     if config.nav is not None:
         items = _build_explicit_nav(config.nav, pages, listing_paths)
     else:
@@ -59,6 +59,49 @@ def build_navigation(config: BartlebyConfig, pages: list[Page]) -> Navigation:
                     name,
                 )
     return Navigation(items=items, pages_flat=_flatten(items))
+
+
+def content_type_dirs(config: BartlebyConfig) -> tuple[str, ...]:
+    """The content-type paths under ``content/``, without leading or trailing slashes."""
+    return tuple(content_type.path.strip("/") for content_type in config.content_types.values())
+
+
+def nav_lists_source(
+    nav_config: Sequence[object], source: str, listing_paths: tuple[str, ...]
+) -> bool:
+    """Whether the explicit ``nav`` puts the page at ``source`` in the built navigation.
+
+    True for an entry whose target is ``source``, and for a directory target that
+    :func:`_directory_section` expands into a section holding the page: the directory and
+    every directory between it and the page must not be, or hold, a content-type path,
+    since those render as a plain listing link. An entry that is not a mapping is
+    skipped, as the build skips it, and a target that is neither a list nor a string
+    links nothing.
+
+    :param nav_config: The ``nav`` list from ``bartleby.yml``, or a section's list.
+    :param source: The page's path under ``content/``, such as ``guides/setup.md``.
+    :param listing_paths: The content-type paths, from :func:`content_type_dirs`.
+    """
+    for entry in nav_config:
+        if not isinstance(entry, dict):
+            continue
+        for target in entry.values():
+            if isinstance(target, list):
+                if nav_lists_source(target, source, listing_paths):
+                    return True
+            elif target == source:
+                return True
+            elif isinstance(target, str) and target.endswith("/"):
+                directory = target.strip("/")
+                if not source.startswith(directory + "/"):
+                    continue
+                between = source[len(directory) + 1 :].split("/")[:-1]
+                sections = [directory]
+                for name in between:
+                    sections.append(f"{sections[-1]}/{name}")
+                if not any(_is_listing_dir(section, listing_paths) for section in sections):
+                    return True
+    return False
 
 
 def link_pages(nav: Navigation) -> None:

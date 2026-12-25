@@ -271,6 +271,50 @@ class NewPostOutput:
 
 
 @dataclass(slots=True)
+class NewPageOutput:
+    """Result of ``bartleby new page``: the page file and what happened to its nav entry.
+
+    ``created`` is false when the page already existed with the same title and was left
+    alone. ``nav_status`` is ``appended`` when the entry was added to ``nav``, ``present``
+    when ``nav`` already linked the page, and ``automatic`` when the site has no explicit
+    ``nav``, so the navigation is built from the content tree and the file was not touched.
+    """
+
+    path: str
+    created: bool
+    config: str
+    nav_title: str
+    nav_target: str
+    nav_status: str
+
+    @property
+    def exit_code(self) -> int:
+        return EXIT_SUCCESS
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "status": "success",
+            "path": self.path,
+            "created": self.created,
+            "config": self.config,
+            "nav": {"title": self.nav_title, "target": self.nav_target, "status": self.nav_status},
+        }
+
+    def to_text(self) -> str:
+        if self.created:
+            page_line = f"Created page {self.path}"
+        else:
+            page_line = f"Page {self.path} already exists; left unchanged"
+        entry = f"'{self.nav_title}: {self.nav_target}'"
+        nav_lines = {
+            "appended": f"Added nav entry {entry} to {self.config}",
+            "present": f"nav in {self.config} already links {self.nav_target}; left unchanged",
+            "automatic": f"{self.config} has no nav list, so the page joins the automatic nav",
+        }
+        return "\n".join([page_line, nav_lines[self.nav_status]])
+
+
+@dataclass(slots=True)
 class RawOutput:
     """A pre-serialised text payload (e.g. export output) emitted as-is.
 

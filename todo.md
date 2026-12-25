@@ -8,7 +8,7 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 2: The new-page command and the CLI-first scaffold
 
-- [ ] Step 1: `bartleby new page <title> [--dir DIR]`
+- [x] Step 1: `bartleby new page <title> [--dir DIR]`
 - [ ] Step 2: The CLI-first scaffold home, quickstart, and a visible attribute-list example
 
 ## Section 3: Consume markwright 0.5.0

@@ -75,6 +75,26 @@ The front matter stub holds `title`, `date` (today, in ISO format), and `draft: 
 Fails if the content type is not declared in `bartleby.yml`, or if the file already exists.
 A disabled content type is a usage error whose fix line reads `run bartleby enable blog <name>`, because nothing would build the post.
 
+### `bartleby new page`
+
+Create a page under `content/` and link it from `nav`.
+
+```
+bartleby new page TITLE [--dir DIR]
+```
+
+The command slugifies the title to name the file, and writes `content/<slug>.md`, or `content/DIR/<slug>.md` with `--dir`.
+The front matter stub holds `title`.
+When `bartleby.yml` has a `nav` list, the command appends `- TITLE: <path>` to it and keeps the file's comments.
+An entry that already links the page, or a directory entry such as `- Guides: guides/` that holds it, means nothing is appended.
+A directory that is or holds a content type's `path` is a plain listing link, so a page under it still gets its own entry.
+Without `nav`, the navigation comes from the content tree, so the config is left alone.
+
+A rerun with the same title leaves the page as you edited it and adds no second `nav` entry; if the entry was removed, the rerun adds it back.
+A different title with the same slug is a usage error, and nothing is written.
+
+With `--output json`, the result has `path`, `created`, `config`, and `nav` with `title`, `target`, and `status` (`appended`, `present`, or `automatic`).
+
 ## `bartleby build`
 
 Render the site.

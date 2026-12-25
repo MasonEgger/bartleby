@@ -12,7 +12,7 @@ import os
 import shlex
 import shutil
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from string import Template
 from typing import TYPE_CHECKING
 
@@ -38,7 +38,7 @@ from bartleby.config import (
 )
 from bartleby.config_edit import append_to_list, render_full_config, set_key, write_config_text
 from bartleby.config_schema import CONFIG_SCHEMA, override_value
-from bartleby.content import ContentError, discover_content
+from bartleby.content import ContentError, discover_content, parse_front_matter
 from bartleby.content_query import (
     ContentGet,
     ContentList,
@@ -53,6 +53,7 @@ from bartleby.export import export_content
 from bartleby.linting import RULES, RULES_BY_ID, lint_site
 from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
 from bartleby.metadata import validate_all_metadata
+from bartleby.navigation import content_type_dirs, nav_lists_source
 from bartleby.output import (
     BuildOutput,
     ConfigGetOutput,
@@ -66,6 +67,7 @@ from bartleby.output import (
     GenerateSkillOutput,
     LintOutput,
     LintRulesOutput,
+    NewPageOutput,
     NewPostOutput,
     NewSiteOutput,
     RawOutput,
@@ -157,7 +159,13 @@ def main(argv: list[str] | None = None) -> None:
 
 # Results that only confirm a command ran. ``--quiet`` drops their text form; every
 # other result (a report, a query payload, a failure) is the command's product.
-_STATUS_RESULTS = (BuildOutput, NewSiteOutput, NewPostOutput, GenerateSkillOutput)
+_STATUS_RESULTS = (
+    BuildOutput,
+    NewSiteOutput,
+    NewPostOutput,
+    NewPageOutput,
+    GenerateSkillOutput,
+)
 
 
 def _emit_result(result: Result, fmt: str, *, quiet: bool = False) -> None:
@@ -351,6 +359,20 @@ def _build_parser() -> argparse.ArgumentParser:
     new_post.add_argument("title", help="Post title (used as front matter and slug source)")
     new_post.add_argument("--type", default="blog", help="Content type (default: blog)")
     new_post.set_defaults(_handler=_cmd_new_post)
+
+    new_page = new_sub.add_parser(
+        "page",
+        help="Create a page under content/ and link it from nav (safe to rerun)",
+        parents=[flags],
+    )
+    new_page.add_argument("title", help="Page title (used as front matter and slug source)")
+    new_page.add_argument(
+        "--dir",
+        type=_content_subdir,
+        default=PurePosixPath(),
+        help="Directory under content/ to write the page in (default: content/ itself)",
+    )
+    new_page.set_defaults(_handler=_cmd_new_page)
 
     build_parser = subparsers.add_parser("build", help="Render the site", parents=[flags])
     build_parser.add_argument(
@@ -619,6 +641,16 @@ def _instance_name(value: str) -> str:
     return value
 
 
+def _content_subdir(value: str) -> PurePosixPath:
+    """Argparse type for ``new page --dir``: a relative path that stays inside ``content/``."""
+    subdir = PurePosixPath(value)
+    if subdir.is_absolute() or ".." in subdir.parts:
+        raise argparse.ArgumentTypeError(
+            f"--dir {value!r} leaves content/ (use a relative path such as guides or guides/setup)"
+        )
+    return subdir
+
+
 def _unknown_content_type(name: str, config: BartlebyConfig) -> UsageError:
     """Build the usage error for a ``--type`` that bartleby.yml does not define."""
     defined = ", ".join(config.content_types) or "none defined"
@@ -790,6 +822,92 @@ def _cmd_new_post(args: argparse.Namespace) -> NewPostOutput:
     )
     destination.write_text(front_matter, encoding="utf-8")
     return NewPostOutput(path=str(destination))
+
+
+def _cmd_new_page(args: argparse.Namespace) -> NewPageOutput:
+    """Write ``content/[DIR/]<slug>.md`` and link it from ``nav`` in ``bartleby.yml``.
+
+    The slug comes from the title. A rerun with the same title leaves a page that exists
+    with that title alone (edits included), and ``nav`` gains no second entry; when
+    ``nav`` lost the entry, the rerun appends it again. A directory target in ``nav``
+    (``guides/``) that navigation expands into a section already lists a page under it,
+    so no entry is appended for one; a directory that is or holds a content-type path
+    is a plain listing link, so a page under it gets its own entry. The entry is
+    appended through the comment-preserving ``config_edit`` writer, and only when the
+    site has an explicit ``nav``; without one the navigation is built from the content
+    tree, which picks the page up.
+
+    :raises UsageError: When the title has no slug, the slug names an existing page
+        whose title differs (so two titles would share one file), or the page cannot be
+        written (a ``--dir`` that names a file, for one).
+    """
+    config_path = _resolve_config_path(args)
+    project_dir = config_path.parent
+    config = load_config(config_path)
+    slug = slugify(args.title)
+    if not slug:
+        raise UsageError(
+            format_error(
+                f"title {args.title!r} has no letters or digits to make a file name from",
+                hint="give the page a title with at least one letter or digit",
+            )
+        )
+    target = (args.dir / f"{slug}.md").as_posix()
+    destination = project_dir / "content" / target
+    relative_path = f"content/{target}"
+
+    created = not destination.exists()
+    if not created:
+        metadata, _ = parse_front_matter(destination.read_text(encoding="utf-8"))
+        existing_title = metadata.get("title")
+        if existing_title != args.title:
+            existing = "no title" if existing_title is None else f"title {existing_title!r}"
+            raise UsageError(
+                format_error(
+                    f"{relative_path} already exists with {existing}, "
+                    f"and {args.title!r} would reuse its file name",
+                    hint="choose a title with a different slug, or pass --dir for "
+                    "another directory",
+                )
+            )
+
+    if config.nav is None:
+        nav_status = "automatic"
+    elif nav_lists_source(config.nav, target, content_type_dirs(config)):
+        nav_status = "present"
+    else:
+        nav_status = "appended"
+        edited = append_to_list(
+            read_config_text(config_path), "nav", {args.title: target}, source=config_path
+        )
+        validate_config_text(edited, config_path)
+
+    if created:
+        # A JSON string is a valid double-quoted YAML scalar, so any title round-trips.
+        title = json.dumps(args.title, ensure_ascii=False)
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(f"---\ntitle: {title}\n---\n\nWrite something here.\n", "utf-8")
+        except OSError as exc:
+            raise UsageError(
+                format_error(
+                    f"cannot write the page: {exc.strerror or exc}",
+                    source=relative_path,
+                    hint="pass a --dir that is a directory (or a new name) under content/, "
+                    "and check that content/ is writable",
+                )
+            ) from exc
+    if nav_status == "appended":
+        write_config_text(config_path, edited)
+
+    return NewPageOutput(
+        path=relative_path,
+        created=created,
+        config=config_path.name,
+        nav_title=args.title,
+        nav_target=target,
+        nav_status=nav_status,
+    )
 
 
 def _cmd_build(args: argparse.Namespace) -> BuildOutput | DryRunOutput:

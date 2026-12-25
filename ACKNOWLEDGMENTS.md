@@ -64,6 +64,7 @@ The full notices that their licenses require are reproduced under Notices below.
   https://github.com/KaTeX/KaTeX.
   Compatible: MIT into MIT.
   The files are the unmodified upstream dist, renamed only for the auto-render script; Bartleby bundles them and loads them from the site's own static path only on a page that holds math, so no CDN is ever requested.
+  The files carry no license header, so the notice below and `THIRD-PARTY-NOTICES` carry it.
 - **tablesort 5.2.1**, `themes/base/static/js/tablesort.min.js`.
   MIT, Copyright Tristen Brown.
   https://github.com/tristen/tablesort.
@@ -90,8 +91,13 @@ The full notices that their licenses require are reproduced under Notices below.
   Its path matches no Lucide, Feather, or Heroicons moon (all three were compared).
 - **markwright** (Mason Egger, MIT) is a dependency, not a borrowing.
   `themes/base/static/js/click_to_load.js` is Bartleby's own host script and follows markwright's documented click-to-load markup contract.
-- **Material indigo color values** in the material theme's palette are color constants, not code.
+- **Material for MkDocs admonition colors**, the twelve per-type `--bm-adm` values in `themes/material/tailwind.css`.
+  MIT, Copyright 2016-2025 Martin Donath.
+  https://github.com/squidfunk/mkdocs-material.
+  Each admonition type (`note` through `quote`) gets the same Material Design palette color that Material for MkDocs assigns it in `_admonition.scss`, `note` `#448aff` and `warning` `#ff9100` among them.
+  They are color constants, not code; the theme's forest green palette (primary `#1f801f`, accent `#2e7d32`) is Bartleby's own.
   No stylesheet or template was copied from Material for MkDocs.
+  Compatible: MIT into MIT.
 
 ## Design Inspiration
 
@@ -173,6 +179,26 @@ modern-normalize (MIT):
 > Copyright (c) Nicolas Gallagher
 > Copyright (c) Jonathan Neal
 > Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+KaTeX (MIT):
+
+> Copyright (c) 2013-2020 Khan Academy and other contributors
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+tablesort (MIT):
+
+> Copyright (c) Tristen Brown
 >
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 >

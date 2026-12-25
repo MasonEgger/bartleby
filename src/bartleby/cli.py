@@ -824,6 +824,17 @@ def _cmd_new_post(args: argparse.Namespace) -> NewPostOutput:
     return NewPostOutput(path=str(destination))
 
 
+def _unreadable_page_error(relative_path: str, reason: str) -> UsageError:
+    """Build the usage error for a page path that exists but cannot be read as text."""
+    return UsageError(
+        format_error(
+            f"cannot read the existing page: {reason}",
+            source=relative_path,
+            hint="remove or rename that path, or choose a title with a different slug",
+        )
+    )
+
+
 def _cmd_new_page(args: argparse.Namespace) -> NewPageOutput:
     """Write ``content/[DIR/]<slug>.md`` and link it from ``nav`` in ``bartleby.yml``.
 
@@ -838,7 +849,8 @@ def _cmd_new_page(args: argparse.Namespace) -> NewPageOutput:
     tree, which picks the page up.
 
     :raises UsageError: When the title has no slug, the slug names an existing page
-        whose title differs (so two titles would share one file), or the page cannot be
+        whose title differs (so two titles would share one file), the existing path
+        cannot be read as UTF-8 text (a directory, for one), or the page cannot be
         written (a ``--dir`` that names a file, for one).
     """
     config_path = _resolve_config_path(args)
@@ -858,7 +870,13 @@ def _cmd_new_page(args: argparse.Namespace) -> NewPageOutput:
 
     created = not destination.exists()
     if not created:
-        metadata, _ = parse_front_matter(destination.read_text(encoding="utf-8"))
+        try:
+            existing_text = destination.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise _unreadable_page_error(relative_path, exc.strerror or str(exc)) from exc
+        except UnicodeDecodeError as exc:
+            raise _unreadable_page_error(relative_path, "it is not UTF-8 text") from exc
+        metadata, _ = parse_front_matter(existing_text)
         existing_title = metadata.get("title")
         if existing_title != args.title:
             existing = "no title" if existing_title is None else f"title {existing_title!r}"

@@ -82,3 +82,5 @@
 
 - spec.md:379 (spec.invariant, decision): Deferral upheld: plan.md:647 fences spec.md, so Goals bullets at spec.md:379 and spec.md:894 still say one warning per name per page; the archive fold-in must rewrite both to per-directive wording.
 - spec.md:824 (executor-deferred, decision): Deferral upheld at pass 1 and still open: the .back-to-top region axe violation is a Known gap (spec.md:824) the Deferred fence bars; owner moves it into this item or leaves it to gap cleanup
+- spec.md:63 (spec.invariant, decision): Invariant says no built page requests an external host, but the scaffold tour's four eager embeds request 18 off-site hosts; Goals (spec.md:610) exempts author embeds. Owner: amend the invariant, or make tour embeds load: click
+- src/bartleby/server.py:113 (serve.watch-icon-packs, decision): serve does not rebuild when an SVG changes in a site markwright.icons.packs directory outside WATCHED_PATHS (e.g. icons/mine); spec.md:919 lists watched paths and is silent on site packs, so owner decides: watch them or record a Known gap

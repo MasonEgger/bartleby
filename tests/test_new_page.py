@@ -188,6 +188,30 @@ def test_new_page_dir_naming_a_file_is_a_usage_error(
     assert (project / "bartleby.yml").read_text(encoding="utf-8") == config_before
 
 
+@pytest.mark.parametrize("unreadable", ["directory", "non-utf8"])
+def test_new_page_unreadable_existing_path_is_a_usage_error(
+    project: Path, capsys: pytest.CaptureFixture[str], unreadable: str
+) -> None:
+    """A slug path that cannot be read as text is a labeled usage error, not a traceback."""
+    destination = project / "content" / "my-page.md"
+    if unreadable == "directory":
+        destination.mkdir()
+    else:
+        destination.write_bytes(b"\xff\xfe")
+    config_before = (project / "bartleby.yml").read_text(encoding="utf-8")
+    capsys.readouterr()
+
+    with pytest.raises(SystemExit) as excinfo:
+        main(["new", "page", "My Page", "--output", "json"])
+
+    assert excinfo.value.code == 2
+    error = _last_json(capsys)
+    assert error["code"] == "usage_error"
+    assert str(error["error"]).startswith("content/my-page.md: ")
+    assert "fix:" in str(error["error"])
+    assert (project / "bartleby.yml").read_text(encoding="utf-8") == config_before
+
+
 def test_new_page_clash_with_an_untitled_page_says_it_has_no_title(
     project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

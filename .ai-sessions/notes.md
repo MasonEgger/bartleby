@@ -56,6 +56,17 @@
   The other usage flags in the docs build load only on pages that use their asset; `uses_tabs` (`tabbed-set`) and `uses_code_lines` (`data-linenos`) are still plain substring tests a code span could trip.
 - Impact: none for later steps; Section 4 Step 3's audit can use the docs feature pages as well as the tour, and the Images page has a lightbox with no embed beside it.
 
+### Section 4, Step 3
+
+- Plan said: fix every axe-core violation Bartleby owns; earlier notes said this step owns the `.back-to-top` landmark fix.
+- Deviated: the back-to-top fix was left out, because spec.md:824 records it as a `Known gap:` and plan.md's Deferred fence says no step fixes a `Known gap:` that this item's Planned sentences do not cover (it waits under `gap cleanup`).
+  The audit (axe-core 4.14.1, 264 runs: the scaffold tour, the scaffold home with the search dialog open, and the fifteen docs feature pages, in both themes, both color modes, 1280 and 390 wide, at load and scrolled to 1200px) found zero violations at load and with search open, and exactly one `region` on `.back-to-top` in each of the 128 scrolled runs.
+  Moving the include inside `main` in base.html clears it (tried and reverted; the link is `position: fixed`, and `main` sets no transform or containment).
+  Also: `uses_tooltips` (footnote-ref), `uses_code_lines`, `uses_tabs`, `uses_annotations`, and `uses_lightbox` fired on a code span naming their markup, since a code span escapes `<` but keeps quotes; each now matches inside one opening tag (`_opening_tag_re` in build.py).
+  The lint and contrast checks the step lists were already pinned (`TestDogfood` in tests/test_linting_a11y.py; the button, annotation, tooltip, line-number, selected-line, and scrivener accent pins in tests/test_theme_contrast.py), so only the e2e test lints again.
+- Impact: Mason decides whether the back-to-top landmark fix joins this item (a spec change moving the gap into a Planned sentence) or waits for `gap cleanup`; the zero-violation claim holds at load and not in the scrolled state until then.
+
 ## Owner Items
 
 - spec.md:379 (spec.invariant, decision): Deferral upheld: plan.md:647 fences spec.md, so Goals bullets at spec.md:379 and spec.md:894 still say one warning per name per page; the archive fold-in must rewrite both to per-directive wording.
+- spec.md:824 (executor-deferred, decision): Deferral upheld at pass 1 and still open: the .back-to-top region axe violation is a Known gap (spec.md:824) the Deferred fence bars; owner moves it into this item or leaves it to gap cleanup

@@ -3,17 +3,30 @@
 
 from __future__ import annotations
 
+import logging
 import re
+import shutil
+import warnings
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
-from bartleby.build import asset_usage_flags, build
+from bartleby.build import _ASSET_USAGE_DETECTORS, asset_usage_flags, build
 from bartleby.cli import main
+from bartleby.config_edit import set_key
 from bartleby.themes import bundled_theme_root
+from tests.acceptance_helpers import (
+    ASSET_SCRIPTS,
+    flags_seen,
+    gating_mismatches,
+    loaded_flags,
+    parse_page,
+    site_off_site_requests,
+)
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Iterator
 
 # The scaffold tour shows every Markdown feature, math among them; the home page has none.
 TOUR = "tour/index.html"
@@ -550,3 +563,159 @@ def test_vendored_mermaid_loads_nothing_on_demand() -> None:
     for host in ("jsdelivr", "unpkg", "cdnjs", "googleapis"):
         assert host not in script
     assert "globalThis.mermaid" in script
+
+
+# Each usage flag's markup named in a code span: the HTML Python-Markdown writes for a
+# backticked class name or tag. A code span escapes ``<`` but keeps the quotes, so a
+# detector that matches a bare ``class="..."`` string would fire on it.
+NAMED_IN_CODE_SPAN = {
+    "uses_math": '<p><code>&lt;span class="arithmatex"&gt;</code></p>',
+    "uses_tables": "<p><code>&lt;table&gt;</code></p>",
+    "uses_tooltips": (
+        '<p><code>class="footnote-ref"</code> and <code>&lt;abbr title="x"&gt;</code></p>'
+    ),
+    "uses_code_lines": '<p><code>data-linenos</code> and <code>data-linenos="1"</code></p>',
+    "uses_tabs": '<p><code>tabbed-set</code> and <code>class="tabbed-set"</code></p>',
+    "uses_annotations": '<p><code>class="mw-annotations"</code></p>',
+    "uses_mermaid": '<p><code>&lt;pre class="mermaid"&gt;</code></p>',
+    "uses_lightbox": '<p><code>class="mw-lightbox"</code></p>',
+}
+
+
+def test_every_usage_flag_has_a_code_span_case_and_a_script() -> None:
+    """A flag added to the detectors needs a row in both acceptance tables."""
+    assert set(NAMED_IN_CODE_SPAN) == set(_ASSET_USAGE_DETECTORS)
+    assert set(ASSET_SCRIPTS) == set(_ASSET_USAGE_DETECTORS)
+
+
+@pytest.mark.parametrize(
+    ("flag", "html"), NAMED_IN_CODE_SPAN.items(), ids=list(NAMED_IN_CODE_SPAN)
+)
+def test_markup_named_in_a_code_span_leaves_the_flag_false(flag: str, html: str) -> None:
+    assert asset_usage_flags(html)[flag] is False
+
+
+# Prose that names every flag's markup without using any of it: code spans, and a fenced
+# HTML sample that the highlighter splits into token spans.
+_NAMES_ONLY_PAGE = """---
+title: Names Only
+description: A page that names each feature's markup without using it.
+---
+
+The markup is `<span class="arithmatex">`, `<table>`, `class="footnote-ref"`,
+`data-linenos="1"`, `class="tabbed-set"`, `class="mw-annotations"`,
+`<pre class="mermaid">`, and `class="mw-lightbox"`.
+
+```html
+<a class="footnote-ref" href="#fn:1">1</a>
+<div class="tabbed-set"></div>
+<ol class="mw-annotations"></ol>
+<a class="mw-lightbox" href="a.png"></a>
+<span class="linenos" data-linenos="1 "></span>
+```
+"""
+
+
+def test_page_that_only_names_the_markup_loads_no_bundle(tmp_path: Path) -> None:
+    main(["new", "site", str(tmp_path / "site"), "--quiet"])
+    (tmp_path / "site" / "content" / "names.md").write_text(_NAMES_ONLY_PAGE, encoding="utf-8")
+    build(tmp_path / "site" / "bartleby.yml")
+    page = parse_page(tmp_path / "site" / "site" / "names" / "index.html")
+    assert [flag for flag, on in loaded_flags(page).items() if on] == []
+
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+class _Collected(logging.Handler):
+    """Keeps every record logged at WARNING or above while it is attached."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
+
+
+def _build_collecting_warnings(config: Path) -> list[str]:
+    """Build a site and return every warning it logged or raised.
+
+    The ``bartleby`` logger is held at WARNING for the build whatever an earlier command
+    set (``--quiet`` sets it to ERROR), then put back.
+    """
+    handler = _Collected()
+    logger = logging.getLogger("bartleby")
+    level = logger.level
+    logger.setLevel(logging.WARNING)
+    logger.addHandler(handler)
+    try:
+        with warnings.catch_warnings(record=True) as raised:
+            warnings.simplefilter("always")
+            build(config)
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+    return handler.messages + [str(warning.message) for warning in raised]
+
+
+def test_warning_collection_sees_a_build_warning_after_a_quiet_scaffold(tmp_path: Path) -> None:
+    """A broken cross-reference warns, so the no-warning check below can fail."""
+    main(["new", "site", str(tmp_path / "site"), "--quiet"])
+    page = tmp_path / "site" / "content" / "broken.md"
+    page.write_text("# Broken\n\nSee [the page](nope-missing.md).\n", encoding="utf-8")
+    messages = _build_collecting_warnings(tmp_path / "site" / "bartleby.yml")
+    assert any("nope-missing.md" in message for message in messages), messages
+
+
+@pytest.fixture(
+    scope="module",
+    params=[
+        (shape, theme)
+        for shape in ("scaffold", "scaffold-blog", "docs")
+        for theme in ("scrivener", "material")
+    ],
+    ids=lambda param: "-".join(param),
+)
+def reference_site(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[tuple[Path, list[str]]]:
+    """A shipped site built in one theme, with every warning the build logged or raised.
+
+    The three shipped sites are the plain scaffold, the ``--blog`` scaffold, and the docs.
+    """
+    shape, theme = request.param
+    root = tmp_path_factory.mktemp(f"{shape}-{theme}")
+    project = root / "site"
+    if shape == "docs":
+        shutil.copytree(_REPO_ROOT / "docs", project, ignore=shutil.ignore_patterns("site"))
+    else:
+        blog = ["--blog"] if shape == "scaffold-blog" else []
+        main(["new", "site", str(project), *blog, "--quiet"])
+    config = project / "bartleby.yml"
+    config.write_text(
+        set_key(config.read_text(encoding="utf-8"), "theme.name", theme), encoding="utf-8"
+    )
+    yield project / "site", _build_collecting_warnings(config)
+
+
+def test_shipped_sites_build_with_no_warning(reference_site: tuple[Path, list[str]]) -> None:
+    """No warning, a markwright diagnostic included, comes out of a shipped site's build."""
+    _, messages = reference_site
+    assert messages == []
+
+
+def test_shipped_sites_reference_no_external_host(reference_site: tuple[Path, list[str]]) -> None:
+    """No built page or stylesheet fetches from another host, except an author's embed."""
+    site, _ = reference_site
+    assert site_off_site_requests(site) == {}
+
+
+def test_each_bundle_loads_exactly_on_the_pages_that_use_it(
+    reference_site: tuple[Path, list[str]],
+) -> None:
+    """Every page loads a flag's bundle when its content holds the markup, and only then."""
+    site, _ = reference_site
+    assert gating_mismatches(site) == []
+    # Each shipped site uses every bundled feature somewhere, so the check is never vacuous.
+    assert flags_seen(site) == set(_ASSET_USAGE_DETECTORS)

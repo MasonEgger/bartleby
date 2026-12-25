@@ -534,18 +534,35 @@ _TITLED_LINK_RE = re.compile(r"<a\s[^>]*(?<![-\w])title=")
 #: such tag, so it does not load KaTeX.
 _ARITHMATEX_RE = re.compile(r'<(?:span|div) class="arithmatex">')
 
+
+def _opening_tag_re(tag: str, attribute: str) -> re.Pattern[str]:
+    """Match an opening ``tag`` whose attributes include the literal ``attribute`` text.
+
+    The match stays inside one tag (no ``<`` or ``>`` between the tag name and the
+    attribute), so a code span or a highlighted sample that spells the attribute out,
+    which Python-Markdown writes as text after ``<code>``, never matches.
+    """
+    return re.compile(rf"<{tag}\s[^<>]*(?<![-\w]){re.escape(attribute)}")
+
+
+_FOOTNOTE_REF_RE = _opening_tag_re("a", 'class="footnote-ref"')
+_LINENOS_RE = _opening_tag_re("span", "data-linenos=")
+_TABBED_SET_RE = _opening_tag_re("div", 'class="tabbed-set')
+_ANNOTATIONS_RE = _opening_tag_re("ol", 'class="mw-annotations"')
+_LIGHTBOX_RE = _opening_tag_re("a", 'class="mw-lightbox"')
+
 #: Maps each per-page asset-usage flag to a predicate over the rendered body HTML
 #: that is True when the page uses that feature. Steps 4 through 14 each add one
-#: entry so a bundled script or stylesheet loads only where it is needed. Most
-#: flags are a plain substring test; ``uses_math`` matches the arithmatex element itself,
-#: not the bare word; ``uses_tables`` excludes a numbered code
+#: entry so a bundled script or stylesheet loads only where it is needed. Each flag
+#: matches the element itself, never the bare class or attribute name, so prose, a code
+#: span, or a highlighted sample that spells the markup out loads nothing (a code span
+#: escapes ``<`` but keeps the quotes, so a bare ``class="..."`` string is not enough).
+#: ``uses_math`` matches the arithmatex element; ``uses_tables`` excludes a numbered code
 #: block's layout table, which is a ``<table class="highlighttable">``, and
 #: ``uses_tooltips`` fires on the three stock markups the tooltip script handles: an
 #: abbreviation, a footnote reference, and a link with a title. ``uses_code_lines`` fires
 #: on a numbered code block, whose inline line numbers carry ``data-linenos``, which an
-#: unnumbered block has none of. Like the others it is a plain substring test, so a code
-#: sample that shows the literal ``data-linenos`` markup also loads the script; that is
-#: harmless, since the script only acts on a real numbered block's line anchors.
+#: unnumbered block has none of.
 #: ``uses_tabs`` fires on a ``pymdownx.tabbed`` set, whose wrapper carries ``tabbed-set``.
 #: ``uses_mermaid`` fires on markwright's bare ``<pre class="mermaid">`` diagram block (a
 #: mermaid fence shown as code is a highlighted block without that class), and
@@ -555,14 +572,14 @@ _ASSET_USAGE_DETECTORS: dict[str, Callable[[str], bool]] = {
     "uses_tables": lambda html: html.count("<table") > html.count('<table class="highlighttable"'),
     "uses_tooltips": lambda html: (
         "<abbr " in html
-        or 'class="footnote-ref"' in html
+        or _FOOTNOTE_REF_RE.search(html) is not None
         or _TITLED_LINK_RE.search(html) is not None
     ),
-    "uses_code_lines": lambda html: "data-linenos" in html,
-    "uses_tabs": lambda html: "tabbed-set" in html,
-    "uses_annotations": lambda html: 'class="mw-annotations"' in html,
+    "uses_code_lines": lambda html: _LINENOS_RE.search(html) is not None,
+    "uses_tabs": lambda html: _TABBED_SET_RE.search(html) is not None,
+    "uses_annotations": lambda html: _ANNOTATIONS_RE.search(html) is not None,
     "uses_mermaid": lambda html: '<pre class="mermaid">' in html,
-    "uses_lightbox": lambda html: 'class="mw-lightbox"' in html,
+    "uses_lightbox": lambda html: _LIGHTBOX_RE.search(html) is not None,
 }
 
 

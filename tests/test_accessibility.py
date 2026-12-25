@@ -20,6 +20,7 @@ from bartleby.config import (
 )
 from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
 from bartleby.themes import bundled_theme_root
+from tests.acceptance_helpers import missing_features, parse_page
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -131,6 +132,11 @@ def test_every_nav_landmark_is_labeled_and_labels_are_unique_per_page(built_site
         labels = [_accessible_name(attrs, "") for attrs, _text in _parse(path).all("nav")]
         assert all(labels), f"{path}: a nav has no label"
         assert len(labels) == len(set(labels)), f"{path}: repeated nav labels {labels}"
+
+
+def test_tour_renders_every_reference_feature(built_site: Path) -> None:
+    """Each of the fifteen reference features leaves its rendered hook in the tour's main."""
+    assert missing_features(parse_page(built_site / TOUR)) == []
 
 
 def test_tour_headings_never_skip_a_level(built_site: Path) -> None:

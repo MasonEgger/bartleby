@@ -53,6 +53,7 @@ from bartleby.theme_loader import (
     flatten_chain,
     load_manifest,
 )
+from tests.acceptance_helpers import FEATURE_HOOKS, parse_page
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -945,3 +946,26 @@ def test_each_reference_feature_has_a_page_the_nav_reaches(feature: str) -> None
     assert page.is_file(), f"no reference page for {feature}"
     nav = load_config(ROOT / "docs" / "bartleby.yml").nav
     assert f"reference/pages/{feature}.md" in _nav_targets(nav)
+
+
+def test_every_reference_feature_has_acceptance_hooks() -> None:
+    """The acceptance hooks name the same fifteen features the docs pages cover."""
+    slugs = {feature.lower().replace(" ", "-") for feature in FEATURE_HOOKS}
+    assert slugs == set(REFERENCE_FEATURES)
+
+
+@pytest.fixture(scope="module")
+def built_docs(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The docs site built once into a scratch copy."""
+    project = tmp_path_factory.mktemp("docs") / "docs"
+    shutil.copytree(ROOT / "docs", project, ignore=shutil.ignore_patterns("site"))
+    build(project / "bartleby.yml")
+    return project / "site"
+
+
+@pytest.mark.parametrize("feature", FEATURE_HOOKS)
+def test_each_reference_page_renders_its_feature(built_docs: Path, feature: str) -> None:
+    """A feature's docs page shows the feature itself, not only a description of it."""
+    slug = feature.lower().replace(" ", "-")
+    page = parse_page(built_docs / "reference" / "pages" / slug / "index.html")
+    assert all(page.body_has(hook) for hook in FEATURE_HOOKS[feature]), feature

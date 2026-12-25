@@ -899,3 +899,49 @@ def test_docs_quote_the_real_eject_file_count(page: Path, tmp_path: Path) -> Non
     quoted = {int(count) for count in _EJECT_COUNT_RE.findall(page.read_text(encoding="utf-8"))}
     assert quoted, f"{page.name} no longer quotes the eject line"
     assert quoted == {len(ejected.files)}
+
+
+# ---------------------------------------------------------------------------
+# One reference page per mkdocs-material reference feature
+# ---------------------------------------------------------------------------
+
+REFERENCE_FEATURES = (
+    "admonitions",
+    "annotations",
+    "buttons",
+    "code-blocks",
+    "content-tabs",
+    "data-tables",
+    "diagrams",
+    "footnotes",
+    "formatting",
+    "grids",
+    "icons-and-emoji",
+    "images",
+    "lists",
+    "math",
+    "tooltips",
+)
+
+
+def _nav_targets(entries: object) -> set[str]:
+    """Every link target a ``nav`` list reaches, nested sections included."""
+    targets: set[str] = set()
+    if isinstance(entries, list):
+        for entry in entries:
+            targets |= _nav_targets(entry)
+    elif isinstance(entries, dict):
+        for value in entries.values():
+            targets |= _nav_targets(value)
+    elif isinstance(entries, str):
+        targets.add(entries)
+    return targets
+
+
+@pytest.mark.parametrize("feature", REFERENCE_FEATURES)
+def test_each_reference_feature_has_a_page_the_nav_reaches(feature: str) -> None:
+    """A reference feature with no docs page, or a page the nav never links, fails."""
+    page = PAGES_DIR / f"{feature}.md"
+    assert page.is_file(), f"no reference page for {feature}"
+    nav = load_config(ROOT / "docs" / "bartleby.yml").nav
+    assert f"reference/pages/{feature}.md" in _nav_targets(nav)

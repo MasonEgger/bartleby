@@ -90,7 +90,17 @@ An entry that already links the page, or a directory entry such as `- Guides: gu
 A directory that is or holds a content type's `path` is a plain listing link, so a page under it still gets its own entry.
 Without `nav`, the navigation comes from the content tree, so the config is left alone.
 
+```
+$ bartleby new page "Release Notes" --dir guides
+Created page content/guides/release-notes.md
+Added nav entry 'Release Notes: guides/release-notes.md' to bartleby.yml
+```
+
+The page opens with the stub line `Write something here.` under its front matter.
+See the [Markdown feature pages](markdown-extensions.md#reference-features) for what to write in it.
+
 A rerun with the same title leaves the page as you edited it and adds no second `nav` entry; if the entry was removed, the rerun adds it back.
+The rerun prints `Page content/guides/release-notes.md already exists; left unchanged` and exits 0.
 A different title with the same slug is a usage error, and nothing is written.
 
 With `--output json`, the result has `path`, `created`, `config`, and `nav` with `title`, `target`, and `status` (`appended`, `present`, or `automatic`).

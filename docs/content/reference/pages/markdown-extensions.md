@@ -10,6 +10,28 @@ Override the config of any of them with `markdown_extensions` in `bartleby.yml`.
 An override for an extension Bartleby configures itself merges over the bundled options, so a key you set wins and the rest stay.
 See [Markdown pipeline](../../concepts/markdown-pipeline.md) for why the order matters and how overrides merge.
 
+## Reference Features
+
+Each feature of the mkdocs-material reference set has a page with its syntax, its markup, the bundled asset it loads, and what an author supplies for accessibility.
+
+| Feature | Covers |
+|---------|--------|
+| [Admonitions](admonitions.md) | `!!!` callouts and `???` collapsible sections |
+| [Annotations](annotations.md) | `[annotate]` and `(N)` markers |
+| [Buttons](buttons.md) | `[button ...]` lines and the `md-button` class |
+| [Code Blocks](code-blocks.md) | Labels, environments, prompts, line numbers, and line selection |
+| [Content Tabs](content-tabs.md) | `===` tabs and `[tab NAME]` tabs, linked by label |
+| [Data Tables](data-tables.md) | Pipe tables, alignment, and sorting |
+| [Diagrams](diagrams.md) | `mermaid` fences |
+| [Footnotes](footnotes.md) | `[^name]` references with a tooltip preview |
+| [Formatting](formatting.md) | Highlighted, marked, inserted, and deleted text, keys, Critic Markup, and smart symbols |
+| [Grids](grids.md) | `[grid ...]` and `[card]` blocks |
+| [Icons and Emoji](icons-and-emoji.md) | Octicons and Lucide shortcodes, and emoji |
+| [Images](images.md) | Alignment, captions, and the `[lightbox ...]` viewer |
+| [Lists](lists.md) | Bulleted, numbered, definition, and task lists |
+| [Math](math.md) | Dollar-sign math typeset by the bundled KaTeX |
+| [Tooltips](tooltips.md) | Link titles and abbreviations |
+
 ## `markwright`
 
 The `markwright:` section of `bartleby.yml` selects and configures these extensions.
@@ -57,8 +79,8 @@ markdown_extensions:
 Setting another `pymdownx.tabbed` key, such as `separator`, keeps the alternate style; set `alternate_style: false` if you need the other markup.
 
 `pymdownx.arithmatex` runs with `generic` on.
-Inline math renders as `<span class="arithmatex">\(...\)</span>` and a block as `<div class="arithmatex">\[...\]</div>`, which MathJax 3 and KaTeX's auto-render script read with their default delimiters.
-Bartleby ships no math renderer; add the script of either one to your templates.
+Inline math renders as `<span class="arithmatex">\(...\)</span>` and a block as `<div class="arithmatex">\[...\]</div>`.
+The `base` theme bundles KaTeX and loads it only on a page with math; see [Math](math.md).
 
 `pymdownx.emoji` runs on the `twemoji` index with the `to_alt` generator, so `:smile:` renders as the character and the page makes no request to an emoji CDN.
 To render images instead, name a generator by its dotted path:

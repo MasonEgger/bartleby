@@ -191,6 +191,8 @@ The scaffold home page and README now add a page with `bartleby new page` first,
 The tour's attribute-list example is a link styled as a button by the `md-button` class, so a reader can see the attribute list take effect; it used to add a class no theme styles.
 The feature tour covers every mkdocs-material reference feature, one section each: admonitions, annotations, buttons, code blocks, content tabs, data tables, diagrams, footnotes, formatting, grids, icons and emoji, images, lists, math, and tooltips.
 Each section shows its Markdown source and then the live result, so the tour's math typesets, its diagram draws, its table sorts, its two tab sets switch together, and its lightbox opens.
+The docs have a reference page per mkdocs-material feature, under Reference, Markdown Features: each gives the syntax with a live example, the markup a theme styles, the bundled asset it loads and on which pages, and what an author supplies for accessibility.
+The CLI reference shows a `bartleby new page` run and its output, and the Markdown Extensions page says KaTeX is bundled instead of telling the reader to add a math renderer.
 
 Scrivener's accent moved from blue to forest green, the same hue material uses, and the fence label now carries it.
 Each pair holds AA text contrast, and `tests/test_theme_contrast.py` pins the new ratios.

@@ -63,6 +63,22 @@ nav:
       - Plugin Hook Events: reference/pages/plugin-hooks.md
       - Shortcodes: reference/pages/shortcodes.md
       - Markdown Extensions: reference/pages/markdown-extensions.md
+      - Markdown Features:
+          - Admonitions: reference/pages/admonitions.md
+          - Annotations: reference/pages/annotations.md
+          - Buttons: reference/pages/buttons.md
+          - Code Blocks: reference/pages/code-blocks.md
+          - Content Tabs: reference/pages/content-tabs.md
+          - Data Tables: reference/pages/data-tables.md
+          - Diagrams: reference/pages/diagrams.md
+          - Footnotes: reference/pages/footnotes.md
+          - Formatting: reference/pages/formatting.md
+          - Grids: reference/pages/grids.md
+          - Icons and Emoji: reference/pages/icons-and-emoji.md
+          - Images: reference/pages/images.md
+          - Lists: reference/pages/lists.md
+          - Math: reference/pages/math.md
+          - Tooltips: reference/pages/tooltips.md
       - Agent Output Formats: reference/pages/agent-surface.md
       - Build Pipeline: reference/pages/build-pipeline.md
       - Error Messages: reference/pages/errors.md

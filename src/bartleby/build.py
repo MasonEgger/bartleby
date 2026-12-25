@@ -529,10 +529,16 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
 #: (``&lt;a ``) and split across spans, so this pattern never matches inside one.
 _TITLED_LINK_RE = re.compile(r"<a\s[^>]*(?<![-\w])title=")
 
+#: Matches the opening tag ``pymdownx.arithmatex`` writes around inline math (a ``span``) and
+#: display math (a ``div``). Prose or a code span that only names ``arithmatex`` holds no
+#: such tag, so it does not load KaTeX.
+_ARITHMATEX_RE = re.compile(r'<(?:span|div) class="arithmatex">')
+
 #: Maps each per-page asset-usage flag to a predicate over the rendered body HTML
 #: that is True when the page uses that feature. Steps 4 through 14 each add one
 #: entry so a bundled script or stylesheet loads only where it is needed. Most
-#: flags are a plain substring test; ``uses_tables`` excludes a numbered code
+#: flags are a plain substring test; ``uses_math`` matches the arithmatex element itself,
+#: not the bare word; ``uses_tables`` excludes a numbered code
 #: block's layout table, which is a ``<table class="highlighttable">``, and
 #: ``uses_tooltips`` fires on the three stock markups the tooltip script handles: an
 #: abbreviation, a footnote reference, and a link with a title. ``uses_code_lines`` fires
@@ -545,7 +551,7 @@ _TITLED_LINK_RE = re.compile(r"<a\s[^>]*(?<![-\w])title=")
 #: mermaid fence shown as code is a highlighted block without that class), and
 #: ``uses_lightbox`` on a markwright ``a.mw-lightbox`` image link.
 _ASSET_USAGE_DETECTORS: dict[str, Callable[[str], bool]] = {
-    "uses_math": lambda html: "arithmatex" in html,
+    "uses_math": lambda html: _ARITHMATEX_RE.search(html) is not None,
     "uses_tables": lambda html: html.count("<table") > html.count('<table class="highlighttable"'),
     "uses_tooltips": lambda html: (
         "<abbr " in html

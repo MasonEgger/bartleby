@@ -185,7 +185,7 @@ markwright emits class hooks and ships no CSS, so `scrivener` and `material` eac
 That covers code block labels, the five fence environments, command and line-number prefixes, highlight marks, the four embeds, the slideshow, and the image compare, in light and dark mode.
 `base` provides the click-to-load script and styles that the `load: click` embed option needs, and the two themes inherit them.
 See [Configure markwright and Click-to-Load Embeds](../../guides/posts/configure-markwright.md).
-The feature tour that `bartleby new site` writes shows every one of these in a rendered page.
+The feature tour that `bartleby new site` writes shows each of these in a rendered page, with two of the five environments (`local` and `third`); [Code Blocks](code-blocks.md) lists all five.
 
 ## Tokens
 

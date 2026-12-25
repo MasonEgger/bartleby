@@ -45,6 +45,17 @@
 - Impact: in the browser the tour's four embeds (YouTube, CodePen, Twitter, Instagram) request their own hosts as they load, which the tour has always done; the Section 4 Step 3 no-external-host proof has to exempt embed markup the author wrote or check a page without embeds.
   spec.md:262 still describes the old tour sections; the archive fold-in should rewrite it.
 
+### Section 4, Step 2
+
+- Plan said: fifteen pages under docs/content/reference/pages/, the nav, markdown-extensions.md links, and the `new page` entry in cli.md.
+- Deviated: the lightbox, alignment, and figure examples need images the docs site did not have, so the scaffold tour's slide-1.svg, slide-2.svg, and slide-3.svg were copied to docs/static/images/ and the examples link them root-absolute (`/images/slide-3.svg`).
+  The fifteen pages sit in the nav as a nested "Markdown Features" section under Reference, and markdown-extensions.md links them from a "Reference Features" table.
+  The `new page` entry in cli.md already covered the command (Section 2 Step 1), so it gained a sample run and the rerun message rather than a second entry; the sample sits in a bare fence, since a fence with a language tag shifts the fence pairing in `_usage_blocks` of tests/test_docs_reference.py.
+  markdown-extensions.md still said Bartleby ships no math renderer; that sentence now points at the bundled KaTeX and the Math page.
+  The validator's pass 1 found `uses_math` matched the bare word `arithmatex`, so KaTeX loaded on three docs pages that only name the extension; `build.py` now matches the `<span class="arithmatex">` or `<div class="arithmatex">` tag (`_ARITHMATEX_RE`), with two tests in tests/test_asset_loading.py, which is a code change in a docs step.
+  The other usage flags in the docs build load only on pages that use their asset; `uses_tabs` (`tabbed-set`) and `uses_code_lines` (`data-linenos`) are still plain substring tests a code span could trip.
+- Impact: none for later steps; Section 4 Step 3's audit can use the docs feature pages as well as the tour, and the Images page has a lightbox with no embed beside it.
+
 ## Owner Items
 
 - spec.md:379 (spec.invariant, decision): Deferral upheld: plan.md:647 fences spec.md, so Goals bullets at spec.md:379 and spec.md:894 still say one warning per name per page; the archive fold-in must rewrite both to per-directive wording.

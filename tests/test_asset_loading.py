@@ -117,6 +117,21 @@ def test_no_arithmatex_leaves_uses_math_false() -> None:
     assert asset_usage_flags(html)["uses_math"] is False
 
 
+def test_arithmatex_block_sets_uses_math() -> None:
+    """A display math block, a div rather than a span, also uses math."""
+    html = '<div class="arithmatex">\\[\nE = mc^2\n\\]</div>'
+    assert asset_usage_flags(html)["uses_math"] is True
+
+
+def test_arithmatex_named_in_prose_leaves_uses_math_false() -> None:
+    """A page that only names the extension or the class in a code span does not use math."""
+    html = (
+        "<p>The extension is <code>pymdownx.arithmatex</code>, and a theme styles "
+        "<code>div.arithmatex</code>.</p>"
+    )
+    assert asset_usage_flags(html)["uses_math"] is False
+
+
 def test_markdown_table_sets_uses_tables() -> None:
     """A page whose rendered body holds a data table uses tables."""
     assert asset_usage_flags(DATA_TABLE_HTML)["uses_tables"] is True

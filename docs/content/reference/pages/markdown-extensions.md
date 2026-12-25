@@ -22,13 +22,20 @@ See [Configure markwright and Click-to-Load Embeds](../../guides/posts/configure
 | Extension | Purpose |
 |-----------|---------|
 | `markwright.fence` | Code block labels, secondary labels, environment tags, line numbers, and command prefixes |
-| `markwright.highlight` | Inline emphasis with `<^>text<^>` |
+| `markwright.highlight` | Inline emphasis with `\<^>text\<^>` |
 | `markwright.youtube` | YouTube embed blocks |
 | `markwright.codepen` | CodePen embed blocks |
 | `markwright.twitter` | Twitter embed blocks |
 | `markwright.instagram` | Instagram embed blocks |
 | `markwright.slideshow` | Image slideshows |
 | `markwright.image_compare` | Before and after image sliders |
+| `markwright.button` | Links styled as buttons with `[button URL TEXT]` |
+| `markwright.lightbox` | Images that open full size with `[lightbox SRC ALT]` |
+| `markwright.mermaid` | Mermaid diagram fences, emitted as `<pre class="mermaid">` |
+| `markwright.icons` | Inline SVG icons from `:pack-name:` shortcodes |
+| `markwright.grid` | Card grids from `[grid ...]` and `[card]` blocks |
+| `markwright.annotate` | Numbered annotations linked to a note list with `[annotate]` |
+| `markwright.tabs` | Content tab sets from `[tab NAME]` blocks |
 
 ## `pymdownx`
 

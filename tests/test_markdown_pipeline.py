@@ -254,6 +254,13 @@ _MARKWRIGHT_EXTENSIONS = (
     "instagram",
     "slideshow",
     "image_compare",
+    "button",
+    "lightbox",
+    "mermaid",
+    "icons",
+    "grid",
+    "annotate",
+    "tabs",
 )
 
 

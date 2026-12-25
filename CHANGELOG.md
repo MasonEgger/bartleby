@@ -49,6 +49,19 @@ Any other mkdocs-material feature (`navigation.footer`, `navigation.tracking`, `
 Listings render the HTML; feeds and `llms.txt` use the plain text.
 A theme template that printed `post.excerpt | safe` must print `post.excerpt_html | safe`.
 
+Bartleby now needs markwright 0.5.0 or later and Python-Markdown 3.11.1 or later.
+Seven more markwright extensions are on by default: `button`, `lightbox`, `mermaid`, `icons`, `grid`, `annotate`, and `tabs`, so a site with no `markwright:` section loads fifteen.
+A page that already used their syntax as plain text now renders it; list the extensions you want under `markwright.enable` to keep the old set.
+markwright 0.5.0 also changes some output the first eight extensions already produced:
+
+- A code block with command prefixes closes each line's `span` inside its list item and drops the empty item after the last line.
+- A literal `<^>` shown in a code sample is written with the entity `&#94;` for the caret, which displays the same.
+- An embed beside text becomes its own block, so a tight list item that holds one may render loose.
+- A fence with directives under a tight list item keeps the list.
+- A fence inside a block quote is read as code.
+- Directives inside a raw HTML block render.
+- A fence that names an `[environment NAME]` outside `fence.allowed_environments` gains an `mw-fence` marker.
+
 ### Removed (Breaking)
 
 `theme.color_mode.toggle` is a `ConfigError`.

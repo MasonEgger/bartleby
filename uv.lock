@@ -68,8 +68,8 @@ dev = [
 requires-dist = [
     { name = "aiofiles", specifier = ">=23.0" },
     { name = "jinja2", specifier = ">=3.1" },
-    { name = "markdown", specifier = ">=3.4" },
-    { name = "markwright", specifier = ">=0.3.0" },
+    { name = "markdown", specifier = ">=3.11.1" },
+    { name = "markwright", specifier = ">=0.5.0" },
     { name = "pygments", specifier = ">=2.17" },
     { name = "pymdown-extensions", specifier = ">=11.0.1" },
     { name = "python-slugify", specifier = ">=8.0" },
@@ -185,11 +185,11 @@ wheels = [
 
 [[package]]
 name = "markdown"
-version = "3.10.2"
+version = "3.11.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/2b/f4/69fa6ed85ae003c2378ffa8f6d2e3234662abd02c10d216c0ba96081a238/markdown-3.10.2.tar.gz", hash = "sha256:994d51325d25ad8aa7ce4ebaec003febcce822c3f8c911e3b17c52f7f589f950", size = 368805, upload-time = "2026-02-09T14:57:26.942Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5e/95/13b149762bf89b86124cb1938b248dcc7419b6bd0fedc4383704d61fac75/markdown-3.11.5.tar.gz", hash = "sha256:83f67474e06186dd2e60ff10c324dcdb90342479a83d9d16413b39ab3e4899d8", size = 515751, upload-time = "2026-12-25T01:29:02.324Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/de/1f/77fa3081e4f66ca3576c896ae5d31c3002ac6607f9747d2e3aa49227e464/markdown-3.10.2-py3-none-any.whl", hash = "sha256:e91464b71ae3ee7afd3017d9f358ef0baf158fd9a298db92f1d4761133824c36", size = 108180, upload-time = "2026-02-09T14:57:25.787Z" },
+    { url = "https://files.pythonhosted.org/packages/90/c6/a60b9c563fac91489ec9c90b325ae2c375716dc84b84702bfad71c35d85a/markdown-3.11.5-py3-none-any.whl", hash = "sha256:4bf779938bcae68e41a4dafe94d1162e15ceb29ef2812d2507642c82bc608151", size = 123864, upload-time = "2026-12-25T01:29:01.239Z" },
 ]
 
 [[package]]
@@ -224,16 +224,16 @@ wheels = [
 
 [[package]]
 name = "markwright"
-version = "0.3.0"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "markdown" },
     { name = "pydantic" },
     { name = "pymdown-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6a/c7/494055bb66ebadf32171c99ebe2cfb7fcffea27e61bf3d32b68fcaab0d11/markwright-0.3.0.tar.gz", hash = "sha256:40dad170207132cde3201dc69dd31ae433fdf08c056dce7947bf28e6e0c846fd", size = 73039, upload-time = "2026-10-12T01:34:43.681Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1f/50/5af98c372f5b27b04c00ca4157a116216d23454053225fe0a1e44d987139/markwright-0.5.0.tar.gz", hash = "sha256:8157828a01b16aca8aa18558dc479f51208a1061a1a0d4fc7760f4bfead16c73", size = 189538, upload-time = "2026-12-01T03:23:53.192Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/af/3a/e8f8d45b6d41fd3ee1f4738dc54dbb85da574f15b7fbb4557460eb0ec802/markwright-0.3.0-py3-none-any.whl", hash = "sha256:c656b0583bddb3f185b4cb357b993cb34d8ad69e519e19fc570bb8bb14d9d179", size = 53230, upload-time = "2026-10-12T01:34:42.426Z" },
+    { url = "https://files.pythonhosted.org/packages/42/1f/0bb258f4801cfe7ed1a391ebbb9a6496f93debedc8985244ebcfe3ce2b9f/markwright-0.5.0-py3-none-any.whl", hash = "sha256:f54ad005dd3ad4217d0669d5fe32c94c83af94b0f96e60b8d32e96f357b69bcd", size = 108231, upload-time = "2026-12-01T03:23:52.077Z" },
 ]
 
 [[package]]

@@ -27,7 +27,24 @@ Before you begin, note the shape of the section, which matches a `markwright.tom
 - `warn` is on by default; with `fence.allowed_environments` set, a page that names an environment outside the list gets a build warning, and `warn: false` silences it.
 - One table per extension holds that extension's options.
 
-The extension names are `fence`, `highlight`, `youtube`, `codepen`, `twitter`, `instagram`, `slideshow`, and `image_compare`.
+The extension names, all fifteen on by default, are:
+
+- `fence`: code block labels, environment tags, line numbers, and command prefixes.
+- `highlight`: inline emphasis with `\<^>text\<^>`.
+- `youtube`: YouTube embed blocks.
+- `codepen`: CodePen embed blocks.
+- `twitter`: Twitter embed blocks.
+- `instagram`: Instagram embed blocks.
+- `slideshow`: image slideshows.
+- `image_compare`: before and after image sliders.
+- `button`: links styled as buttons.
+- `lightbox`: images that open full size.
+- `mermaid`: Mermaid diagram fences.
+- `icons`: inline SVG icons from `:pack-name:` shortcodes.
+- `grid`: card grids.
+- `annotate`: numbered annotations linked to a note list.
+- `tabs`: content tab sets from `[tab NAME]` blocks.
+
 Bartleby passes the section to markwright unchanged and markwright owns the schema, so for the options of each extension, read markwright's own documentation or the [`markwright` section of the configuration reference](../../reference/pages/configuration.md#markwright).
 
 ## Step 1: Loading an Embed on Click

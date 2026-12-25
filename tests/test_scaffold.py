@@ -54,6 +54,24 @@ TOUR_HOOKS: dict[str, str] = {
     "definition list": "<dl>",
     "abbreviation": '<abbr tabindex="0" title="HyperText Markup Language">',
     "attr_list": '<a class="md-button" href="/" id="tour-button">',
+    "annotate prose": (
+        r'<p class="mw-annotated">.*?<a class="mw-annotation" href="#mw-annotation-1-1">'
+    ),
+    "annotate code": r'<div class="mw-annotated highlight">',
+    "button primary": '<a class="mw-button mw-button-primary" href="#content-tabs">',
+    "button": '<a class="mw-button" href="/">',
+    "tab directive": 'class="tabbed-set tabbed-alternate mw-tabs"',
+    "mermaid": '<pre class="mermaid">',
+    "grid list": '<ul class="mw-grid mw-grid-cards">',
+    "grid block": r'<div class="mw-grid mw-grid-cols-3">\s*<div class="mw-card">',
+    "octicon": r'<span aria-hidden="true" class="mw-icon lg"><svg',
+    "lucide icon": r'<span aria-hidden="true" class="mw-icon xl"><svg',
+    "image align": '<img align="left" alt="The second slide" src="slide-2.svg"',
+    "lightbox": (
+        '<a class="mw-lightbox" href="slide-3.svg"><img src="slide-3.svg" alt="The third slide"'
+    ),
+    "link title": '<a href="/" title="The first page of the site">',
+    "numbered lines": "data-linenos",
     "youtube": '<iframe title="YouTube video" src="https://www.youtube.com/embed/jNQXAC9IVRw"',
     "codepen": 'class="codepen"',
     "twitter": '<blockquote class="twitter-tweet"',
@@ -224,9 +242,29 @@ def test_tour_shows_each_source_in_a_code_block(scaffold: Path) -> None:
     """Directive sources stay inert text inside code blocks beside their rendered result."""
     main(["build"])
     html = (scaffold / "site" / "tour" / "index.html").read_text(encoding="utf-8")
-    for source in ("[youtube jNQXAC9IVRw]", "[codepen MattCowley vwPzeX]", "[compare before.svg"):
-        assert source in html
+    # Only the text of the <pre> listings counts: the prose names several directives in
+    # inline code, so a match anywhere on the page would pass with a listing that fired.
+    listing_text = "\n".join(
+        html_lib.unescape(re.sub(r"<[^>]+>", "", body))
+        for body in re.findall(r"<pre[^>]*>(.*?)</pre>", html, re.S)
+    )
+    for source in (
+        "[youtube jNQXAC9IVRw]",
+        "[codepen MattCowley vwPzeX]",
+        "[compare before.svg",
+        "[annotate]",
+        "[button primary #content-tabs Jump to Content Tabs]",
+        "[tab Python]",
+        "[grid 3]",
+        "[card]",
+        "[lightbox slide-3.svg The third slide]",
+        "```mermaid",
+        ":octicons-rocket-16:{ .lg }",
+        ":lucide-feather:{ .xl }",
+    ):
+        assert source in listing_text, source
     assert html.count("<iframe") == 1
+    assert html.count('<pre class="mermaid">') == 1
 
 
 def test_tour_images_sit_next_to_the_page_and_are_referenced_relatively(scaffold: Path) -> None:

@@ -7,6 +7,122 @@ Each section below shows the Markdown you write in a code block, then the result
 Copy a source block into any page under `content/` to use it.
 When you no longer need this page, delete `content/tour/` and its entry in the `nav` section of `bartleby.yml`.
 
+## Admonitions
+
+### Callouts
+
+`!!!` starts a callout.
+The word after it picks the style: `note`, `tip`, `warning`, `danger`, and more.
+The type is announced to screen readers and shown as an icon, so a custom title never hides it.
+
+````
+!!! warning "Check Before You Deploy"
+
+    Set `site.url` in `bartleby.yml` first.
+````
+
+!!! warning "Check Before You Deploy"
+
+    Set `site.url` in `bartleby.yml` first.
+
+### Collapsible Sections
+
+`???` starts a section that is closed until the reader opens it.
+`???+` starts one that is open.
+
+````
+??? note "Click to expand"
+
+    This text was hidden until you opened it.
+
+???+ tip "Open by default"
+
+    This one starts open.
+````
+
+??? note "Click to expand"
+
+    This text was hidden until you opened it.
+
+???+ tip "Open by default"
+
+    This one starts open.
+
+## Annotations
+
+Put `[annotate]` on its own line before a block, write `(1)` where a note belongs, and follow the block with a numbered list.
+Each marker becomes a numbered button that opens its note beside it.
+Click it, tap it, or press Enter on it; Escape closes the note.
+
+### In Prose
+
+````
+[annotate]
+A build writes the whole site (1) into one folder.
+
+1. The folder is `site/` unless `output_dir` names another.
+````
+
+[annotate]
+A build writes the whole site (1) into one folder.
+
+1. The folder is `site/` unless `output_dir` names another.
+
+### In a Code Block
+
+In a code comment, `(1)!` replaces the whole comment with the marker, so the Copy button never copies it.
+
+````
+[annotate]
+
+```python
+from flask import Flask
+
+app = Flask(__name__)  # (1)!
+```
+
+1. `__name__` tells Flask where the app's files are.
+````
+
+[annotate]
+
+```python
+from flask import Flask
+
+app = Flask(__name__)  # (1)!
+```
+
+1. `__name__` tells Flask where the app's files are.
+
+## Buttons
+
+### Button Lines
+
+A `[button URL TEXT]` line is a link drawn as a button.
+Add `primary` before the URL to fill it with the accent color.
+Put each button on its own line.
+
+````
+[button primary #content-tabs Jump to Content Tabs]
+
+[button ../index.md Go to the home page]
+````
+
+[button primary #content-tabs Jump to Content Tabs]
+
+[button ../index.md Go to the home page]
+
+### Attribute Lists
+
+Curly braces after an element add a class or an ID.
+The theme styles the `md-button` class, so this link renders as a button.
+
+````
+[Back to the home page](../index.md){ .md-button #tour-button }
+````
+
+[Back to the home page](../index.md){ .md-button #tour-button }
+
 ## Code Blocks
 
 ### Labels
@@ -125,6 +241,25 @@ SELECT * FROM users;
 SELECT * FROM users;
 ```
 
+### Selecting Lines
+
+A block numbered with `pymdownx.highlight`'s own `linenums` option links every line.
+Click a line number to select that line, shift-click another to select a range, and copy the address to share it.
+
+````
+```python linenums="1"
+def greet(name):
+    message = f"Hello, {name}!"
+    print(message)
+```
+````
+
+```python linenums="1"
+def greet(name):
+    message = f"Hello, {name}!"
+    print(message)
+```
+
 ### Directives Combined
 
 Flags and directives stack.
@@ -181,7 +316,141 @@ The `#!python print("hello")` call writes a line.
 
 The `#!python print("hello")` call writes a line.
 
-## Text Formatting
+## Content Tabs
+
+Two spellings make a tab set.
+Tabs that share a label switch together: pick Python in one set and the other set follows.
+
+### Equals Signs
+
+Each `===` line starts a tab.
+Indent the tab's content by four spaces.
+
+````
+=== "Python"
+
+    ```python
+    print("Hello")
+    ```
+
+=== "Bash"
+
+    ```bash
+    echo "Hello"
+    ```
+````
+
+=== "Python"
+
+    ```python
+    print("Hello")
+    ```
+
+=== "Bash"
+
+    ```bash
+    echo "Hello"
+    ```
+
+### Tab Directives
+
+Each `[tab NAME]` line starts a tab and `[/tab]` ends it, so the content needs no indent.
+
+````
+[tab Python]
+
+```python
+print("Hello")
+```
+
+[/tab]
+
+[tab Output]
+
+```
+Hello
+```
+
+[/tab]
+````
+
+[tab Python]
+
+```python
+print("Hello")
+```
+
+[/tab]
+
+[tab Output]
+
+```
+Hello
+```
+
+[/tab]
+
+## Data Tables
+
+Pipes and dashes draw a table.
+A colon in the dash row sets alignment.
+Click a column header, or focus it and press Enter, to sort the rows by that column.
+
+````
+| Flag | Prompt | Use it for |
+| :--- | :----: | ---------: |
+| `command` | `$` | shell commands |
+| `super_user` | `#` | commands run as root |
+| `custom_prefix(TEXT)` | your text | other consoles |
+````
+
+| Flag | Prompt | Use it for |
+| :--- | :----: | ---------: |
+| `command` | `$` | shell commands |
+| `super_user` | `#` | commands run as root |
+| `custom_prefix(TEXT)` | your text | other consoles |
+
+## Diagrams
+
+A fence tagged `mermaid` draws a diagram in the browser, in colors that follow the light and dark modes.
+The `accTitle:` and `accDescr:` lines give the diagram a name and a description for screen readers.
+
+````
+```mermaid
+flowchart LR
+    accTitle: How a page is built
+    accDescr: A Markdown file goes through the renderer and the templates to a web page.
+    source[Markdown file] --> renderer[Renderer]
+    renderer --> templates[Theme templates]
+    templates --> page[Web page]
+```
+````
+
+```mermaid
+flowchart LR
+    accTitle: How a page is built
+    accDescr: A Markdown file goes through the renderer and the templates to a web page.
+    source[Markdown file] --> renderer[Renderer]
+    renderer --> templates[Theme templates]
+    templates --> page[Web page]
+```
+
+## Footnotes
+
+A bracketed caret marks a note, and a matching line defines it.
+Hover over the number, or focus it, to read the note without leaving the paragraph.
+
+````
+Bartleby builds the site in one pass.[^pass]
+
+[^pass]: There is no incremental build; every run rebuilds every page.
+````
+
+Bartleby builds the site in one pass.[^pass]
+
+[^pass]: There is no incremental build; every run rebuilds every page.
+
+## Formatting
 
 ### Marked Text
 
@@ -248,6 +517,96 @@ Common character sequences become typographic symbols.
 
 (c) 2026, (tm), (r), 1/2, 3/4, +/-, =/=, -->, <--, <-->
 
+## Grids
+
+### List Grids
+
+A `[grid cards]` line turns the list after it into a grid of cards.
+Use `[grid]` for a grid with no card borders.
+
+````
+[grid cards]
+
+- Admonitions call out a note or a warning.
+- Annotations put a note beside a line of code.
+- Diagrams draw a flowchart from a few lines of text.
+````
+
+[grid cards]
+
+- Admonitions call out a note or a warning.
+- Annotations put a note beside a line of code.
+- Diagrams draw a flowchart from a few lines of text.
+
+### Block Grids
+
+A `[grid N]` line and a `[/grid]` line wrap any blocks in a grid of N columns, from 1 to 6.
+Each `[card]` and `[/card]` pair inside it is one card.
+On a phone the columns stack into one.
+
+````
+[grid 3]
+
+[card]
+
+Write a page in Markdown under `content/`.
+
+[/card]
+
+[card]
+
+Run `bartleby build` to render the site.
+
+[/card]
+
+[card]
+
+Upload the `site/` folder to any static host.
+
+[/card]
+
+[/grid]
+````
+
+[grid 3]
+
+[card]
+
+Write a page in Markdown under `content/`.
+
+[/card]
+
+[card]
+
+Run `bartleby build` to render the site.
+
+[/card]
+
+[card]
+
+Upload the `site/` folder to any static host.
+
+[/card]
+
+[/grid]
+
+## Icons and Emoji
+
+### Icons
+
+Wrap a pack name and an icon name in colons.
+Bartleby ships the full Octicons and Lucide sets, and the icon is drawn inline in the text color, so the page loads no icon font.
+Octicon names end in their size, as in `:octicons-rocket-16:`, and Lucide names have no size, as in `:lucide-feather:`.
+A class in curly braces after the icon sets its size: `.lg`, `.xl`, or `.xxl`.
+
+````
+Ship it :octicons-rocket-16:{ .lg }
+Write it down :lucide-feather:{ .xl }
+````
+
+Ship it :octicons-rocket-16:{ .lg }
+Write it down :lucide-feather:{ .xl }
+
 ### Emoji
 
 Wrap a shortcode in colons.
@@ -259,114 +618,24 @@ The result is the character itself, so the page loads no image for it.
 
 :smile: :tada: :rocket:
 
-### Math
+## Images
 
-Dollar signs wrap math.
-One pair is inline, two pairs set a block.
-Bartleby writes the math markup; it does not ship a math renderer.
-Inline math becomes `\(...\)` and a block becomes `\[...\]`, each inside an element with the `arithmatex` class.
-MathJax 3 and KaTeX's auto-render script both read those delimiters as they come, so add either script to your templates to typeset the math.
-Until you do, the result shows the TeX source between the delimiters.
+### Alignment
+
+`align=left` or `align=right` in curly braces after an image floats it beside the text.
+On a phone the image drops below the text and centers.
 
 ````
-The roots are $x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$.
+![The second slide](slide-2.svg){ align=left width="200" }
 
-$$
-E = mc^2
-$$
+This paragraph wraps around the image on its right side.
+The next heading starts below the image.
 ````
 
-The roots are $x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$.
+![The second slide](slide-2.svg){ align=left width="200" }
 
-$$
-E = mc^2
-$$
-
-## Blocks and Layout
-
-### Content Tabs
-
-Each `===` line starts a tab.
-Indent the tab's content by four spaces.
-
-````
-=== "Python"
-
-    ```python
-    print("Hello")
-    ```
-
-=== "Bash"
-
-    ```bash
-    echo "Hello"
-    ```
-````
-
-=== "Python"
-
-    ```python
-    print("Hello")
-    ```
-
-=== "Bash"
-
-    ```bash
-    echo "Hello"
-    ```
-
-### Collapsible Sections
-
-`???` starts a section that is closed until the reader opens it.
-`???+` starts one that is open.
-
-````
-??? note "Click to expand"
-
-    This text was hidden until you opened it.
-
-???+ tip "Open by default"
-
-    This one starts open.
-````
-
-??? note "Click to expand"
-
-    This text was hidden until you opened it.
-
-???+ tip "Open by default"
-
-    This one starts open.
-
-### Admonitions
-
-`!!!` starts a callout.
-The word after it picks the style: `note`, `tip`, `warning`, `danger`, and more.
-The type is announced to screen readers and shown as an icon, so a custom title never hides it.
-
-````
-!!! warning "Check Before You Deploy"
-
-    Set `site.url` in `bartleby.yml` first.
-````
-
-!!! warning "Check Before You Deploy"
-
-    Set `site.url` in `bartleby.yml` first.
-
-### Task Lists
-
-Square brackets after a list dash draw a checkbox.
-
-````
-- [x] Run `bartleby serve`
-- [x] Edit the home page
-- [ ] Add a page of your own
-````
-
-- [x] Run `bartleby serve`
-- [x] Edit the home page
-- [ ] Add a page of your own
+This paragraph wraps around the image on its right side.
+The next heading starts below the image.
 
 ### Figures with Captions
 
@@ -386,38 +655,56 @@ A figure with a caption.
 A figure with a caption.
 ///
 
-## Standard Markdown Extras
+### Lightbox
 
-### Tables
-
-Pipes and dashes draw a table.
-A colon in the dash row sets alignment.
+A `[lightbox URL ALT TEXT]` line shows the image and opens it full size in a viewer when the reader clicks it or presses Enter on it.
+Escape, the Close button, or a click outside the image closes the viewer.
 
 ````
-| Feature | Where it lives | Status |
-| :------ | :------------: | -----: |
-| Tabs | pymdownx.tabbed | on |
-| Embeds | markwright | on |
+[lightbox slide-3.svg The third slide]
 ````
 
-| Feature | Where it lives | Status |
-| :------ | :------------: | -----: |
-| Tabs | pymdownx.tabbed | on |
-| Embeds | markwright | on |
+[lightbox slide-3.svg The third slide]
 
-### Footnotes
+### Slideshow
 
-A bracketed caret marks a note, and a matching line defines it.
+List one or more image URLs.
+Relative paths work, so images that sit next to the page travel with it.
 
 ````
-Bartleby builds the site in one pass.[^pass]
-
-[^pass]: There is no incremental build; every run rebuilds every page.
+[slideshow slide-1.svg slide-2.svg slide-3.svg]
 ````
 
-Bartleby builds the site in one pass.[^pass]
+[slideshow slide-1.svg slide-2.svg slide-3.svg]
 
-[^pass]: There is no incremental build; every run rebuilds every page.
+### Image Compare
+
+Two image URLs make a slider that wipes between them.
+
+````
+[compare before.svg after.svg]
+````
+
+[compare before.svg after.svg]
+
+## Lists
+
+### Bulleted and Numbered Lists
+
+A dash starts a bullet, and a number and a period start a numbered item.
+Indent by four spaces to nest a list.
+
+````
+- Install Bartleby
+- Make a site
+    1. Run `bartleby new site mysite`
+    2. Run `bartleby serve` inside it
+````
+
+- Install Bartleby
+- Make a site
+    1. Run `bartleby new site mysite`
+    2. Run `bartleby serve` inside it
 
 ### Definition Lists
 
@@ -437,9 +724,57 @@ Front matter
 Content type
 :   A directory of pages that share a listing and a set of options.
 
+### Task Lists
+
+Square brackets after a list dash draw a checkbox.
+
+````
+- [x] Run `bartleby serve`
+- [x] Edit the home page
+- [ ] Add a page of your own
+````
+
+- [x] Run `bartleby serve`
+- [x] Edit the home page
+- [ ] Add a page of your own
+
+## Math
+
+Dollar signs wrap math.
+One pair is inline, two pairs set a block.
+Bartleby bundles KaTeX and loads it only on a page that has math, so the math typesets with no request to another site.
+
+````
+The roots are $x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$.
+
+$$
+E = mc^2
+$$
+````
+
+The roots are $x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$.
+
+$$
+E = mc^2
+$$
+
+## Tooltips
+
+A tooltip shows on hover and on keyboard focus, and Escape hides it.
+
+### Link Titles
+
+Text in quotes after a link's address becomes its tooltip.
+
+````
+Start again from [the home page](../index.md "The first page of the site").
+````
+
+Start again from [the home page](../index.md "The first page of the site").
+
 ### Abbreviations
 
-An asterisk line defines an abbreviation that shows its meaning on hover.
+An asterisk line defines an abbreviation, and every use of it on the page shows its meaning.
 
 ````
 The HTML spec is maintained by the WHATWG.
@@ -450,17 +785,6 @@ The HTML spec is maintained by the WHATWG.
 The HTML spec is maintained by the WHATWG.
 
 *[HTML]: HyperText Markup Language
-
-### Attribute Lists
-
-Curly braces after an element add a class or an ID.
-The theme styles the `md-button` class, so this link renders as a button.
-
-````
-[Back to the home page](../index.md){ .md-button #tour-button }
-````
-
-[Back to the home page](../index.md){ .md-button #tour-button }
 
 ## Embeds
 
@@ -507,29 +831,6 @@ A post URL, then flags such as `caption`, `left`, or a width.
 ````
 
 [instagram https://www.instagram.com/p/CkQuv3_LRgS]
-
-## Images
-
-### Slideshow
-
-List one or more image URLs.
-Relative paths work, so images that sit next to the page travel with it.
-
-````
-[slideshow slide-1.svg slide-2.svg slide-3.svg]
-````
-
-[slideshow slide-1.svg slide-2.svg slide-3.svg]
-
-### Image Compare
-
-Two image URLs make a slider that wipes between them.
-
-````
-[compare before.svg after.svg]
-````
-
-[compare before.svg after.svg]
 
 ## Not Shown Here
 

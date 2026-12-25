@@ -38,6 +38,13 @@
 - Deviated: the pin is Mermaid 13.0.0, the npm `latest` tag (released 2026-12-16, a rewrite whose README still calls v12 latest); its `dist/mermaid.min.js` is 2.66 MB, imports no chunk, fetches no font, and keeps `initialize` and `run`, while 12.4.1's file is 5.76 MB. `uses_lightbox` matches `class="mw-lightbox"`, as `uses_annotations` matches its class, so prose that names the class in a code span loads nothing. The tab is removed by `.prose pre.mermaid::before { content: none; }` beside the diagram rules rather than by editing the environment rules, since markwright's mermaid stage runs first and a diagram never carries an environment class.
 - Impact: Section 4 Step 1 and Step 2 diagrams should stay on the diagram types and syntax Mermaid 13 accepts; if 13.x proves unstable, swapping the file for 12.4.1 needs only the version in ACKNOWLEDGMENTS.md, CHANGELOG.md, and CLAUDE.md.
 
+### Section 4, Step 1
+
+- Plan said: rewrite the tour with one section per reference feature, source beside result.
+- Deviated: the sections now follow the fifteen feature names in alphabetical order (Embeds and Not Shown Here stay last), so the old Text Formatting, Blocks and Layout, Standard Markdown Extras, and Images groupings were regrouped under the feature names; a Selecting Lines example (`linenums="1"`) was added under Code Blocks so `code_lines.js` has a block to act on, and the Math section now says KaTeX is bundled instead of telling the reader to add a renderer.
+- Impact: in the browser the tour's four embeds (YouTube, CodePen, Twitter, Instagram) request their own hosts as they load, which the tour has always done; the Section 4 Step 3 no-external-host proof has to exempt embed markup the author wrote or check a page without embeds.
+  spec.md:262 still describes the old tour sections; the archive fold-in should rewrite it.
+
 ## Owner Items
 
 - spec.md:379 (spec.invariant, decision): Deferral upheld: plan.md:647 fences spec.md, so Goals bullets at spec.md:379 and spec.md:894 still say one warning per name per page; the archive fold-in must rewrite both to per-directive wording.

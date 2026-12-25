@@ -189,6 +189,8 @@ The themes reference documents the three-column layout, `nav.toc-fold`, and the 
 
 The scaffold home page and README now add a page with `bartleby new page` first, and show the file it writes and the `nav` entry it appends.
 The tour's attribute-list example is a link styled as a button by the `md-button` class, so a reader can see the attribute list take effect; it used to add a class no theme styles.
+The feature tour covers every mkdocs-material reference feature, one section each: admonitions, annotations, buttons, code blocks, content tabs, data tables, diagrams, footnotes, formatting, grids, icons and emoji, images, lists, math, and tooltips.
+Each section shows its Markdown source and then the live result, so the tour's math typesets, its diagram draws, its table sorts, its two tab sets switch together, and its lightbox opens.
 
 Scrivener's accent moved from blue to forest green, the same hue material uses, and the fence label now carries it.
 Each pair holds AA text contrast, and `tests/test_theme_contrast.py` pins the new ratios.

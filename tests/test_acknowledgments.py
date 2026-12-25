@@ -18,6 +18,7 @@ _LIBRARY_FOR_FILE = {
     "katex.min.js": ("KaTeX", "MIT"),
     "katex-auto-render.min.js": ("KaTeX", "MIT"),
     "tablesort.min.js": ("tablesort", "MIT"),
+    "mermaid.min.js": ("Mermaid", "MIT"),
 }
 
 _PACK_ENTRIES = {
@@ -35,6 +36,7 @@ _REQUIRED_ENTRIES = (
     "lunr.js",
     "KaTeX",
     "tablesort",
+    "Mermaid",
     "Tailwind CSS",
     "modern-normalize",
     "Octicons",
@@ -127,3 +129,15 @@ def test_every_template_with_an_inline_path_is_credited_or_original() -> None:
 def test_acknowledgments_ships_in_the_wheel() -> None:
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert "ACKNOWLEDGMENTS.md" in pyproject
+
+
+def test_mermaid_mit_notice_is_reproduced() -> None:
+    """The vendored Mermaid build carries only its dependencies' notices, so its own ships here."""
+    text = ACK.read_text(encoding="utf-8")
+    notices = text[text.index("## Notices") :]
+    block = notices[notices.index("Mermaid (MIT):") :]
+    assert "Copyright (c) 2014 - 2026 Knut Sveidqvist" in block.split("\n\n", 2)[1]
+    third_party = (ROOT / "src" / "bartleby" / "THIRD-PARTY-NOTICES").read_text(encoding="utf-8")
+    assert "Mermaid" in third_party
+    assert "13.0.0" in third_party
+    assert "Knut Sveidqvist" in third_party

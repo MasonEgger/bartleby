@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import pytest
@@ -39,6 +40,21 @@ LINKED_TABS_JS = "/js/linked_tabs.js"
 # tooltip script load from the theme's own static path.
 ANNOTATIONS_JS = "/js/annotations.js"
 FLOATING_JS = "/js/floating.js"
+
+# The vendored Mermaid build, its init script, and the lightbox script load from the
+# theme's own static path; the lightbox dialog markup is the base partial's.
+MERMAID_JS = "/js/mermaid.min.js"
+MERMAID_INIT_JS = "/js/mermaid_init.js"
+LIGHTBOX_JS = "/js/lightbox.js"
+LIGHTBOX_DIALOG = '<dialog class="lightbox"'
+
+# A markwright mermaid fence after rendering: the escaped diagram text in a bare pre.
+MERMAID_HTML = '<pre class="mermaid">graph LR\n  A --&gt; B\n</pre>'
+
+# A markwright lightbox: an image wrapped in a link to the same file.
+LIGHTBOX_HTML = (
+    '<p><a class="mw-lightbox" href="shot.png"><img src="shot.png" alt="A screenshot" /></a></p>'
+)
 
 # A markwright ``[tab NAME]`` set: the ``pymdownx.tabbed`` classes plus ``mw-tabs``.
 MW_TABS_HTML = (
@@ -395,3 +411,127 @@ def test_annotation_scripts_ship_in_the_base_theme(script: str) -> None:
     assert text.startswith("// ABOUTME: ")
     assert "http://" not in text
     assert "https://" not in text
+
+
+def test_mermaid_block_sets_uses_mermaid() -> None:
+    """A page whose rendered body holds a markwright diagram block uses Mermaid."""
+    assert asset_usage_flags(MERMAID_HTML)["uses_mermaid"] is True
+
+
+def test_highlighted_mermaid_source_leaves_uses_mermaid_false() -> None:
+    """A mermaid fence shown as a code block (in a quote, say) is not a diagram."""
+    html = '<div class="highlight"><pre><span></span><code>graph LR</code></pre></div>'
+    assert asset_usage_flags(html)["uses_mermaid"] is False
+
+
+def test_lightbox_link_sets_uses_lightbox() -> None:
+    """A page whose rendered body holds a markwright lightbox link uses the lightbox."""
+    assert asset_usage_flags(LIGHTBOX_HTML)["uses_lightbox"] is True
+
+
+def test_no_lightbox_link_leaves_uses_lightbox_false() -> None:
+    """Prose that names the class in a code span is not a lightbox."""
+    html = "<p>The <code>mw-lightbox</code> link opens the dialog.</p>"
+    assert asset_usage_flags(html)["uses_lightbox"] is False
+
+
+@pytest.fixture(scope="module")
+def built_with_diagram_and_lightbox(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A scaffold site with a diagram page, a list-item diagram page, and a lightbox page."""
+    root = tmp_path_factory.mktemp("mermaid_lightbox")
+    main(["new", "site", str(root / "site"), "--quiet"])
+    content = root / "site" / "content"
+    (content / "diagram.md").write_text(
+        "# Diagram\n\n```mermaid\ngraph LR\n  accTitle: Flow\n  accDescr: A to B.\n"
+        "  A --> B\n```\n",
+        encoding="utf-8",
+    )
+    (content / "steps.md").write_text(
+        "# Steps\n\n1. The step.\n\n    ```mermaid\n    graph LR\n      A --> B\n    ```\n",
+        encoding="utf-8",
+    )
+    gallery = content / "gallery"
+    gallery.mkdir()
+    (gallery / "index.md").write_text(
+        "# Gallery\n\n[lightbox shot.png A screenshot]\n", encoding="utf-8"
+    )
+    (gallery / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    build(root / "site" / "bartleby.yml")
+    return root / "site" / "site"
+
+
+@pytest.mark.parametrize("page", ["diagram/index.html", "steps/index.html"])
+def test_diagram_page_includes_mermaid_then_its_init_script(
+    built_with_diagram_and_lightbox: Path, page: str
+) -> None:
+    """A diagram at column 0 or under a list item loads Mermaid before mermaid_init.js."""
+    html = (built_with_diagram_and_lightbox / page).read_text(encoding="utf-8")
+    assert '<pre class="mermaid">' in html
+    mermaid = html.index(f'<script defer src="{MERMAID_JS}"></script>')
+    init = html.index(f'<script defer src="{MERMAID_INIT_JS}"></script>')
+    assert mermaid < init
+
+
+def test_lightbox_page_includes_the_script_and_the_dialog(
+    built_with_diagram_and_lightbox: Path,
+) -> None:
+    """The lightbox page loads lightbox.js and holds the one dialog inside main."""
+    html = (built_with_diagram_and_lightbox / "gallery" / "index.html").read_text(encoding="utf-8")
+    assert f'<script defer src="{LIGHTBOX_JS}"></script>' in html
+    assert html.count(LIGHTBOX_DIALOG) == 1
+    main_body = html[html.index('<main id="main-content"') : html.index("</main>")]
+    assert LIGHTBOX_DIALOG in main_body
+    assert MERMAID_JS not in html
+
+
+def test_lightbox_link_and_image_resolve_to_the_colocated_file(
+    built_with_diagram_and_lightbox: Path,
+) -> None:
+    """The link and the image both point at the image copied beside the page."""
+    gallery = built_with_diagram_and_lightbox / "gallery"
+    html = (gallery / "index.html").read_text(encoding="utf-8")
+    assert '<a class="mw-lightbox" href="shot.png"><img src="shot.png"' in html
+    assert (gallery / "shot.png").is_file()
+
+
+def test_prose_page_includes_no_mermaid_and_no_lightbox(
+    built_with_diagram_and_lightbox: Path,
+) -> None:
+    """The home page, with no diagram and no lightbox, loads neither feature."""
+    html = (built_with_diagram_and_lightbox / HOME).read_text(encoding="utf-8")
+    for marker in (MERMAID_JS, MERMAID_INIT_JS, LIGHTBOX_JS, LIGHTBOX_DIALOG):
+        assert marker not in html
+
+
+@pytest.mark.parametrize("page", ["diagram/index.html", "gallery/index.html"])
+def test_feature_pages_load_scripts_only_from_the_site(
+    built_with_diagram_and_lightbox: Path, page: str
+) -> None:
+    """Every script and stylesheet the diagram and lightbox pages load is site-relative."""
+    html = (built_with_diagram_and_lightbox / page).read_text(encoding="utf-8")
+    sources = re.findall(r'<script[^>]*\ssrc="([^"]+)"', html)
+    sources += re.findall(r'<link rel="stylesheet" href="([^"]+)"', html)
+    assert sources
+    for source in sources:
+        assert source.startswith("/"), source
+        assert not source.startswith("//"), source
+
+
+@pytest.mark.parametrize("script", ["mermaid_init.js", "lightbox.js"])
+def test_mermaid_and_lightbox_scripts_ship_in_the_base_theme(script: str) -> None:
+    """Both scripts are bundled in base and reference no external host."""
+    text = (bundled_theme_root("base") / "static" / "js" / script).read_text(encoding="utf-8")
+    assert text.startswith("// ABOUTME: ")
+    assert "http://" not in text
+    assert "https://" not in text
+
+
+def test_vendored_mermaid_loads_nothing_on_demand() -> None:
+    """The single-file Mermaid build imports no chunk and names no CDN host."""
+    script = (bundled_theme_root("base") / "static" / "js" / "mermaid.min.js").read_text(
+        encoding="utf-8"
+    )
+    assert "import(" not in script
+    for host in ("jsdelivr", "unpkg", "cdnjs", "googleapis"):
+        assert host not in script
+    assert "globalThis.mermaid" in script

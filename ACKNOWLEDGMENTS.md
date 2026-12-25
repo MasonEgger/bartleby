@@ -70,6 +70,12 @@ The full notices that their licenses require are reproduced under Notices below.
   Compatible: MIT into MIT.
   The file is the unmodified upstream dist shipped in the npm `tablesort@5.3.0` tarball (its header self-identifies as the 5.2.1 build); Bartleby bundles it and loads it from the site's own static path only on a page with a data table, so no CDN is ever requested.
   Keyboard operation and the sortable-header affordance live in Bartleby's own `themes/base/static/js/tables.js`, not in the vendored file.
+- **Mermaid 13.0.0**, `themes/base/static/js/mermaid.min.js`.
+  MIT, Copyright 2014 - 2026 Knut Sveidqvist.
+  https://github.com/mermaid-js/mermaid.
+  Compatible: MIT into MIT.
+  The file is the unmodified single-file browser build `dist/mermaid.min.js` from the npm `mermaid@13.0.0` tarball, which carries its bundled dependencies' notices in its opening comment but not Mermaid's own MIT notice, so that notice is reproduced under Notices below; Bartleby bundles it and loads it from the site's own static path only on a page with a diagram, so no CDN is ever requested.
+  Starting Mermaid and drawing again on a color mode switch live in Bartleby's own `themes/base/static/js/mermaid_init.js`, not in the vendored file.
 
 ## Adapted Code and Assets
 
@@ -167,6 +173,16 @@ modern-normalize (MIT):
 > Copyright (c) Nicolas Gallagher
 > Copyright (c) Jonathan Neal
 > Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Mermaid (MIT):
+
+> Copyright (c) 2014 - 2026 Knut Sveidqvist
 >
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 >

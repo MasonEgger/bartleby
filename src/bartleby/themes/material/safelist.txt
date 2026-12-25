@@ -251,5 +251,12 @@ mw-annotated
 mw-annotation
 mw-annotations
 annotation-popover
+# markwright mermaid diagrams and the lightbox link and dialog
+mermaid
+mw-lightbox
+lightbox
+lightbox-frame
+lightbox-image
+lightbox-close
 js-annotations
 is-open

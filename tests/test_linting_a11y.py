@@ -193,6 +193,23 @@ class TestLinks:
         finding = _only(lint_accessibility([page], config), "link-empty")
         assert finding.line == 1 + BODY_OFFSET
 
+    def test_lightbox_with_no_alt_text_is_an_empty_link(
+        self, page_from: PageFactory, config: BartlebyConfig
+    ) -> None:
+        """A markwright lightbox wraps its image in a link, so no alt text leaves it nameless."""
+        page = page_from("Text.\n\n[lightbox shot.png]\n")
+        assert 'class="mw-lightbox"' in page.rendered_content
+        finding = _only(lint_accessibility([page], config), "link-empty")
+        assert finding.line == 3 + BODY_OFFSET
+        assert "shot.png" in finding.message
+
+    def test_lightbox_with_alt_text_passes(
+        self, page_from: PageFactory, config: BartlebyConfig
+    ) -> None:
+        page = page_from("Text.\n\n[lightbox shot.png A screenshot]\n")
+        assert 'class="mw-lightbox"' in page.rendered_content
+        assert lint_accessibility([page], config) == []
+
     def test_link_with_aria_label_or_image_alt_passes(
         self, page_from: PageFactory, config: BartlebyConfig
     ) -> None:

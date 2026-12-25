@@ -541,6 +541,9 @@ _TITLED_LINK_RE = re.compile(r"<a\s[^>]*(?<![-\w])title=")
 #: sample that shows the literal ``data-linenos`` markup also loads the script; that is
 #: harmless, since the script only acts on a real numbered block's line anchors.
 #: ``uses_tabs`` fires on a ``pymdownx.tabbed`` set, whose wrapper carries ``tabbed-set``.
+#: ``uses_mermaid`` fires on markwright's bare ``<pre class="mermaid">`` diagram block (a
+#: mermaid fence shown as code is a highlighted block without that class), and
+#: ``uses_lightbox`` on a markwright ``a.mw-lightbox`` image link.
 _ASSET_USAGE_DETECTORS: dict[str, Callable[[str], bool]] = {
     "uses_math": lambda html: "arithmatex" in html,
     "uses_tables": lambda html: html.count("<table") > html.count('<table class="highlighttable"'),
@@ -552,6 +555,8 @@ _ASSET_USAGE_DETECTORS: dict[str, Callable[[str], bool]] = {
     "uses_code_lines": lambda html: "data-linenos" in html,
     "uses_tabs": lambda html: "tabbed-set" in html,
     "uses_annotations": lambda html: 'class="mw-annotations"' in html,
+    "uses_mermaid": lambda html: '<pre class="mermaid">' in html,
+    "uses_lightbox": lambda html: 'class="mw-lightbox"' in html,
 }
 
 

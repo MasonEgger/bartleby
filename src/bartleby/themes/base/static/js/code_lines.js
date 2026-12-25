@@ -96,8 +96,10 @@
       if (event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
+      // A Mermaid diagram (pre.mermaid) is not a code block, so a link drawn inside one is
+      // the diagram's own and never a line number.
       var link = event.target.closest('a[href^="#__codelineno-"]');
-      if (link === null || !main.contains(link)) {
+      if (link === null || !main.contains(link) || link.closest('pre.mermaid') !== null) {
         return;
       }
       var match = HASH_RE.exec(link.getAttribute('href') || '');

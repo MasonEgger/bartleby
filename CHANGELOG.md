@@ -256,6 +256,16 @@ An annotation marker is a small numbered badge, and clicking, tapping, or pressi
 With JavaScript off, and in print, the markers link to the numbered list of notes after the block.
 The Copy button on an annotated code block leaves the markers out of the copied text.
 
+A `mermaid` fence draws as a diagram in both bundled themes, in the page's color mode, and draws again when the reader switches modes.
+Mermaid 13.0.0 (MIT) is bundled in the `base` theme and loads only on a page with a diagram, from the site's own static path.
+Write `accTitle:` and `accDescr:` lines in the diagram to give it an accessible name and description.
+With JavaScript off, the diagram source shows as text.
+
+`[lightbox URL ALT TEXT]` shows an image that opens larger in a dialog on click or Enter, and Escape, the Close button, or a click outside closes it and puts focus back on the image.
+The dialog script is bundled and loads only on a page with a lightbox; with JavaScript off, the image links to its file.
+A lightbox with no alt text is reported by `bartleby lint` as `link-empty`.
+The wheel and an ejected `scrivener` theme hold four more files, the Mermaid build among them (about 2.7 MB).
+
 Errors name the file, the key path or id, and a concrete fix, in one shape: `<file>: <key path>: <message> (fix: <hint>)`.
 `bartleby.yml` now rejects unknown top-level keys, unknown metadata field types, and a non-list `choices`.
 Invalid YAML in `bartleby.yml`, `.authors.yml`, `theme.yml`, and page front matter is a clean error, not a traceback.

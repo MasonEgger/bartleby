@@ -93,6 +93,18 @@
   {% if page is defined and page.asset_usage and page.asset_usage.get('uses_tabs') %}
   <script defer src="/js/linked_tabs.js"></script>
   {% endif %}
+  {# The vendored Mermaid build and its init script load only on a page whose rendered body
+     holds a markwright diagram block (the uses_mermaid flag); Mermaid loads first. #}
+  {% if page is defined and page.asset_usage and page.asset_usage.get('uses_mermaid') %}
+  <script defer src="/js/mermaid.min.js"></script>
+  <script defer src="/js/mermaid_init.js"></script>
+  {% endif %}
+  {# The lightbox script and its dialog (included in main below) load only on a page whose
+     rendered body holds a markwright lightbox link (the uses_lightbox flag). #}
+  {% set uses_lightbox = page is defined and page.asset_usage and page.asset_usage.get('uses_lightbox') %}
+  {% if uses_lightbox %}
+  <script defer src="/js/lightbox.js"></script>
+  {% endif %}
   <script defer src="/js/alpine.min.js"></script>
   <script defer src="/js/htmx.min.js"></script>
   <script defer src="/js/lunr.min.js"></script>
@@ -125,6 +137,7 @@
   {% block sidebar %}{% endblock %}
   <main id="main-content" tabindex="-1">
     {% block content %}{{ page.content | safe if page.content else "" }}{% endblock %}
+    {% if uses_lightbox %}{% include "partials/lightbox.html" %}{% endif %}
   </main>
   {% block toc %}{% endblock %}
   {% if feature is defined and feature('nav.back-to-top') %}{% include "partials/back_to_top.html" ignore missing %}{% endif %}

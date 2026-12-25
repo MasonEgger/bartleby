@@ -32,6 +32,12 @@
 - Impact: Section 4 Step 3 still owns the `.back-to-top` landmark fix.
   Two `[button ...]` shortcodes on one line render as one button whose text swallows the second (markwright 0.5.0 behavior), so the tour and docs put each button on its own line.
 
+### Section 3, Step 5
+
+- Plan said: vendor Mermaid at one pinned version (about 2.7 MB); `uses_lightbox` is true when the body has `mw-lightbox`; make the environment-tab rule skip `pre.mermaid`.
+- Deviated: the pin is Mermaid 13.0.0, the npm `latest` tag (released 2026-12-16, a rewrite whose README still calls v12 latest); its `dist/mermaid.min.js` is 2.66 MB, imports no chunk, fetches no font, and keeps `initialize` and `run`, while 12.4.1's file is 5.76 MB. `uses_lightbox` matches `class="mw-lightbox"`, as `uses_annotations` matches its class, so prose that names the class in a code span loads nothing. The tab is removed by `.prose pre.mermaid::before { content: none; }` beside the diagram rules rather than by editing the environment rules, since markwright's mermaid stage runs first and a diagram never carries an environment class.
+- Impact: Section 4 Step 1 and Step 2 diagrams should stay on the diagram types and syntax Mermaid 13 accepts; if 13.x proves unstable, swapping the file for 12.4.1 needs only the version in ACKNOWLEDGMENTS.md, CHANGELOG.md, and CLAUDE.md.
+
 ## Owner Items
 
 - spec.md:379 (spec.invariant, decision): Deferral upheld: plan.md:647 fences spec.md, so Goals bullets at spec.md:379 and spec.md:894 still say one warning per name per page; the archive fold-in must rewrite both to per-directive wording.

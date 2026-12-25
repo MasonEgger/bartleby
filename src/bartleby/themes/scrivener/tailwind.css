@@ -922,6 +922,91 @@
     background: var(--sc-ink);
   }
 
+  /* markwright mermaid diagrams: mermaid_init.js draws each pre.mermaid as an svg, so the
+     block is a plain centered figure with none of the code block's surface, border, or
+     scroll box. With no script the diagram source stays readable as wrapped text. */
+  .prose pre.mermaid {
+    margin: 0 0 var(--sc-ruling-unit);
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--sc-ink);
+    text-align: center;
+    white-space: pre-wrap;
+  }
+  /* A diagram is not a fence, so it never wears an environment's name tab. */
+  .prose pre.mermaid::before {
+    content: none;
+  }
+  .prose pre.mermaid > svg {
+    display: inline-block;
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* markwright lightbox: the thumbnail links to the full image, with a zoom-in cursor and the
+     focus ring drawn on the image; lightbox.js opens it in the dialog from
+     partials/lightbox.html, which fits the image to the viewport over a dimmed page. */
+  .prose a.mw-lightbox {
+    display: inline-block;
+    cursor: zoom-in;
+  }
+  .prose a.mw-lightbox img {
+    margin: 0;
+    border-radius: var(--sc-radius);
+  }
+  .prose a.mw-lightbox:focus-visible {
+    outline: none;
+  }
+  .prose a.mw-lightbox:focus-visible img {
+    outline: 2px solid var(--sc-margin);
+    outline-offset: 2px;
+  }
+  dialog.lightbox {
+    max-width: calc(100vw - 2rem);
+    max-height: calc(100vh - 2rem);
+    padding: 0;
+    border: 1px solid var(--sc-search-border);
+    border-radius: var(--sc-radius);
+    background: var(--sc-paper);
+    color: var(--sc-ink);
+  }
+  dialog.lightbox::backdrop {
+    background: rgb(0 0 0 / 0.75);
+  }
+  .lightbox-frame {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--sc-quarter);
+    padding: var(--sc-quarter);
+  }
+  .lightbox-image {
+    display: block;
+    max-width: calc(100vw - 3rem);
+    max-height: calc(100vh - 6.5rem);
+    width: auto;
+    height: auto;
+    object-fit: contain;
+  }
+  .lightbox-close {
+    padding: 0.125rem var(--sc-half);
+    border: 1px solid var(--sc-ink);
+    border-radius: var(--sc-radius);
+    background: var(--sc-paper);
+    color: var(--sc-ink);
+    font-family: var(--sc-font-ui);
+    font-size: 0.875rem;
+    cursor: pointer;
+    transition: background 125ms, color 125ms;
+  }
+  .lightbox-close:hover {
+    background: var(--sc-ink);
+    color: var(--sc-paper);
+  }
+
   /* markwright grids and cards. A grid flows its items into as many columns as fit;
      mw-grid-cols-N pins the count at desktop width, and every grid is one column at phone
      width. A list grid drops its bullets and indent. A card is a ruled surface box with no

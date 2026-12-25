@@ -170,6 +170,16 @@ def test_back_to_top_feature_enabled_includes_markup() -> None:
     assert "back-to-top" in rendered
 
 
+def test_back_to_top_link_sits_inside_the_main_landmark() -> None:
+    """The back-to-top link renders inside ``main``, so it is never outside a landmark."""
+    rendered = (
+        _env(features=["nav.back-to-top"]).get_template("base.html").render(**_base_context())
+    )
+    main_open = rendered.index("<main")
+    main_close = rendered.index("</main>")
+    assert main_open < rendered.index("back-to-top") < main_close
+
+
 def test_back_to_top_feature_disabled_removes_markup() -> None:
     """Disabling ``nav.back-to-top`` removes the back-to-top button entirely."""
     rendered = _env(features=[]).get_template("base.html").render(**_base_context())

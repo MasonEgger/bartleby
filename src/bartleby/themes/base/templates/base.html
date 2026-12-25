@@ -138,9 +138,9 @@
   <main id="main-content" tabindex="-1">
     {% block content %}{{ page.content | safe if page.content else "" }}{% endblock %}
     {% if uses_lightbox %}{% include "partials/lightbox.html" %}{% endif %}
+    {% if feature is defined and feature('nav.back-to-top') %}{% include "partials/back_to_top.html" ignore missing %}{% endif %}
   </main>
   {% block toc %}{% endblock %}
-  {% if feature is defined and feature('nav.back-to-top') %}{% include "partials/back_to_top.html" ignore missing %}{% endif %}
   {% if feature is defined and feature('content.code.copy') %}{% include "partials/code_copy.html" ignore missing %}{% endif %}
   {% block footer %}{% include "partials/footer.html" %}{% endblock %}
   {% block scripts %}

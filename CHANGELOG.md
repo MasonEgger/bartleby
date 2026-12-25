@@ -306,6 +306,8 @@ The docs site builds on the Scrivener theme, with a corrected listing, excerpt, 
 
 ### Fixed
 
+- The back-to-top link renders inside `main`, so it sits in a landmark.
+  Before, it sat between `main` and the footer, and an accessibility audit of a scrolled page reported it as content outside every landmark.
 - A global flag given before the subcommand name is honored: `bartleby --output json validate` prints JSON, `bartleby --quiet build` prints nothing, and `bartleby --config PATH build` reads that file.
   Before, the subcommand's own copy of each flag reset it to the default, so only a flag given after the name counted.
   A flag given after the name still wins over one given before it.

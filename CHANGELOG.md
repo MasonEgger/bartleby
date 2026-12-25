@@ -174,6 +174,9 @@ The themes reference documents the three-column layout, `nav.toc-fold`, and the 
 
 ### Changed
 
+The scaffold home page and README now add a page with `bartleby new page` first, and show the file it writes and the `nav` entry it appends.
+The tour's attribute-list example is a link styled as a button by the `md-button` class, so a reader can see the attribute list take effect; it used to add a class no theme styles.
+
 Scrivener's accent moved from blue to forest green, the same hue material uses, and the fence label now carries it.
 Each pair holds AA text contrast, and `tests/test_theme_contrast.py` pins the new ratios.
 Both themes now render a fence environment's name as a tab welded to the block's top-right edge, lifted onto the page ground so it reads as a label outside the code and never collides with the Copy button.

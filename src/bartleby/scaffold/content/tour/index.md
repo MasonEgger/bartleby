@@ -454,14 +454,13 @@ The HTML spec is maintained by the WHATWG.
 ### Attribute Lists
 
 Curly braces after an element add a class or an ID.
+The theme styles the `md-button` class, so this link renders as a button.
 
 ````
-A paragraph with a custom class.
-{: .tour-note #tour-note }
+[Back to the home page](../index.md){ .md-button #tour-button }
 ````
 
-A paragraph with a custom class.
-{: .tour-note #tour-note }
+[Back to the home page](../index.md){ .md-button #tour-button }
 
 ## Embeds
 

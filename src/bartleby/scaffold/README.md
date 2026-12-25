@@ -13,14 +13,23 @@ bartleby serve
 
 The server builds the site, prints its address (http://127.0.0.1:8000/), and rebuilds when a file changes.
 
+Add a page with `bartleby new page`:
+
+```bash
+bartleby new page "Getting Started"
+```
+
+It writes `content/getting-started.md` and adds the page to the `nav` section of `bartleby.yml`.
+Pass `--dir guides` to put the page under `content/guides/`.
+
 Edit `content/index.md` for the home page.
-Add more pages as Markdown files under `content/`, and list them in the `nav` section of `bartleby.yml`.
 `content/tour/index.md` is a feature tour; delete it and its entry in `nav` when you no longer need it.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
+| `bartleby new page "Title"` | Writes a page under `content/` and adds it to `nav` |
 | `bartleby serve` | Builds the site, serves it, and rebuilds when a file changes |
 | `bartleby build` | Writes the finished site to `site/` |
 | `bartleby validate` | Checks `bartleby.yml` and every page's front matter |

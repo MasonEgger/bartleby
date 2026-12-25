@@ -53,7 +53,7 @@ TOUR_HOOKS: dict[str, str] = {
     "footnote": 'class="footnote"',
     "definition list": "<dl>",
     "abbreviation": '<abbr tabindex="0" title="HyperText Markup Language">',
-    "attr_list": 'id="tour-note"',
+    "attr_list": '<a class="md-button" href="/" id="tour-button">',
     "youtube": '<iframe title="YouTube video" src="https://www.youtube.com/embed/jNQXAC9IVRw"',
     "codepen": 'class="codepen"',
     "twitter": '<blockquote class="twitter-tweet"',

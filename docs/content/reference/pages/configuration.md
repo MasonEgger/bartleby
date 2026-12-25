@@ -144,14 +144,16 @@ theme:
     fontawesome: true
     octicons: true
     simple: true
+    lucide: true
   logo: "img/logo.svg"
   favicon: "img/favicon.ico"
 ```
 
 `theme.color_mode.default` is the starting mode, `light` or `dark`.
 Without it, the toggle follows the reader's system setting.
-`theme.icon_packs` maps a bundled pack to a flag: `material`, `fontawesome`, `octicons`, and `simple`.
+`theme.icon_packs` maps a bundled pack to a flag: `material`, `fontawesome`, `octicons`, `simple`, and `lucide`.
 Every pack is on until you set it to `false`.
+`octicons` and `lucide` ship whole, so those two packs have icon shortcodes in Markdown, such as `:octicons-alert-16:` and `:lucide-check:`; setting either to `false` turns its shortcodes back into text.
 `theme.logo` and `theme.favicon` take a path relative to `static/` or a full URL, so `img/logo.svg` is the file `static/img/logo.svg`.
 The bundled themes show the logo before the site title in the header and link the favicon from the `<head>`.
 Templates read them as `config.theme.logo` and `config.theme.favicon`, both root-relative URLs such as `/img/logo.svg`.
@@ -263,6 +265,19 @@ Embeds load eagerly unless you set `load: click` on one.
 markwright:
   disable: [twitter]
 ```
+
+A site adds its own icon pack under `markwright.icons.packs`, a pack name mapped to a directory of SVG files.
+A relative directory resolves against the directory that holds `bartleby.yml`, wherever you run the build from, and a directory that does not exist is a config error.
+The site's packs are merged over the bundled `octicons` and `lucide` packs, and a site entry with one of those names replaces the bundled directory:
+
+```yaml
+markwright:
+  icons:
+    packs:
+      brand: icons/brand
+```
+
+With that entry, `:brand-logo:` inlines `icons/brand/logo.svg`.
 
 ## `plugins`
 

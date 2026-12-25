@@ -580,14 +580,19 @@ def _parse_config(raw: dict[str, Any], config_dir: Path) -> BartlebyConfig:
         dev_server=_parse_dev_server(raw.get("dev_server")),
         config_dir=config_dir,
         output_dir=_string_field(raw, "output_dir", "site"),
-        markwright=_parse_markwright(raw.get("markwright")),
+        markwright=_parse_markwright(raw.get("markwright"), config_dir),
     )
 
 
-def _parse_markwright(raw: Any) -> dict[str, object]:
-    """Carry the ``markwright`` section through as written, once markwright has validated it.
+def _parse_markwright(raw: Any, config_dir: Path) -> dict[str, object]:
+    """Carry the ``markwright`` section through, once markwright has validated it.
+
+    The one rewrite: a relative ``icons.packs`` directory becomes an absolute path under
+    ``config_dir``, so a site pack is project-relative wherever the build runs from
+    (markwright itself reads a relative directory against the working directory).
 
     :param raw: The raw ``markwright`` value from the parsed YAML.
+    :param config_dir: The directory holding ``bartleby.yml``.
     :returns: The section as a plain mapping, empty when the key is absent or null.
     :raises ConfigError: If the section is not a mapping, or markwright rejects it.
     """
@@ -596,6 +601,15 @@ def _parse_markwright(raw: Any) -> dict[str, object]:
     if not isinstance(raw, dict):
         raise _expected(MARKWRIGHT_KEY, "mapping", "`markwright: {disable: [youtube]}`")
     section = {str(key): value for key, value in raw.items()}
+    icons = section.get("icons")
+    if isinstance(icons, dict) and isinstance(icons.get("packs"), dict):
+        packs = {
+            prefix: str((config_dir / directory).resolve())
+            if isinstance(directory, str)
+            else directory
+            for prefix, directory in icons["packs"].items()
+        }
+        section["icons"] = {**icons, "packs": packs}
     markwright_config(section)
     return section
 

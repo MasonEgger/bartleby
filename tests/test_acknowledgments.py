@@ -25,6 +25,7 @@ _PACK_ENTRIES = {
     "fontawesome-brands": ("Font Awesome", "CC BY 4.0"),
     "octicons": ("Octicons", "MIT"),
     "simple": ("Simple Icons", "CC0"),
+    "lucide": ("Lucide", "ISC"),
 }
 
 # Every project whose code or artwork ships in the wheel; dropping any entry fails.

@@ -230,3 +230,9 @@ prose
 prose-invert
 dark:prose-invert
 active
+# Icon shortcodes (markwright.icons) and their size and alignment modifiers
+mw-icon
+lg
+xl
+xxl
+middle

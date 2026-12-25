@@ -19,7 +19,7 @@ from bartleby.build import (
     extract_excerpt,
 )
 from bartleby.config import ConfigError
-from bartleby.theme_loader import resolve_theme
+from bartleby.theme_loader import DEFAULT_THEME_NAME, resolve_theme
 from tests.config_helpers import replace_top_level_keys
 from tests.theme_helpers import material_theme
 
@@ -1365,3 +1365,40 @@ def test_markwright_diagnostic_never_fails_the_build(
     monkeypatch.chdir(project)
     main(["build", "--strict"] if strict else ["build"])
     assert (project / "site" / "tabs" / "index.html").is_file()
+
+
+_ICON_PAGE = "---\ntitle: Icons\n---\n\nAlert :octicons-alert-16: and check :lucide-check: here.\n"
+
+
+@pytest.mark.parametrize("theme_name", [DEFAULT_THEME_NAME, material_theme().chain[0].name])
+def test_icon_shortcodes_build_to_inline_svg_in_each_theme(
+    tmp_path: Path, theme_name: str
+) -> None:
+    """Both bundled packs inline their SVG in the built page, with no image or remote URL."""
+    config_path = _write_themed_project(tmp_path, f"  name: {theme_name}\n")
+    (tmp_path / "content" / "icons.md").write_text(_ICON_PAGE, encoding="utf-8")
+
+    build(config_path)
+
+    html = (tmp_path / "site" / "icons" / "index.html").read_text(encoding="utf-8")
+    body = html[html.index("Alert") : html.index("here.")]
+    assert body.count('<span aria-hidden="true" class="mw-icon"><svg') == 2
+    assert "<img" not in body
+    assert "http" not in body.replace('xmlns="http://www.w3.org/2000/svg"', "")
+
+
+def test_page_without_icon_shortcodes_is_unchanged_by_the_icons_extension(
+    tmp_path: Path,
+) -> None:
+    """The icons extension is a no-op on a page that holds no shortcode."""
+    outputs: list[str] = []
+    for markwright_body in ("", "markwright:\n  disable: [icons]\n"):
+        project = tmp_path / f"project-{len(outputs)}"
+        project.mkdir()
+        config_path = _write_themed_project(project, f"  name: {DEFAULT_THEME_NAME}\n")
+        config_path.write_text(
+            config_path.read_text(encoding="utf-8") + markwright_body, encoding="utf-8"
+        )
+        build(config_path)
+        outputs.append((project / "site" / "index.html").read_text(encoding="utf-8"))
+    assert outputs[0] == outputs[1]

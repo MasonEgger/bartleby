@@ -5,7 +5,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from bartleby.icons import get_icon_path, tree_shake_icons
+from bartleby.icons import DEFAULT_ICON_PACKS, get_icon_path, shortcode_packs, tree_shake_icons
+from bartleby.theme_loader import default_theme
+from bartleby.themes import bundled_theme_root
+
+_BASE_ICONS = bundled_theme_root("base") / "icons"
 
 
 def test_resolve_material_icon() -> None:
@@ -44,6 +48,7 @@ def test_each_pack_vendors_multiple_icons() -> None:
         "fontawesome": ["fontawesome-brands-github", "fontawesome-brands-twitter"],
         "octicons": ["octicons-mark-github-16", "octicons-star-16", "octicons-repo-16"],
         "simple": ["simple-python", "simple-github", "simple-rust"],
+        "lucide": ["lucide-check", "lucide-arrow-right", "lucide-info"],
     }
     for pack, names in samples.items():
         for name in names:
@@ -108,3 +113,39 @@ def test_icon_lookup_searches_chain_leaf_first() -> None:
 
     assert shared == themes / "child" / "icons" / "material" / "shared-icon.svg"
     assert parent_only == themes / "parent" / "icons" / "material" / "parent-icon.svg"
+
+
+def test_shortcode_packs_map_octicons_and_lucide_to_base() -> None:
+    """The default chain gives both shortcode packs, each at its bundled base directory."""
+    packs = shortcode_packs(DEFAULT_ICON_PACKS, default_theme().icons_dirs())
+    assert packs == {
+        "octicons": str(_BASE_ICONS / "octicons"),
+        "lucide": str(_BASE_ICONS / "lucide"),
+    }
+
+
+def test_child_glyph_override_does_not_shadow_the_shortcode_pack(tmp_path: Path) -> None:
+    """A child's single Octicon wins for ``get_icon_path`` but the pack stays at base."""
+    child_icons = tmp_path / "child" / "icons"
+    (child_icons / "octicons").mkdir(parents=True)
+    override = child_icons / "octicons" / "alert-16.svg"
+    override.write_text('<svg viewBox="0 0 16 16"><path d="M0 0h16v16H0z"/></svg>')
+    chain = [child_icons, *default_theme().icons_dirs()]
+
+    packs = shortcode_packs(DEFAULT_ICON_PACKS, chain)
+
+    assert packs["octicons"] == str(_BASE_ICONS / "octicons")
+    assert get_icon_path("octicons-alert-16", {"octicons": True}, chain) == override
+
+
+def test_disabled_pack_has_no_shortcodes() -> None:
+    """``lucide: false`` drops the lucide shortcode pack and keeps octicons."""
+    packs = shortcode_packs({**DEFAULT_ICON_PACKS, "lucide": False}, default_theme().icons_dirs())
+    assert set(packs) == {"octicons"}
+
+
+def test_chain_without_a_pack_directory_leaves_the_pack_out(tmp_path: Path) -> None:
+    """A chain with no ``icons/lucide/`` maps no lucide pack; markwright rejects a missing dir."""
+    icons = tmp_path / "icons"
+    (icons / "octicons").mkdir(parents=True)
+    assert shortcode_packs(DEFAULT_ICON_PACKS, [icons]) == {"octicons": str(icons / "octicons")}

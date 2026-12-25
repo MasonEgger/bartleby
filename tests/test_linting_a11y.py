@@ -185,6 +185,14 @@ class TestLinks:
         assert finding.line == 1 + BODY_OFFSET
         assert "/docs/" in finding.message
 
+    def test_link_holding_only_an_icon_shortcode_is_empty(
+        self, page_from: PageFactory, config: BartlebyConfig
+    ) -> None:
+        """The icon span is ``aria-hidden``, so a link with nothing else in it has no name."""
+        page = page_from("See [:lucide-check:](/docs/) for more.\n")
+        finding = _only(lint_accessibility([page], config), "link-empty")
+        assert finding.line == 1 + BODY_OFFSET
+
     def test_link_with_aria_label_or_image_alt_passes(
         self, page_from: PageFactory, config: BartlebyConfig
     ) -> None:

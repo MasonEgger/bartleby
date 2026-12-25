@@ -671,3 +671,54 @@ def test_markwright_embeds_get_their_missing_attributes() -> None:
     assert '<iframe title="YouTube video" src="https://www.youtube.com/embed/jNQXAC9IVRw"' in html
     assert '<input type="range" class="control" aria-label="Image comparison position"' in html
     assert '<div class="slides" tabindex="0">' in html
+
+
+def _render_html(source: str, markwright_section: dict[str, object] | None = None) -> str:
+    renderer = create_markdown_renderer(_config(markwright=markwright_section))
+    return render_markdown(source, renderer).html
+
+
+def test_bundled_icon_shortcodes_render_inline_svg() -> None:
+    """With no ``markwright:`` section, Octicon and Lucide shortcodes become inline SVG."""
+    html = _render_html("A :octicons-alert-16: and a :lucide-check: here.\n")
+    assert html.count('<span aria-hidden="true" class="mw-icon"><svg') == 2
+
+
+def test_unknown_icon_shortcode_stays_text() -> None:
+    assert ":lucide-no-such-icon:" in _render_html("Missing :lucide-no-such-icon: icon.\n")
+
+
+def test_emoji_shortcode_beside_an_icon_still_renders_the_emoji() -> None:
+    html = _render_html("Happy :smile: and :lucide-check: done.\n")
+    assert "\U0001f604" in html
+    assert 'class="mw-icon"' in html
+
+
+def test_icon_shortcode_takes_attr_list_classes() -> None:
+    assert 'class="mw-icon lg"' in _render_html("Big :lucide-check:{ .lg } icon.\n")
+
+
+def test_site_icon_pack_merges_over_the_defaults(tmp_path: Path) -> None:
+    """A site pack is added beside both defaults, and a site ``lucide`` entry wins."""
+    brand = tmp_path / "brand"
+    brand.mkdir()
+    (brand / "logo.svg").write_text('<svg viewBox="0 0 8 8"><path d="M0 0h8v8H0z"/></svg>')
+    site_lucide = tmp_path / "lucide"
+    site_lucide.mkdir()
+    (site_lucide / "only-here.svg").write_text('<svg viewBox="0 0 8 8"><circle r="4"/></svg>')
+
+    html = _render_html(
+        ":brand-logo: :octicons-alert-16: :lucide-only-here: :lucide-check:\n",
+        {"icons": {"packs": {"brand": str(brand), "lucide": str(site_lucide)}}},
+    )
+
+    assert '<path d="M0 0h8v8H0z"/>' in html
+    assert '<circle r="4"/>' in html
+    assert html.count('class="mw-icon"') == 3
+    assert ":lucide-check:" in html
+
+
+def test_disabled_icons_extension_leaves_shortcodes_as_text() -> None:
+    html = _render_html("A :lucide-check: here.\n", {"disable": ["icons"]})
+    assert ":lucide-check:" in html
+    assert "mw-icon" not in html

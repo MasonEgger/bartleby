@@ -37,13 +37,18 @@ The full notices that their licenses require are reproduced under Notices below.
   https://fontawesome.com/license/free.
   Compatible: CC BY 4.0 allows redistribution with attribution, which this entry gives.
   The paths are an earlier revision of the glyphs (512-unit grid, 496 wide), so they differ from the current pack.
-- **Octicons**, 15 SVGs in `themes/base/icons/octicons/`.
+- **Octicons 19.44.0**, the full set of 788 SVGs in `themes/base/icons/octicons/`.
   MIT, Copyright 2026 GitHub Inc.
   https://github.com/primer/octicons.
   Compatible: MIT into MIT.
-  `star-16` matches the outline of the current glyph and omits its inner cutout, so it renders filled.
-  `heart-fill-24`, `link-16`, `mark-github-16`, and `repo-16` are close revisions.
-  `alert-16`, `book-16`, `bug-16`, `check-circle-16`, `info-16`, `light-bulb-16`, `question-16`, `quote-16`, `stop-16`, and `x-circle-16` are the current glyphs, stripped to the viewBox and path; the Markdown pipeline inlines them as the admonition type icons.
+  The files are `build/svg/*.svg` from the npm `@primer/octicons@19.44.0` tarball, unmodified (license read from that tarball on 2026-12-24).
+  The Markdown pipeline inlines ten of them (`alert-16`, `book-16`, `bug-16`, `check-circle-16`, `info-16`, `light-bulb-16`, `question-16`, `quote-16`, `stop-16`, `x-circle-16`) as the admonition type icons, and every file is reachable as an `:octicons-NAME-SIZE:` shortcode.
+- **Lucide 1.96.0**, the full set of 2,537 SVGs in `themes/base/icons/lucide/`.
+  ISC, Copyright 2026 Lucide Icons and Contributors; the icons derived from Feather are also MIT, Copyright 2013-present Cole Bemis.
+  https://github.com/lucide-icons/lucide.
+  Compatible: ISC and MIT need only their notices, reproduced below.
+  The files are `icons/*.svg` from the npm `lucide-static@1.96.0` tarball, unmodified, each keeping its `@license` header comment (license read from that tarball on 2026-12-24).
+  Every file is reachable as a `:lucide-NAME:` shortcode.
 - **Simple Icons**, 4 SVGs in `themes/base/icons/simple/`.
   CC0 1.0 Universal.
   https://github.com/simple-icons/simple-icons.
@@ -176,6 +181,16 @@ Lucide (ISC):
 > Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
 >
 > THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Lucide, the icons derived from Feather (MIT): airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out.
+
+> Copyright (c) 2013-present Cole Bemis
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Material Design Icons (Apache-2.0): licensed under the Apache License, Version 2.0.
 The full text is in `src/bartleby/THIRD-PARTY-NOTICES`, which ships inside the package.

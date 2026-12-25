@@ -35,6 +35,8 @@ from markwright import (
 
 from bartleby.accessibility import AccessibilityMarkup
 from bartleby.config import ConfigError, markwright_config
+from bartleby.icons import enabled_packs, shortcode_packs
+from bartleby.theme_loader import default_theme
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -194,8 +196,8 @@ def create_markdown_renderer(
         ``extension_configs``. A string ``emoji_index`` or ``emoji_generator`` under
         ``pymdownx.emoji`` is a dotted path to the callable.
     :param icons_dirs: The active theme chain's ``icons/`` directories, leaf-first, for
-        the admonition type icons (:mod:`bartleby.accessibility`). ``None`` uses the
-        default theme's.
+        the admonition type icons (:mod:`bartleby.accessibility`) and the icon shortcode
+        packs (:func:`_icon_options`). ``None`` uses the default theme's.
     :returns: A configured :class:`markdown.Markdown` instance.
     :raises ConfigError: When markwright rejects a ``markwright:`` section built by hand,
         or an emoji dotted path names nothing.
@@ -209,6 +211,10 @@ def create_markdown_renderer(
         warnings.simplefilter("always", ConfigWarning)
         # markwright's extensions go first so markwright.fence precedes pymdownx.superfences
         markwright_names, markwright_configs = _markwright_extensions(config.markwright)
+        if "markwright.icons" in markwright_names:
+            markwright_configs["markwright.icons"] = _icon_options(
+                config, markwright_configs.get("markwright.icons", {}), icons_dirs
+            )
         extensions: list[str | Extension] = [*markwright_names, *_BUNDLED_EXTENSIONS]
         configs: dict[str, dict[str, object]] = {
             **_BUNDLED_EXTENSION_CONFIGS,
@@ -262,6 +268,30 @@ def _markwright_extensions(
     names = selected_extensions(resolved)
 
     return [f"markwright.{name}" for name in names], extension_configs(resolved, names)
+
+
+def _icon_options(
+    config: BartlebyConfig, site_options: dict[str, object], icons_dirs: list[Path] | None
+) -> dict[str, object]:
+    """The ``markwright.icons`` options: the bundled shortcode packs, then the site's.
+
+    The defaults come from :func:`bartleby.icons.shortcode_packs` over
+    ``theme.icon_packs`` (so ``lucide: false`` drops that pack) and the theme chain.
+    The site's own ``markwright.icons.packs`` entries are merged over them, and a site
+    key wins, so a site can add a pack or point a bundled prefix at its own directory.
+
+    :param config: Parsed Bartleby config, for ``theme.icon_packs``.
+    :param site_options: The site's ``markwright.icons`` options, empty when it sets none.
+    :param icons_dirs: The theme chain's ``icons/`` directories, leaf-first, or ``None``
+        for the default theme's.
+    :returns: The options with ``packs`` holding the merged mapping.
+    """
+    chain = default_theme().icons_dirs() if icons_dirs is None else icons_dirs
+    site_packs = site_options.get("packs")
+    packs: dict[str, object] = {**shortcode_packs(enabled_packs(config.theme.icon_packs), chain)}
+    if isinstance(site_packs, dict):
+        packs.update({str(prefix): directory for prefix, directory in site_packs.items()})
+    return {**site_options, "packs": packs}
 
 
 def _resolve_emoji_callables(options: dict[str, object]) -> dict[str, object]:

@@ -957,6 +957,42 @@
     fill: currentColor;
   }
 
+  /* Icon shortcodes (markwright.icons): an inline box sized in em on the text baseline.
+     Octicons carry no fill and Lucide sets fill="none", so only an unfilled svg takes the text color. */
+  .mw-icon {
+    display: inline-block;
+    width: 1.125em;
+    height: 1.125em;
+    vertical-align: -0.2em;
+    line-height: 1;
+  }
+  .mw-icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .mw-icon svg:not([fill]) {
+    fill: currentColor;
+  }
+  .mw-icon.lg {
+    width: 1.5em;
+    height: 1.5em;
+    vertical-align: -0.35em;
+  }
+  .mw-icon.xl {
+    width: 2.25em;
+    height: 2.25em;
+    vertical-align: -0.6em;
+  }
+  .mw-icon.xxl {
+    width: 3em;
+    height: 3em;
+    vertical-align: -0.85em;
+  }
+  .mw-icon.middle {
+    vertical-align: middle;
+  }
+
   /* Content tabs (pymdownx.tabbed, alternate style). The chosen label is underlined in the accent. */
   .tabbed-set {
     position: relative;

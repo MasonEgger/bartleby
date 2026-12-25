@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from bartleby.build import build
+from bartleby.config import ConfigError, load_config
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -263,3 +264,38 @@ def test_front_matter_named_like_listing_keys_neither_crashes_nor_loads_assets(
 
     html = (project / "site" / "plain" / "index.html").read_text(encoding="utf-8")
     assert "click_to_load" not in html
+
+
+def test_relative_icon_pack_directory_resolves_against_the_config_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``markwright.icons.packs`` directories are project-relative, whatever the working dir."""
+    project = tmp_path / "project"
+    (project / "icons" / "brand").mkdir(parents=True)
+    (project / "bartleby.yml").write_text(
+        "site:\n  title: T\n  url: https://example.com\n"
+        "markwright:\n  icons:\n    packs:\n      brand: icons/brand\n",
+        encoding="utf-8",
+    )
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    config = load_config(project / "bartleby.yml")
+
+    icons = config.markwright["icons"]
+    assert isinstance(icons, dict)
+    assert icons["packs"] == {"brand": str(project / "icons" / "brand")}
+
+
+def test_missing_icon_pack_directory_is_a_config_error(tmp_path: Path) -> None:
+    (tmp_path / "bartleby.yml").write_text(
+        "site:\n  title: T\n  url: https://example.com\n"
+        "markwright:\n  icons:\n    packs:\n      brand: no/such/dir\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError) as caught:
+        load_config(tmp_path / "bartleby.yml")
+    assert caught.value.key_path == "markwright"
+    assert caught.value.hint
+    assert "brand" in str(caught.value)

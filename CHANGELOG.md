@@ -240,6 +240,14 @@ markwright's grid, tabs, and annotation problems (an unclosed `[tab]`, a stray `
 Before, they printed as raw Python warnings.
 They never fail a build, `--strict` included, and `markwright.warn: false` silences them.
 
+Icon shortcodes work for the full Octicons (19.44.0, 788 icons, MIT) and Lucide (1.96.0, 2,537 icons, ISC) sets, which the `base` theme now vendors whole.
+`:octicons-alert-16:` and `:lucide-check:` inline the icon's SVG in a `span.mw-icon`, hidden from screen readers, that takes the text color and sits on the baseline in both themes.
+Add `{ .lg }`, `{ .xl }`, or `{ .xxl }` after a shortcode to make it larger, or `{ .middle }` to center it on the line.
+`theme.icon_packs.lucide: false` (or `octicons: false`) turns that pack's shortcodes back into text.
+A site adds its own pack under `markwright.icons.packs`, with a directory relative to `bartleby.yml`, and its entries are merged over the two bundled packs.
+The ten Octicons the admonition titles use are now the upstream files, which carry `width` and `height` attributes, and `star-16` is now the upstream outline star.
+The wheel and an ejected `scrivener` theme hold about 3,300 more files.
+
 Errors name the file, the key path or id, and a concrete fix, in one shape: `<file>: <key path>: <message> (fix: <hint>)`.
 `bartleby.yml` now rejects unknown top-level keys, unknown metadata field types, and a non-list `choices`.
 Invalid YAML in `bartleby.yml`, `.authors.yml`, `theme.yml`, and page front matter is a clean error, not a traceback.

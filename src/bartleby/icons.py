@@ -18,12 +18,25 @@ _PACK_PREFIXES: dict[str, tuple[str, str]] = {
     "fontawesome": ("fontawesome-", "fontawesome-brands"),
     "octicons": ("octicons-", "octicons"),
     "simple": ("simple-", "simple"),
+    "lucide": ("lucide-", "lucide"),
 }
+
+_SHORTCODE_PACKS: tuple[str, ...] = ("octicons", "lucide")
+"""The packs ``base`` vendors whole, so they get ``:pack-name:`` shortcodes in Markdown."""
 
 DEFAULT_ICON_PACKS: dict[str, bool] = dict.fromkeys(_PACK_PREFIXES, True)
 """All bundled icon packs, enabled. The base that config overrides are merged onto."""
 
 _ICON_CLASS_RE = re.compile(r"icon-([a-z0-9-]+)")
+
+
+def enabled_packs(overrides: dict[str, bool]) -> dict[str, bool]:
+    """The pack flags a site runs with: every bundled pack on, then ``theme.icon_packs``.
+
+    :param overrides: The site's ``theme.icon_packs`` mapping of pack key to flag.
+    :returns: :data:`DEFAULT_ICON_PACKS` with the overrides merged over it.
+    """
+    return {**DEFAULT_ICON_PACKS, **overrides}
 
 
 def get_icon_path(
@@ -58,6 +71,34 @@ def get_icon_path(
             if candidate.exists():
                 return candidate
     return None
+
+
+def shortcode_packs(icon_packs: dict[str, bool], icons_dirs: list[Path]) -> dict[str, str]:
+    """The ``markwright.icons`` ``packs`` option for the bundled shortcode packs.
+
+    markwright maps one prefix to one directory, while a theme chain holds several
+    ``icons/`` directories. Each pack resolves to the root-most chain directory that
+    holds it, which is the full set ``base`` vendors for every bundled theme. A child
+    theme that ships one glyph to restyle an admonition icon therefore keeps that
+    override for :func:`get_icon_path` without hiding the rest of the pack from
+    shortcodes. A pack no chain directory holds is left out, since markwright rejects a
+    directory that does not exist.
+
+    :param icon_packs: Pack key to enabled flag; a pack that is ``False`` or absent is
+        left out.
+    :param icons_dirs: A theme chain's ``icons/`` directories, leaf-first.
+    :returns: The shortcode prefix (``octicons``, ``lucide``) mapped to its directory.
+    """
+    packs: dict[str, str] = {}
+    for pack_key in _SHORTCODE_PACKS:
+        if not icon_packs.get(pack_key, False):
+            continue
+        prefix, dirname = _PACK_PREFIXES[pack_key]
+        for base in reversed(icons_dirs):
+            if (base / dirname).is_dir():
+                packs[prefix.removesuffix("-")] = str(base / dirname)
+                break
+    return packs
 
 
 def tree_shake_icons(

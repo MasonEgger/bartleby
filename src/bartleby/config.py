@@ -604,8 +604,8 @@ def markwright_config(section: dict[str, object]) -> MarkwrightConfig:
     """Resolve the ``markwright:`` section through markwright's public config API.
 
     Shared by validation here and by the renderer, so a section that loads always renders.
-    ``warn`` defaults to true, so a fence directive the site's ``allowed_environments``
-    leaves out is reported; the section may set it to false.
+    ``warn`` defaults to true, so the build logs each render problem markwright reports;
+    the section may set it to false.
 
     :param section: The raw section, empty when ``bartleby.yml`` has none.
     :returns: markwright's resolved config.

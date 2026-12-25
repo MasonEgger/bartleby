@@ -15,7 +15,8 @@ See [Markdown pipeline](../../concepts/markdown-pipeline.md) for why the order m
 The `markwright:` section of `bartleby.yml` selects and configures these extensions.
 It takes the keys of a `markwright.toml`: `enable` or `disable`, `warn`, and one table per extension.
 Without the section, every extension loads and every embed loads eagerly.
-`warn` is on unless you set it to `false`: when `fence.allowed_environments` leaves out an environment a page names, the build logs a warning with the page and the name, because the directive stays in the code block as text.
+`warn` is on unless you set it to `false`: each render problem markwright reports, such as an unclosed `[tab]` or an environment that `fence.allowed_environments` leaves out, is a build warning with the page, the line, and a fix.
+See [Error messages](errors.md#render-warnings-from-markwright) for each warning.
 Set `load: click` on an embed to hold it back until the reader clicks it.
 See [Configure markwright and Click-to-Load Embeds](../../guides/posts/configure-markwright.md), and markwright's own documentation for each extension's options.
 

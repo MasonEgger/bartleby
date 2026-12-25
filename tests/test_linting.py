@@ -3,11 +3,17 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from bartleby.cli import main
 from bartleby.config import BartlebyConfig, load_config
 from bartleby.content import Page
 from bartleby.linting import Finding, lint_site
+
+if TYPE_CHECKING:
+    import pytest
 
 
 def _page(
@@ -194,3 +200,44 @@ def _config(nav: list[dict[str, object]] | None = None) -> BartlebyConfig:
     config = load_config(sample)
     config.nav = nav
     return config
+
+
+def _render_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The bartleby WARNING lines a markwright diagnostic produced (they carry a fix)."""
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelname == "WARNING" and "(fix: " in record.getMessage()
+    ]
+
+
+def _run(argv: list[str]) -> None:
+    """Run the CLI; lint exits 1 when it has findings, which these tests do not inspect."""
+    with contextlib.suppress(SystemExit):
+        main(argv)
+
+
+def test_lint_and_export_print_the_build_diagnostic_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``lint`` and ``export --include-html`` log the same single warning ``build`` does."""
+    monkeypatch.chdir(tmp_path)
+    main(["new", "site", "mysite"])
+    monkeypatch.chdir(tmp_path / "mysite")
+    (tmp_path / "mysite" / "content" / "tabs.md").write_text(
+        '---\ntitle: "Tabs"\ndescription: "d"\n---\n\nIntro.\n\n[tab One]\n\nText.\n',
+        encoding="utf-8",
+    )
+
+    printed: list[list[str]] = []
+    for argv in (["build"], ["lint"], ["export", "--include-html"]):
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="bartleby"):
+            _run(argv)
+        printed.append(_render_warnings(caplog))
+
+    build_lines, lint_lines, export_lines = printed
+    assert len(build_lines) == 1
+    assert build_lines[0].startswith("tabs.md:8: ")
+    assert lint_lines == build_lines
+    assert export_lines == build_lines

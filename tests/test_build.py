@@ -1205,3 +1205,163 @@ def test_build_accepts_a_runtime_dry_run_flag(project: Path) -> None:
     flag = False
     assert isinstance(build(project / "bartleby.yml", dry_run=flag), BuildResult)
     assert isinstance(build_dry_run(project / "bartleby.yml"), DryRunResult)
+
+
+# Four front matter lines, then the unclosed [tab One] on body line 3 (file line 7).
+_UNCLOSED_TAB_PAGE = "---\ntitle: Tabs\ndescription: d\n---\nIntro.\n\n[tab One]\n\nText.\n"
+
+
+def _diagnostic_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The bartleby WARNING lines that come from a markwright diagnostic (they carry a fix)."""
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelname == "WARNING" and "(fix: " in record.getMessage()
+    ]
+
+
+def test_markwright_diagnostic_logs_one_warning_with_the_file_line(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An unclosed ``[tab]`` is one warning at the file line: body line plus front matter."""
+    (project / "content" / "tabs.md").write_text(_UNCLOSED_TAB_PAGE, encoding="utf-8")
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml")
+
+    warnings = _diagnostic_warnings(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].startswith("tabs.md:7: ")
+    assert "[tab]" in warnings[0]
+    assert warnings[0].endswith(")")
+
+
+def test_markwright_no_target_diagnostic_has_no_line(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A ``[grid]`` with nothing after it has no line or directive, so the label is the file."""
+    (project / "content" / "grid.md").write_text(
+        "---\ntitle: Grid\n---\n\n[grid]\n\nJust prose.\n", encoding="utf-8"
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml")
+
+    warnings = _diagnostic_warnings(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].startswith("grid.md: ")
+    assert "(fix: " in warnings[0]
+    assert warnings[0].endswith(")")
+
+
+def test_disallowed_environment_is_reported_once_from_markwright(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A disallowed environment is one warning (markwright's), with the allow-list fix."""
+    replace_top_level_keys(
+        project / "bartleby.yml", "markwright:\n  fence:\n    allowed_environments: [a]\n"
+    )
+    (project / "content" / "envs.md").write_text(
+        "---\ntitle: Envs\n---\n\n```\n[environment zed]\nssh host\n```\n", encoding="utf-8"
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml")
+
+    warnings = [line for line in _diagnostic_warnings(caplog) if "zed" in line]
+    assert len(warnings) == 1
+    assert warnings[0].startswith("envs.md:6: ")
+    assert "markwright.fence.allowed_environments" in warnings[0]
+    assert "markwright.warn" in warnings[0]
+
+
+def test_markwright_warn_false_silences_diagnostics(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``markwright.warn: false`` logs no diagnostic and the site still builds."""
+    replace_top_level_keys(project / "bartleby.yml", "markwright:\n  warn: false\n")
+    (project / "content" / "tabs.md").write_text(_UNCLOSED_TAB_PAGE, encoding="utf-8")
+    with caplog.at_level("WARNING", logger="bartleby"):
+        result = build(project / "bartleby.yml")
+
+    assert _diagnostic_warnings(caplog) == []
+    assert (project / "site" / "tabs" / "index.html").is_file()
+    assert result.page_count > 0
+
+
+def test_markwright_diagnostic_from_a_replaced_source_has_no_line(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A source from ``on_page_read_source`` has no file lines to map, so the label is the file."""
+    (project / "content" / "tabs.md").write_text(
+        "---\ntitle: Tabs\n---\nClean.\n", encoding="utf-8"
+    )
+    hooks_dir = project / "hooks"
+    hooks_dir.mkdir()
+    (hooks_dir / "replace.py").write_text(
+        "# ABOUTME: Test hook that swaps one page's source for an unclosed tab.\n"
+        "# The build then cannot map the diagnostic's line back to the file.\n"
+        "def on_page_read_source(page, config):\n"
+        "    if page.title == 'Tabs':\n"
+        "        return 'Intro.\\n\\n[tab One]\\n\\nText.\\n'\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml")
+
+    warnings = _diagnostic_warnings(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].startswith("tabs.md: ")
+
+
+def test_markwright_diagnostic_after_a_line_changing_shortcode_has_no_line(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A shortcode that expands to more lines shifts the body, so the label is the file."""
+    shortcodes = project / "templates" / "shortcodes"
+    shortcodes.mkdir(parents=True)
+    (shortcodes / "three.html").write_text("one\n\ntwo\n\nthree\n", encoding="utf-8")
+    (project / "content" / "tabs.md").write_text(
+        "---\ntitle: Tabs\n---\n[% three %]\n\n[tab One]\n\nText.\n", encoding="utf-8"
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml")
+
+    warnings = _diagnostic_warnings(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].startswith("tabs.md: ")
+
+
+def test_markwright_diagnostic_after_a_line_changing_markdown_hook_has_no_line(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An ``on_page_markdown`` hook that adds a line shifts the body; the label is the file."""
+    (project / "content" / "tabs.md").write_text(_UNCLOSED_TAB_PAGE, encoding="utf-8")
+    hooks_dir = project / "hooks"
+    hooks_dir.mkdir()
+    (hooks_dir / "prepend.py").write_text(
+        "# ABOUTME: Test hook that prepends a line to one page's Markdown.\n"
+        "# The build then cannot map the diagnostic's line back to the file.\n"
+        "def on_page_markdown(markdown, page, config):\n"
+        "    if page.title == 'Tabs':\n"
+        "        return 'Added.\\n' + markdown\n"
+        "    return markdown\n",
+        encoding="utf-8",
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml")
+
+    warnings = _diagnostic_warnings(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].startswith("tabs.md: ")
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_markwright_diagnostic_never_fails_the_build(
+    project: Path, monkeypatch: pytest.MonkeyPatch, strict: bool
+) -> None:
+    """A diagnostic stays a warning: ``bartleby build`` exits 0 with and without ``--strict``."""
+    from bartleby.cli import main
+
+    (project / "content" / "tabs.md").write_text(_UNCLOSED_TAB_PAGE, encoding="utf-8")
+    monkeypatch.chdir(project)
+    main(["build", "--strict"] if strict else ["build"])
+    assert (project / "site" / "tabs" / "index.html").is_file()

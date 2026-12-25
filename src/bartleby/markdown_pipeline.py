@@ -8,9 +8,9 @@ driven by the ``markwright:`` section of ``bartleby.yml``: the section goes to
 ``config_from_mapping`` as written, ``selected_extensions`` names what loads, and
 ``extension_configs`` supplies the options. Bartleby never reimplements markwright's
 schema; the one markwright setting it defaults differently is ``warn``, on unless the
-section sets it, so a ``[environment NAME]`` directive that ``allowed_environments``
-leaves out is reported (see :func:`disallowed_environments`). Every other markwright
-default applies (embeds load eagerly, for one). The pymdownx and standard extensions
+section sets it, so the build logs each render problem markwright reports (see
+:func:`describe_diagnostic`). Every other markwright default applies (embeds load
+eagerly, for one). The pymdownx and standard extensions
 below load after markwright's, which keeps ``markwright.fence`` ahead of
 ``pymdownx.superfences``.
 """
@@ -25,12 +25,13 @@ from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Any
 
 import markdown
-from markwright import ConfigWarning, extension_configs, selected_extensions
-
-# The fence scanner is the one markwright's own fence pre stage walks blocks with; it is
-# defined in markwright._fences and not re-exported, so it is imported from there.
-from markwright._fences import find_fenced_blocks
-from markwright.fence import ENVIRONMENT_RE, LABEL_RE, SECONDARY_LABEL_RE, read_options
+from markwright import (
+    ConfigWarning,
+    Diagnostic,
+    RenderWarning,
+    extension_configs,
+    selected_extensions,
+)
 
 from bartleby.accessibility import AccessibilityMarkup
 from bartleby.config import ConfigError, markwright_config
@@ -109,10 +110,75 @@ _EMOJI_CALLABLE_KEYS = ("emoji_index", "emoji_generator")
 
 @dataclass(slots=True)
 class RenderedContent:
-    """The result of rendering markdown to HTML."""
+    """The result of rendering markdown to HTML.
+
+    :ivar html: The rendered HTML.
+    :ivar toc_tokens: The heading hierarchy from the ``toc`` extension.
+    :ivar diagnostics: The render problems markwright reported for this source, in the
+        order its post stages found them. Each one's ``line`` counts lines of the source
+        passed to :func:`render_markdown`, not of the page file.
+    """
 
     html: str
     toc_tokens: list[dict[str, object]] = field(default_factory=list)
+    diagnostics: list[Diagnostic] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class _DiagnosticText:
+    """Bartleby's wording for one markwright diagnostic reason.
+
+    :ivar problem: What is wrong, after the directive, such as ``has no matching closer``.
+    :ivar hint: The fix, for ``format_error``.
+    :ivar subject: The message's subject when the diagnostic carries no directive;
+        ``{extension}`` becomes the reporting extension's name.
+    """
+
+    problem: str
+    hint: str
+    subject: str = "a [{extension}] directive"
+
+
+# Bartleby's message and fix for each reason in markwright's closed vocabulary (markwright
+# docs/config.md, "Diagnostics"). The message is composed here rather than taken from
+# ``Diagnostic.message``, because markwright's text quotes a line of the rendered body,
+# which is not the page file's line once front matter sits above it. The two marker
+# reasons concern the ``<!-- mw-...:{JSON} -->`` comments a markwright pre stage leaves for
+# its post stage, which a plugin or raw HTML in the page can damage.
+_DIAGNOSTIC_TEXT: dict[str, _DiagnosticText] = {
+    "unclosed": _DiagnosticText(
+        "has no matching closer and stays as text",
+        "add the matching closer, such as [/tab] for [tab], on its own line after the block",
+    ),
+    "stray-closer": _DiagnosticText(
+        "has no matching opener and stays as text",
+        "remove the closer, or add its opener before the block",
+    ),
+    "card-outside-grid": _DiagnosticText(
+        "is not directly inside a block grid and stays as text",
+        "put the [card] ... [/card] inside a [grid] ... [/grid] block",
+    ),
+    "disallowed-environment": _DiagnosticText(
+        "is not in markwright.fence.allowed_environments and stays in the code block",
+        "add the name to markwright.fence.allowed_environments, or set markwright.warn to false",
+    ),
+    "no-target": _DiagnosticText(
+        "has no block after it to apply to and is skipped",
+        "put the directive directly before the block it applies to",
+    ),
+    "malformed-marker": _DiagnosticText(
+        "has a malformed payload and is skipped",
+        "leave markwright's <!-- mw-... --> marker comments as markwright wrote them;"
+        " check plugins and raw HTML that edit the page",
+        subject="a markwright {extension} marker",
+    ),
+    "unmatched-marker": _DiagnosticText(
+        "has no partner marker and is skipped",
+        "leave markwright's <!-- mw-... --> marker comments in pairs;"
+        " check plugins and raw HTML that edit the page",
+        subject="a markwright {extension} marker",
+    ),
+}
 
 
 def create_markdown_renderer(
@@ -223,64 +289,56 @@ def _resolve_emoji_callables(options: dict[str, object]) -> dict[str, object]:
     return resolved
 
 
-def fence_environment_limits(config: BartlebyConfig) -> list[str] | None:
-    """The fence environments a site allows, when a directive outside them should be reported.
+def describe_diagnostic(diagnostic: Diagnostic) -> tuple[str, str]:
+    """Bartleby's message and fix hint for one markwright diagnostic.
 
-    :param config: Parsed Bartleby config.
-    :returns: The ``markwright.fence.allowed_environments`` list, or ``None`` when every
-        environment is allowed, ``markwright.fence`` is off, or ``markwright.warn`` is false.
+    The message names the directive, or the extension when the diagnostic has none (a
+    ``no-target`` report carries neither a directive nor a line), and never quotes a
+    line number; the caller labels the source.
+
+    :param diagnostic: A diagnostic from :attr:`RenderedContent.diagnostics`.
+    :returns: The message and the hint, for :func:`bartleby.errors.format_error`. A reason
+        the table does not know still names the directive and the reason, and its hint
+        points at markwright's docs.
     """
-    resolved = markwright_config(config.markwright)
-    with warnings.catch_warnings():
-        # Selection and option ConfigWarnings are already logged when the renderer is built.
-        warnings.simplefilter("ignore", ConfigWarning)
-        if not resolved.warn or "fence" not in selected_extensions(resolved):
-            return None
-        return read_options(resolved.options.get("fence")).allowed_environments
-
-
-def disallowed_environments(source: str, allowed: list[str] | None) -> list[str]:
-    """The environment names a page's fence directives name outside ``allowed``.
-
-    Walks the fenced blocks the way ``markwright.fence`` does: a directive counts only
-    among the leading lines of a block, so a nested fence's source or a line of prose
-    is not one. markwright leaves such a directive in the block as text, in silence.
-
-    :param source: The page's Markdown source.
-    :param allowed: The allowed environment names, or ``None`` to allow every one.
-    :returns: Each disallowed name once, in order of first appearance.
-    """
-    if allowed is None:
-        return []
-    lines = source.split("\n")
-    found: dict[str, None] = {}
-    for block in find_fenced_blocks(lines):
-        for line in lines[block.opening + 1 : block.closing]:
-            stripped = line.strip()
-            if LABEL_RE.match(stripped) or SECONDARY_LABEL_RE.match(stripped):
-                continue
-            environment_match = ENVIRONMENT_RE.match(stripped)
-            if environment_match is None:
-                break
-            if environment_match.group(1) not in allowed:
-                found[environment_match.group(1)] = None
-    return list(found)
+    text = _DIAGNOSTIC_TEXT.get(diagnostic.reason)
+    if text is None:
+        subject = diagnostic.directive or f"a [{diagnostic.extension}] directive"
+        return (
+            f"{subject} was reported by markwright as {diagnostic.reason}",
+            "see the Diagnostics section of markwright's config docs for this reason",
+        )
+    subject = diagnostic.directive or text.subject.format(extension=diagnostic.extension)
+    return f"{subject} {text.problem}", text.hint
 
 
 def render_markdown(source: str, renderer: markdown.Markdown) -> RenderedContent:
-    """Render ``source`` to HTML and pull the TOC tokens off the renderer.
+    """Render ``source`` to HTML and pull the TOC tokens and diagnostics off the renderer.
+
+    markwright emits a ``RenderWarning`` beside each diagnostic it records; the warning is
+    silenced here, because the caller reports the recorded list (the build logs it).
 
     :param source: Raw markdown content.
     :param renderer: Renderer built by :func:`create_markdown_renderer`.
-    :returns: A :class:`RenderedContent` carrying the HTML and TOC tokens.
+    :returns: A :class:`RenderedContent` carrying the HTML, the TOC tokens, and the
+        diagnostics, which are empty when every reporting extension is disabled.
     """
+    # reset() empties markwright_diagnostics too, which a blank source would otherwise keep.
     renderer.reset()
-    html = renderer.convert(source)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RenderWarning)
+        html = renderer.convert(source)
+    recorded: object = getattr(renderer, "markwright_diagnostics", [])
+    diagnostics = (
+        [entry for entry in recorded if isinstance(entry, Diagnostic)]
+        if isinstance(recorded, list)
+        else []
+    )
     toc_tokens_raw: Any = getattr(renderer, "toc_tokens", [])
     toc_tokens: list[dict[str, object]] = (
         [dict(token) for token in toc_tokens_raw] if isinstance(toc_tokens_raw, list) else []
     )
-    return RenderedContent(html=html, toc_tokens=toc_tokens)
+    return RenderedContent(html=html, toc_tokens=toc_tokens, diagnostics=diagnostics)
 
 
 class _TextCollector(HTMLParser):

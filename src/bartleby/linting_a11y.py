@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING
 
+from bartleby.content import front_matter_lines
 from bartleby.lint_rules import Finding, Rule
 
 if TYPE_CHECKING:
@@ -261,7 +262,7 @@ class _Source:
     def __init__(self, page: Page) -> None:
         self.file = page.source_path.as_posix()
         self._lines = page.raw_content.splitlines()
-        self._offset = _front_matter_lines(page)
+        self._offset = front_matter_lines(page)
 
     def line_of(self, *needles: str) -> int:
         """The file line of the first source line holding any needle, in needle order."""
@@ -283,15 +284,6 @@ def _finding(rule_id: str, file: str, message: str, line: int) -> Finding:
     return Finding(
         severity=rule.severity, rule=rule.id, file=file, message=message, line=line, hint=rule.hint
     )
-
-
-def _front_matter_lines(page: Page) -> int:
-    """How many lines of the file sit above the body, so body lines map to file lines."""
-    if page.raw_content and page.abs_source_path.is_file():
-        text = page.abs_source_path.read_text(encoding="utf-8")
-        if text.endswith(page.raw_content):
-            return text[: len(text) - len(page.raw_content)].count("\n")
-    return 0
 
 
 def _lint_language(config: BartlebyConfig) -> Iterator[Finding]:

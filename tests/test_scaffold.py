@@ -370,3 +370,23 @@ def test_first_run_site_holds_every_claim_end_to_end(blog_scaffold: Path) -> Non
     welcome = [("Welcome to Bartleby", f"{base}/blog/posts/welcome/")]
     assert rss_entries((site / "feed.xml").read_text(encoding="utf-8")) == welcome
     assert atom_entries((site / "atom.xml").read_text(encoding="utf-8")) == welcome
+
+
+@pytest.mark.parametrize("blog", [False, True])
+def test_scaffold_pages_render_with_no_markwright_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, blog: bool
+) -> None:
+    """Every page body of the plain and ``--blog`` scaffold renders with no diagnostic."""
+    from bartleby.build import render_content
+    from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
+
+    monkeypatch.chdir(tmp_path)
+    main(["new", "site", "mysite", *(["--blog"] if blog else [])])
+    rendered = render_content(tmp_path / "mysite" / "bartleby.yml")
+    renderer = create_markdown_renderer(rendered.config)
+    reported = {
+        str(page.source_path): render_markdown(page.raw_content, renderer).diagnostics
+        for page in rendered.pages
+    }
+    assert reported
+    assert {path: found for path, found in reported.items() if found} == {}

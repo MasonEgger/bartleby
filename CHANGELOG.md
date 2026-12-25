@@ -233,7 +233,12 @@ Before, every emoji was an `<img>` fetched from an EmojiOne CDN when the page op
 A site that wants images sets `emoji_generator` to a dotted path such as `pymdownx.emoji.to_svg` under `markdown_extensions`; `emoji_index` takes a dotted path the same way.
 
 The `markwright` section's `warn` is on unless the site sets it to `false`.
-With `fence.allowed_environments` set, a page that names an environment outside the list gets one build warning per name, with the page and a fix; before, the directive stayed in the code block as text with no message.
+With `fence.allowed_environments` set, a page that names an environment outside the list gets one build warning per directive, with the page, the line, and a fix; before, the directive stayed in the code block as text with no message.
+The warning comes from markwright's own diagnostics, so it is reported once.
+
+markwright's grid, tabs, and annotation problems (an unclosed `[tab]`, a stray `[/grid]`, a `[card]` outside a grid, a directive with nothing after it) are build warnings with the file, the line, and a fix, in `build`, `lint`, and `export --include-html` alike.
+Before, they printed as raw Python warnings.
+They never fail a build, `--strict` included, and `markwright.warn: false` silences them.
 
 Errors name the file, the key path or id, and a concrete fix, in one shape: `<file>: <key path>: <message> (fix: <hint>)`.
 `bartleby.yml` now rejects unknown top-level keys, unknown metadata field types, and a non-list `choices`.

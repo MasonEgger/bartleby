@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 import markdown
 import markwright
 import pytest
-from markwright import ConfigWarning, config_from_mapping, selected_extensions
+from markwright import ConfigWarning, Diagnostic, config_from_mapping, selected_extensions
 
 from bartleby import config as config_module
 from bartleby.config import (
@@ -24,7 +24,7 @@ from bartleby.config import (
 from bartleby.markdown_pipeline import (
     RenderedContent,
     create_markdown_renderer,
-    disallowed_environments,
+    describe_diagnostic,
     html_to_plain_text,
     render_markdown,
 )
@@ -470,20 +470,79 @@ def test_emoji_override_with_an_unknown_dotted_path_is_a_config_error() -> None:
         create_markdown_renderer(_config(markdown_extensions=overrides))
 
 
-_ENVIRONMENT_SOURCE = (
-    "Prose with [environment third] in it.\n\n"
-    "```\n[label app.py]\n[environment third]\nssh host\n```\n\n"
-    "````\n```\n[environment third]\nnested source\n```\n````\n\n"
-    "```\n[environment local]\nssh host\n```\n\n"
-    "```\n[environment third]\nssh again\n```\n"
+_UNCLOSED_TAB_SOURCE = "Intro.\n\n[tab One]\n\nText.\n"
+
+
+def test_render_markdown_returns_markwright_diagnostics_without_a_raw_warning() -> None:
+    """An unclosed ``[tab]`` is one diagnostic on the result, and no RenderWarning escapes."""
+    renderer = create_markdown_renderer(_config())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = render_markdown(_UNCLOSED_TAB_SOURCE, renderer)
+    assert [(entry.extension, entry.reason) for entry in result.diagnostics] == [
+        ("tabs", "unclosed")
+    ]
+
+
+def test_render_markdown_diagnostics_reset_between_pages() -> None:
+    """A clean page and a blank page after a failing one report nothing (one shared renderer)."""
+    renderer = create_markdown_renderer(_config())
+    assert render_markdown(_UNCLOSED_TAB_SOURCE, renderer).diagnostics
+    assert render_markdown("# Clean\n", renderer).diagnostics == []
+    render_markdown(_UNCLOSED_TAB_SOURCE, renderer)
+    assert render_markdown("", renderer).diagnostics == []
+
+
+_DOCUMENTED_REASONS = (
+    "unclosed",
+    "stray-closer",
+    "card-outside-grid",
+    "disallowed-environment",
+    "malformed-marker",
+    "no-target",
+    "unmatched-marker",
 )
 
 
-def test_disallowed_environments_names_each_directive_a_fence_would_drop() -> None:
-    """Only a leading directive in a fenced block counts, and each name is reported once."""
-    assert disallowed_environments(_ENVIRONMENT_SOURCE, ["local", "second"]) == ["third"]
-    assert disallowed_environments(_ENVIRONMENT_SOURCE, None) == []
-    assert disallowed_environments(_ENVIRONMENT_SOURCE, ["third"]) == ["local"]
+def _diagnostic(
+    reason: str, *, directive: str | None = "[tab]", line: int | None = 3
+) -> Diagnostic:
+    """A markwright Diagnostic; ``model_construct`` lets a test use a reason markwright lacks."""
+    return Diagnostic.model_construct(
+        extension="tabs", line=line, directive=directive, reason=reason, message="on line 3"
+    )
+
+
+@pytest.mark.parametrize("reason", _DOCUMENTED_REASONS)
+def test_describe_diagnostic_has_a_message_and_a_fix_for_each_reason(reason: str) -> None:
+    """Every documented reason gets Bartleby's own message and hint, not the fallback text."""
+    Diagnostic.model_validate(_diagnostic(reason).model_dump())  # still a reason markwright knows
+    message, hint = describe_diagnostic(_diagnostic(reason))
+    _fallback_message, fallback_hint = describe_diagnostic(_diagnostic("later-reason"))
+    assert message
+    assert "line 3" not in message
+    assert hint
+    assert hint != fallback_hint
+
+
+def test_describe_diagnostic_composes_without_a_directive() -> None:
+    """A ``no-target`` report has no directive or line; the message names the extension."""
+    diagnostic = Diagnostic(
+        extension="grid", line=None, directive=None, reason="no-target", message="Skipping"
+    )
+    message, hint = describe_diagnostic(diagnostic)
+    assert "[grid]" in message
+    assert "None" not in message
+    assert "directly before" in hint
+
+
+def test_describe_diagnostic_unlisted_reason_names_the_directive_and_the_docs() -> None:
+    """A reason a later markwright adds still yields a line naming the directive and the docs."""
+    message, hint = describe_diagnostic(_diagnostic("later-reason", directive="[tab Two]"))
+    assert "[tab Two]" in message
+    assert "later-reason" in message
+    assert "markwright" in hint
+    assert "Diagnostics" in hint
 
 
 def test_pygments_long_classes_carry_the_short_class_the_palette_styles() -> None:

@@ -24,7 +24,7 @@ The tour that `bartleby new site` writes at `content/tour/index.md` has one of e
 Before you begin, note the shape of the section, which matches a `markwright.toml`:
 
 - `enable` or `disable` is a list of extension names, and you set one of the two.
-- `warn` is on by default; with `fence.allowed_environments` set, a page that names an environment outside the list gets a build warning, and `warn: false` silences it.
+- `warn` is on by default, so each render problem markwright finds (an unclosed `[tab]`, a stray `[/grid]`, an environment outside `fence.allowed_environments`) is a build warning with the file, the line, and a fix, and `warn: false` silences them.
 - One table per extension holds that extension's options.
 
 The extension names, all fifteen on by default, are:

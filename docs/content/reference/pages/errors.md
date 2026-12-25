@@ -48,3 +48,29 @@ See [CLI commands](cli.md) for the codes and exit codes.
 | `content_error` | `invalid YAML` | Fix the page's front matter between its two `---` lines. |
 
 The `build` command collects every page error before it stops, so one run lists them all.
+
+## Render Warnings From markwright
+
+markwright reports a directive it cannot apply, and Bartleby prints each report as one warning in the same shape.
+`build`, `lint`, and `export --include-html` print the same lines.
+
+```text
+WARNING: guides/tabs.md:12: [tab] has no matching closer and stays as text (fix: add the matching closer, such as [/tab] for [tab], on its own line after the block)
+```
+
+The line is the line of the page file, front matter included.
+The warning names the file without a line when markwright gives no line, or when a plugin's `on_page_read_source`, an `on_page_markdown` hook, or a shortcode changed the page's lines before it rendered.
+A render warning never fails a build, `--strict` included.
+Set `warn: false` under `markwright:` in `bartleby.yml` to silence all of them.
+
+| Reason | Warning says | Fix |
+|--------|--------------|-----|
+| `unclosed` | `[tab] has no matching closer and stays as text` | Add the matching closer, such as `[/tab]` for `[tab]`, on its own line after the block. |
+| `stray-closer` | `[/grid] has no matching opener and stays as text` | Remove the closer, or add its opener before the block. |
+| `card-outside-grid` | `[card] is not directly inside a block grid and stays as text` | Put the `[card]` ... `[/card]` inside a `[grid]` ... `[/grid]` block. |
+| `disallowed-environment` | `[environment zed] is not in markwright.fence.allowed_environments and stays in the code block` | Add the name to `markwright.fence.allowed_environments`, or set `markwright.warn` to `false`. |
+| `no-target` | `a [grid] directive has no block after it to apply to and is skipped` | Put the directive directly before the block it applies to. |
+| `malformed-marker` | `a markwright annotate marker has a malformed payload and is skipped` | Leave markwright's `<!-- mw-... -->` marker comments as markwright wrote them, and check plugins and raw HTML that edit the page. |
+| `unmatched-marker` | `a markwright tabs marker has no partner marker and is skipped` | Leave the marker comments in pairs, and check plugins and raw HTML that edit the page. |
+
+A reason a later markwright release adds prints the directive and the reason, with a pointer to the Diagnostics section of markwright's config docs.

@@ -12,3 +12,17 @@
 - Deviated: the entry is appended only when the site has an explicit `nav`, as `enable` does; a site without `nav` builds its navigation from the content tree, and adding a one-entry `nav` list would hide every other page, so the config is left alone and the result reports `nav.status: automatic`. A rerun with the same title leaves the existing page alone and exits 0; a different title with the same slug is a usage error (exit 2) that writes nothing.
 - Deviated also: step 7 said no docs here, but tests/test_docs_reference.py pins every CLI command and argument to docs/content/reference/pages/cli.md, so a short `bartleby new page` entry was added there (usage, nav rule, rerun contract, JSON fields).
 - Impact: Section 4 Step 2 extends that cli.md entry rather than adding a second one.
+
+### Section 3, Step 2
+
+- Plan said: `unmatched-marker` and `malformed-marker` hints say to fix the `(N)` marker or the numbered list item it points at.
+- Deviated: at markwright 0.5.0 both reasons concern the `<!-- mw-...:{JSON} -->` comments a pre stage leaves for its post stage (`markwright/_markers.py`, docs/config.md "Diagnostics"), not the `(N)` annotation markers, so the hints say to leave those comments as markwright wrote them and to check plugins and raw HTML that edit the page.
+- Deviated also: a disallowed environment is now one warning per directive (each with its own line), not one per name per page, because the build logs one line per `Diagnostic`; the two integration tests in tests/test_markwright_config.py that pinned the per-name rule were removed, and tests/test_build.py covers the report and `warn: false`.
+- Impact: spec.md is fenced, so its two Goals bullets at spec.md:379 and spec.md:894 still describe the old rule (one warning per disallowed name per page, ending "stays as text"); the plan's archive fold-in must rewrite both.
+  The behavior now: each `[environment NAME]` directive outside `markwright.fence.allowed_environments` is one build warning, printed as `<source path>:<file line>: [environment NAME] is not in markwright.fence.allowed_environments and stays in the code block (fix: add the name to markwright.fence.allowed_environments, or set markwright.warn to false)`.
+  It comes from markwright's own diagnostics, so it is never doubled, and the file line is dropped when a plugin or shortcode changed the page's lines.
+  docs/content/reference/pages/errors.md documents the per-reason wording.
+
+## Owner Items
+
+- spec.md:379 (spec.invariant, decision): Deferral upheld: plan.md:647 fences spec.md, so Goals bullets at spec.md:379 and spec.md:894 still say one warning per name per page; the archive fold-in must rewrite both to per-directive wording.

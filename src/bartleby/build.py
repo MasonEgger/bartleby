@@ -11,12 +11,14 @@ import shutil
 import tempfile
 import time
 import tomllib
+import warnings
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from jinja2 import TemplateError
+from markwright import ConfigWarning
 
 import bartleby
 from bartleby.agent_surface import write_agent_surface
@@ -28,8 +30,8 @@ from bartleby.assets import (
     drop_draft_only_assets,
 )
 from bartleby.authors import load_authors
-from bartleby.config import load_config
-from bartleby.content import discover_content
+from bartleby.config import load_config, markwright_config
+from bartleby.content import discover_content, front_matter_lines
 from bartleby.content_query import select_published
 from bartleby.crossrefs import resolve_all_crossrefs
 from bartleby.errors import format_error
@@ -43,8 +45,7 @@ from bartleby.llm import (
 )
 from bartleby.markdown_pipeline import (
     create_markdown_renderer,
-    disallowed_environments,
-    fence_environment_limits,
+    describe_diagnostic,
     html_to_plain_text,
     render_markdown,
 )
@@ -75,6 +76,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from jinja2 import Environment
+    from markwright import Diagnostic
 
     from bartleby.authors import Author
     from bartleby.config import BartlebyConfig
@@ -568,6 +570,25 @@ def asset_usage_flags(html: str) -> dict[str, bool]:
     return {flag: detector(html) for flag, detector in _ASSET_USAGE_DETECTORS.items()}
 
 
+def _log_diagnostics(page: Page, diagnostics: list[Diagnostic], *, offset: int | None) -> None:
+    """Log each markwright diagnostic on a page as one labeled warning with a fix.
+
+    A diagnostic stays a warning in every mode, ``--strict`` included.
+
+    :param page: The page the diagnostics came from.
+    :param diagnostics: The page body's :attr:`RenderedContent.diagnostics`.
+    :param offset: The front matter's line count, added to each diagnostic's line to give
+        the file line; ``None`` when the rendered source's lines are not the file's, so the
+        label is the file alone.
+    """
+    for diagnostic in diagnostics:
+        message, hint = describe_diagnostic(diagnostic)
+        label = str(page.source_path)
+        if offset is not None and diagnostic.line is not None:
+            label = f"{label}:{diagnostic.line + offset}"
+        _LOGGER.warning("%s", format_error(message, source=label, hint=hint))
+
+
 def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
     """Phase 3a: render every page's Markdown body to HTML and resolve cross-references.
 
@@ -584,7 +605,10 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
     assert state.build_info is not None
     env = state.env
     build_info = state.build_info
-    allowed_environments = fence_environment_limits(config)
+    with warnings.catch_warnings():
+        # The section's ConfigWarnings are logged once, when the renderer is built.
+        warnings.simplefilter("ignore", ConfigWarning)
+        report_diagnostics = markwright_config(config.markwright).warn
 
     page_errors: list[PageError] = []
     for page in state.all_pages:
@@ -596,19 +620,15 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
         try:
             source = process_shortcodes(raw_source, {"build": build_info, "page": page}, env)
             source = plugins.run_event("on_page_markdown", source, page=page, config=config)
-            # markwright leaves a directive outside allowed_environments in the block as
-            # text and says nothing, so the build names it once per page.
-            for environment in disallowed_environments(source, allowed_environments):
-                _LOGGER.warning(
-                    "%s",
-                    format_error(
-                        f"[environment {environment}] is not in"
-                        " markwright.fence.allowed_environments and stays as text",
-                        source=str(page.source_path),
-                        hint=f"add {environment!r} to the list, or set markwright.warn to false",
-                    ),
-                )
             rendered = render_markdown(source, state.md_renderer)
+            if report_diagnostics and rendered.diagnostics:
+                # A diagnostic's line counts lines of `source`; it maps to a file line only
+                # when that source is the file's body with its line count unchanged.
+                maps_lines = overridden_source is None and source.count("\n") == (
+                    page.raw_content.count("\n")
+                )
+                offset = front_matter_lines(page) if maps_lines else None
+                _log_diagnostics(page, rendered.diagnostics, offset=offset)
             html_content = plugins.run_event(
                 "on_page_content", rendered.html, page=page, config=config
             )

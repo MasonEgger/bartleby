@@ -111,6 +111,23 @@ class Page:
         return self.taxonomy_values
 
 
+def front_matter_lines(page: Page) -> int:
+    """How many lines of the page's file sit above its body.
+
+    Adding this to a 1-based line of ``page.raw_content`` gives the file's line, so a lint
+    finding or a render warning can point at the line an author opens.
+
+    :param page: A page read from a file.
+    :returns: The front matter's line count, delimiters included; 0 when the page has no
+        body, its file is gone, or the file no longer ends with the body read at discovery.
+    """
+    if page.raw_content and page.abs_source_path.is_file():
+        text = page.abs_source_path.read_text(encoding="utf-8")
+        if text.endswith(page.raw_content):
+            return text[: len(text) - len(page.raw_content)].count("\n")
+    return 0
+
+
 @dataclass(slots=True)
 class ColocatedAsset:
     """A non-markdown file living next to content; copied as-is at build time."""

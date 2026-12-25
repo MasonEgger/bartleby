@@ -562,3 +562,76 @@ def test_figure_alignment_stays_off_the_wrapped_content(css_path: Path) -> None:
     assert caption is not None
     assert figure is None or "text-align" not in figure.group(1)
     assert "text-align: center;" in caption.group(1)
+
+
+# markwright buttons and annotations. Each theme's rule names the tokens, and the pair is
+# computed from the palette in both color modes and pinned, so a restyle or a palette edit
+# shows up here beside the AA floor. The popover reuses the tooltip's colors.
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_material_button_and_annotation_colors_meet_aa(dark: bool) -> None:
+    """Button text, the annotation marker, and popover text clear AA in both modes."""
+    button = _rule_body(MATERIAL_CSS, r"\n  a\.mw-button \{([^}]*)\}")
+    primary_button = _rule_body(MATERIAL_CSS, r"\n  a\.mw-button\.mw-button-primary \{([^}]*)\}")
+    marker = _rule_body(MATERIAL_CSS, r"\n  \.prose a\.mw-annotation \{([^}]*)\}")
+    open_marker = _rule_body(MATERIAL_CSS, r"\n  \.prose a\.mw-annotation\.is-open \{([^}]*)\}")
+    popover = _rule_body(MATERIAL_CSS, r"\n  \.annotation-popover \{([^}]*)\}")
+    assert "color: var(--bm-text)" in button and "solid var(--bm-text)" in button
+    assert "background: var(--bm-primary)" in primary_button
+    assert "color: var(--bm-on-primary)" in primary_button
+    assert "background: var(--bm-primary)" in marker and "color: var(--bm-on-primary)" in marker
+    assert "background: var(--bm-primary-dark)" in open_marker
+    assert "background: var(--bm-surface)" in popover and "color: var(--bm-text)" in popover
+    assert "1px solid var(--bm-text-faint)" in popover
+    text = _token("bm-text", dark=dark)
+    bg = _token("bm-bg", dark=dark)
+    primary = _token("bm-primary")
+    on_primary = _token("bm-on-primary")
+    surface = mix(bg, WHITE if dark else BLACK, 0.94 if dark else 0.96)
+    pairs = {
+        "button text on page": (contrast(text, bg), 13.14 if dark else 16.10),
+        "primary button text": (contrast(on_primary, primary), 5.04),
+        "open marker text": (contrast(on_primary, mix(primary, BLACK, 0.8)), 7.10),
+        "popover text": (contrast(text, surface), 11.05 if dark else 14.77),
+    }
+    for name, (ratio, pinned) in pairs.items():
+        assert ratio >= AA_TEXT, f"{name} is {ratio:.2f}:1"
+        assert round(ratio, 2) == pytest.approx(pinned, abs=0.01), f"{name} is {ratio:.2f}:1"
+    faint = mix(text, bg, _mix_share("bm-text-faint"))
+    assert contrast(faint, bg) >= AA_NON_TEXT, f"popover edge is {contrast(faint, bg):.2f}:1"
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_scrivener_button_and_annotation_colors_meet_aa(dark: bool) -> None:
+    """Button text, the annotation marker, and popover text clear AA in both modes."""
+    button = _rule_body(SCRIVENER_CSS, r"\n  a\.mw-button \{([^}]*)\}")
+    primary_button = _rule_body(SCRIVENER_CSS, r"\n  a\.mw-button\.mw-button-primary \{([^}]*)\}")
+    marker = _rule_body(SCRIVENER_CSS, r"\n  \.prose a\.mw-annotation \{([^}]*)\}")
+    open_marker = _rule_body(SCRIVENER_CSS, r"\n  \.prose a\.mw-annotation\.is-open \{([^}]*)\}")
+    popover = _rule_body(SCRIVENER_CSS, r"\n  \.annotation-popover \{([^}]*)\}")
+    assert "color: var(--sc-ink)" in button and "solid var(--sc-ink)" in button
+    assert "background: var(--sc-margin)" in primary_button
+    assert "color: var(--sc-paper)" in primary_button
+    assert "background: var(--sc-margin)" in marker and "color: var(--sc-paper)" in marker
+    assert "background: var(--sc-ink)" in open_marker
+    assert "background: var(--sc-surface)" in popover and "color: var(--sc-ink)" in popover
+    assert "1px solid var(--sc-search-border)" in popover
+    ink = _token("sc-ink", dark=dark, css_path=SCRIVENER_CSS)
+    paper = _token("sc-paper", dark=dark, css_path=SCRIVENER_CSS)
+    # The margin accent is the link green's hue, lifted toward #cfeccf in dark mode.
+    accent = _scrivener_accent(dark=dark)["accent"]
+    surface = mix(ink, paper, _mix_share("sc-surface", dark=dark, css_path=SCRIVENER_CSS))
+    border = mix(ink, paper, _mix_share("sc-search-border", dark=dark, css_path=SCRIVENER_CSS))
+    pairs = {
+        "button text on paper": (contrast(ink, paper), 14.20 if dark else 15.13),
+        "primary button text": (contrast(paper, accent), 7.81 if dark else 6.36),
+        "open marker text": (contrast(paper, ink), 14.20 if dark else 15.13),
+        "popover text": (contrast(ink, surface), 12.73 if dark else 13.99),
+    }
+    for name, (ratio, pinned) in pairs.items():
+        assert ratio >= AA_TEXT, f"{name} is {ratio:.2f}:1"
+        assert round(ratio, 2) == pytest.approx(pinned, abs=0.01), f"{name} is {ratio:.2f}:1"
+    assert contrast(border, paper) >= AA_NON_TEXT, (
+        f"popover edge is {contrast(border, paper):.2f}:1"
+    )

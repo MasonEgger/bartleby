@@ -23,6 +23,15 @@
   It comes from markwright's own diagnostics, so it is never doubled, and the file line is dropped when a plugin or shortcode changed the page's lines.
   docs/content/reference/pages/errors.md documents the per-reason wording.
 
+### Section 3, Step 4
+
+- Plan said: axe-core reports zero violations on the scratch page; reuse the tooltips.js positioner by moving it where both scripts can call it.
+- Deviated: all 24 axe runs (2 themes, 2 modes, desktop and phone, popover closed, open, and open on the longest note) report only `region` on `.back-to-top`, the pre-existing finding Section 1 Step 1 recorded; nothing this step adds is flagged.
+  The positioner moved to its own file, `themes/base/static/js/floating.js` (`window.bartlebyPositionFloating`), which base.html loads before tooltips.js and annotations.js, so the ejected scrivener theme is 3410 files and both docs lines say so.
+  The hover and focus preview the plan allowed ("may") was left out: a click, tap, or Enter opens the note.
+- Impact: Section 4 Step 3 still owns the `.back-to-top` landmark fix.
+  Two `[button ...]` shortcodes on one line render as one button whose text swallows the second (markwright 0.5.0 behavior), so the tour and docs put each button on its own line.
+
 ## Owner Items
 
 - spec.md:379 (spec.invariant, decision): Deferral upheld: plan.md:647 fences spec.md, so Goals bullets at spec.md:379 and spec.md:894 still say one warning per name per page; the archive fold-in must rewrite both to per-directive wording.

@@ -248,6 +248,14 @@ A site adds its own pack under `markwright.icons.packs`, with a directory relati
 The ten Octicons the admonition titles use are now the upstream files, which carry `width` and `height` attributes, and `star-16` is now the upstream outline star.
 The wheel and an ejected `scrivener` theme hold about 3,300 more files.
 
+Both bundled themes style markwright's buttons, grids, cards, `[tab NAME]` sets, and annotations, in light and dark mode and at phone width.
+`[button URL TEXT]` is a bordered button in the text color and `[button primary URL TEXT]` is filled with the theme's green; a button to a `.md` page gets the page's URL, and a missing page is a broken cross-reference.
+`[grid]`, `[grid cards]`, and `[grid N]` lay a list or a block of `[card]` boxes out in columns, N from 1 to 6, and every grid is one column at phone width.
+A `[tab NAME]` set looks and behaves like a `===` content tab set and switches with any set that shares a label.
+An annotation marker is a small numbered badge, and clicking, tapping, or pressing Enter on it opens its note in a popover beside it; Escape or a click outside closes it.
+With JavaScript off, and in print, the markers link to the numbered list of notes after the block.
+The Copy button on an annotated code block leaves the markers out of the copied text.
+
 Errors name the file, the key path or id, and a concrete fix, in one shape: `<file>: <key path>: <message> (fix: <hint>)`.
 `bartleby.yml` now rejects unknown top-level keys, unknown metadata field types, and a non-list `choices`.
 Invalid YAML in `bartleby.yml`, `.authors.yml`, `theme.yml`, and page front matter is a clean error, not a traceback.

@@ -895,6 +895,142 @@
     border-top: 1px solid var(--sc-ink);
   }
 
+  /* markwright buttons. A plain button is an ink-bordered ink link, as md-button is; a
+     primary button is filled with the forest-green accent. Both keep the global focus ring
+     and drop the link underline. The text pairs are pinned in tests/test_theme_contrast.py. */
+  a.mw-button {
+    display: inline-block;
+    padding: 0.125rem var(--sc-ruling-unit);
+    border: 1px solid var(--sc-ink);
+    border-radius: var(--sc-radius);
+    color: var(--sc-ink);
+    font-family: var(--sc-font-ui);
+    text-decoration: none;
+    transition: background 125ms, color 125ms;
+  }
+  a.mw-button:hover {
+    background: var(--sc-ink);
+    color: var(--sc-paper);
+  }
+  a.mw-button.mw-button-primary {
+    border-color: var(--sc-margin);
+    background: var(--sc-margin);
+    color: var(--sc-paper);
+  }
+  a.mw-button.mw-button-primary:hover {
+    border-color: var(--sc-ink);
+    background: var(--sc-ink);
+  }
+
+  /* markwright grids and cards. A grid flows its items into as many columns as fit;
+     mw-grid-cols-N pins the count at desktop width, and every grid is one column at phone
+     width. A list grid drops its bullets and indent. A card is a ruled surface box with no
+     colored rule on any edge. */
+  .prose .mw-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+    gap: var(--sc-half);
+    margin: var(--sc-ruling-unit) 0;
+    padding: 0;
+    list-style: none;
+  }
+  .prose .mw-grid > li {
+    margin: 0;
+    padding: 0;
+  }
+  .prose .mw-grid > li::marker {
+    content: none;
+  }
+  .prose .mw-grid-cols-1 { grid-template-columns: minmax(0, 1fr); }
+  .prose .mw-grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prose .mw-grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .prose .mw-grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .prose .mw-grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .prose .mw-grid-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  @media (max-width: 40rem) {
+    .prose .mw-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .prose :is(.mw-card, .mw-grid-cards > li) {
+    min-width: 0;
+    padding: var(--sc-half);
+    border: 1px solid var(--sc-ruling);
+    border-radius: var(--sc-radius);
+    background: var(--sc-surface);
+  }
+  .prose :is(.mw-card, .mw-grid-cards > li) > :first-child {
+    margin-top: 0;
+  }
+  .prose :is(.mw-card, .mw-grid-cards > li) > :last-child {
+    margin-bottom: 0;
+  }
+
+  /* markwright annotations. The marker is a round numbered badge with a 24 by 24 pixel
+     target, paper on the accent (the pinned primary-button pair); its negative block margin
+     keeps a code line from growing around it. The open marker turns ink, and aria-expanded
+     says the same to assistive technology. */
+  .prose a.mw-annotation {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    height: 1.5rem;
+    margin-block: -0.25rem;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    background: var(--sc-margin);
+    color: var(--sc-paper);
+    font-family: var(--sc-font-ui);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
+    text-decoration: none;
+    vertical-align: middle;
+  }
+  .prose a.mw-annotation.is-open {
+    background: var(--sc-ink);
+  }
+  /* With annotations.js running, the note lists hide on screen and the notes open in the
+     popover; print and a page without JavaScript keep the numbered lists. */
+  @media screen {
+    .js-annotations ol.mw-annotations {
+      display: none;
+    }
+  }
+  /* The popover annotations.js shows beside a marker: a card in the tooltip's colors, with
+     ink on the surface at AA and a search-border edge at 3:1, pinned in
+     tests/test_theme_contrast.py. */
+  .annotation-popover {
+    position: fixed;
+    z-index: 55;
+    max-width: min(24rem, calc(100vw - 1rem));
+    padding: var(--sc-quarter) var(--sc-half);
+    border: 1px solid var(--sc-search-border);
+    border-radius: var(--sc-radius);
+    background: var(--sc-surface);
+    color: var(--sc-ink);
+    font-family: var(--sc-font-ui);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    box-shadow: 0 0.25rem 0.75rem rgb(0 0 0 / 0.18);
+  }
+  .annotation-popover > :first-child {
+    margin-top: 0;
+  }
+  .annotation-popover > :last-child {
+    margin-bottom: 0;
+  }
+  .annotation-popover a {
+    color: var(--sc-link);
+    text-decoration: underline;
+  }
+  @media print {
+    .annotation-popover {
+      display: none;
+    }
+  }
+
   /* Admonitions: a faint wash of one hue, a bold run-in title, no icon, no rule.
      A colored edge is the generic callout look; the wash alone is the
      do-markdownit convention markwright's syntax comes from. */

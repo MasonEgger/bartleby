@@ -16,7 +16,7 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 - [x] Step 1: Bump to markwright 0.5.0 and pin its HTML contracts
 - [x] Step 2: markwright render diagnostics as labeled build warnings
 - [x] Step 3: Icon shortcodes over the Octicons and Lucide packs
-- [ ] Step 4: Annotations, buttons, grids and cards, and `[tab NAME]` sets in both themes
+- [x] Step 4: Annotations, buttons, grids and cards, and `[tab NAME]` sets in both themes
 - [ ] Step 5: The mermaid fence and the image lightbox
 
 ## Section 4: The feature tour, the per-feature docs, and the acceptance gate

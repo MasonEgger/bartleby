@@ -21,26 +21,8 @@
   // this long and is cancelled if the pointer or focus returns to either.
   var HIDE_DELAY_MS = 120;
 
-  // Place a floating element above its anchor, flipped below when there is no room above
-  // and clamped to the viewport on both axes. Step 13's annotation popover reuses this.
-  function positionFloating(anchor, floater) {
-    var margin = 8;
-    floater.style.left = '0px';
-    floater.style.top = '0px';
-    var anchorRect = anchor.getBoundingClientRect();
-    var floaterRect = floater.getBoundingClientRect();
-    var left = anchorRect.left + anchorRect.width / 2 - floaterRect.width / 2;
-    var maxLeft = window.innerWidth - floaterRect.width - margin;
-    left = Math.max(margin, Math.min(left, Math.max(margin, maxLeft)));
-    var top = anchorRect.top - floaterRect.height - margin;
-    if (top < margin) {
-      top = anchorRect.bottom + margin;
-    }
-    var maxTop = window.innerHeight - floaterRect.height - margin;
-    top = Math.max(margin, Math.min(top, Math.max(margin, maxTop)));
-    floater.style.left = Math.round(left) + 'px';
-    floater.style.top = Math.round(top) + 'px';
-  }
+  // The shared positioner from floating.js, which base.html loads before this script.
+  var positionFloating = window.bartlebyPositionFloating;
 
   document.addEventListener('DOMContentLoaded', function () {
     var main = document.getElementById('main-content');

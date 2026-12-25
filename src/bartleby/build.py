@@ -551,6 +551,7 @@ _ASSET_USAGE_DETECTORS: dict[str, Callable[[str], bool]] = {
     ),
     "uses_code_lines": lambda html: "data-linenos" in html,
     "uses_tabs": lambda html: "tabbed-set" in html,
+    "uses_annotations": lambda html: 'class="mw-annotations"' in html,
 }
 
 

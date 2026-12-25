@@ -210,7 +210,7 @@ bartleby theme eject
 ```
 
 ```
-Ejected theme 'scrivener' (3408 files) to themes/scrivener
+Ejected theme 'scrivener' (3410 files) to themes/scrivener
 Add this to bartleby.yml:
 theme:
   path: themes/scrivener

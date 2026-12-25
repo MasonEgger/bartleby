@@ -5,12 +5,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from bartleby.config import (
+    AIConfig,
+    BartlebyConfig,
+    DevServerConfig,
+    SiteConfig,
+    ThemeConfig,
+)
 from bartleby.content import Page
 from bartleby.crossrefs import (
     CrossRefError,
     resolve_all_crossrefs,
     resolve_page_crossrefs,
 )
+from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
 
 
 def _page(source: str, output_url: str) -> Page:
@@ -133,3 +141,46 @@ def test_excerpt_html_links_are_rewritten() -> None:
     errors = resolve_all_crossrefs([current, target], Path("/content"))
     assert errors == []
     assert 'href="/blog/posts/b/"' in current.excerpt_html
+
+
+def _render(source: str) -> str:
+    """The body HTML the build's renderer gives ``source``, markwright extensions included."""
+    config = BartlebyConfig(
+        site=SiteConfig(title="t", url="u"),
+        nav=None,
+        theme=ThemeConfig(),
+        authors_file=".authors.yml",
+        content_types={},
+        taxonomies={},
+        exclude_patterns=[],
+        markdown_extensions=[],
+        plugins=[],
+        extra_css=[],
+        extra_js=[],
+        ai=AIConfig(),
+        dev_server=DevServerConfig(),
+        config_dir=Path("/tmp"),
+        markwright={},
+    )
+    return render_markdown(source, create_markdown_renderer(config)).html
+
+
+def test_button_to_md_page_is_rewritten() -> None:
+    """A markwright ``[button guide.md ...]`` link gets the target page's output URL."""
+    current = _page("index.md", "/")
+    target = _page("guide.md", "/guide/")
+    html = _render("[button guide.md Read the guide]\n")
+    assert 'class="mw-button"' in html
+    new_html, errors = resolve_page_crossrefs(html, current, [current, target], Path("/content"))
+    assert errors == []
+    assert '<a class="mw-button" href="/guide/">Read the guide</a>' in new_html
+
+
+def test_button_to_missing_md_page_is_broken() -> None:
+    """A button whose ``.md`` target has no page is reported as a broken cross-reference."""
+    current = _page("index.md", "/")
+    html = _render("[button primary missing.md Get started]\n")
+    assert "mw-button-primary" in html
+    _new, errors = resolve_page_crossrefs(html, current, [current], Path("/content"))
+    assert len(errors) == 1
+    assert "missing.md" in errors[0].target_path

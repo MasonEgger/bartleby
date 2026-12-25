@@ -35,6 +35,27 @@ CODE_LINES_JS = "/js/code_lines.js"
 # The linked content tabs script loads from the theme's own static path.
 LINKED_TABS_JS = "/js/linked_tabs.js"
 
+# The annotation popover script and the floating-element positioner it shares with the
+# tooltip script load from the theme's own static path.
+ANNOTATIONS_JS = "/js/annotations.js"
+FLOATING_JS = "/js/floating.js"
+
+# A markwright ``[tab NAME]`` set: the ``pymdownx.tabbed`` classes plus ``mw-tabs``.
+MW_TABS_HTML = (
+    '<div class="tabbed-set tabbed-alternate mw-tabs" data-tabs="1:2">'
+    '<input checked="checked" type="radio" id="mw-tab-1-1" name="mw-tab-1" />'
+    '<input type="radio" id="mw-tab-1-2" name="mw-tab-1" />'
+    '<div class="tabbed-labels"><label for="mw-tab-1-1">Python</label>'
+    '<label for="mw-tab-1-2">CLI</label></div></div>'
+)
+
+# A markwright annotated paragraph: the marker links to its item in the list after it.
+ANNOTATED_HTML = (
+    '<p class="mw-annotated">A note <a class="mw-annotation" href="#mw-annotation-1-1">1</a>.</p>'
+    '<ol class="mw-annotations" data-mw-version="1">'
+    '<li id="mw-annotation-1-1">The note.</li></ol>'
+)
+
 # A tab set as ``pymdownx.tabbed`` (alternate style) renders it: radio inputs with labels.
 TABBED_HTML = (
     '<div class="tabbed-set tabbed-alternate" data-tabs="1:2">'
@@ -311,3 +332,66 @@ def test_linked_tabs_script_ships_in_the_base_theme() -> None:
     assert script.startswith("// ABOUTME: ")
     assert "http://" not in script
     assert "https://" not in script
+
+
+def test_mw_tabs_set_alone_sets_uses_tabs() -> None:
+    """A page whose only tabs are a markwright ``[tab NAME]`` set still uses linked tabs."""
+    assert asset_usage_flags(MW_TABS_HTML)["uses_tabs"] is True
+
+
+def test_annotation_list_sets_uses_annotations() -> None:
+    """A page whose rendered body holds a markwright annotation list uses annotations."""
+    assert asset_usage_flags(ANNOTATED_HTML)["uses_annotations"] is True
+
+
+def test_no_annotation_list_leaves_uses_annotations_false() -> None:
+    """Prose that names the class in a code span is not an annotation list."""
+    html = "<p>The <code>mw-annotations</code> list holds the notes.</p>"
+    assert asset_usage_flags(html)["uses_annotations"] is False
+
+
+@pytest.fixture(scope="module")
+def built_with_annotations(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A scaffold site with one extra page that holds an annotated paragraph."""
+    root = tmp_path_factory.mktemp("annotations")
+    main(["new", "site", str(root / "site"), "--quiet"])
+    page = root / "site" / "content" / "notes.md"
+    page.write_text(
+        "# Notes\n\n[annotate]\nA paragraph with a note (1).\n\n1. The note.\n",
+        encoding="utf-8",
+    )
+    build(root / "site" / "bartleby.yml")
+    return root / "site" / "site"
+
+
+def test_annotated_page_includes_the_annotation_scripts(built_with_annotations: Path) -> None:
+    """The annotated page loads the positioner and then annotations.js, both locally."""
+    html = (built_with_annotations / "notes" / "index.html").read_text(encoding="utf-8")
+    assert 'class="mw-annotations"' in html
+    floating = html.index(f'<script defer src="{FLOATING_JS}"></script>')
+    annotations = html.index(f'<script defer src="{ANNOTATIONS_JS}"></script>')
+    assert floating < annotations
+
+
+def test_prose_page_includes_no_annotation_scripts(built_with_annotations: Path) -> None:
+    """The home page, with no annotation and no tooltip trigger, loads neither script."""
+    html = (built_with_annotations / HOME).read_text(encoding="utf-8")
+    assert ANNOTATIONS_JS not in html
+    assert FLOATING_JS not in html
+
+
+def test_tooltip_page_loads_the_positioner_before_the_tooltip_script(
+    built_scaffold: Path,
+) -> None:
+    """The tooltip script calls the shared positioner, so floating.js loads first."""
+    html = (built_scaffold / TOUR).read_text(encoding="utf-8")
+    assert html.index(FLOATING_JS) < html.index(TOOLTIPS_JS)
+
+
+@pytest.mark.parametrize("script", ["annotations.js", "floating.js"])
+def test_annotation_scripts_ship_in_the_base_theme(script: str) -> None:
+    """Both scripts are bundled in base and reference no external host."""
+    text = (bundled_theme_root("base") / "static" / "js" / script).read_text(encoding="utf-8")
+    assert text.startswith("// ABOUTME: ")
+    assert "http://" not in text
+    assert "https://" not in text

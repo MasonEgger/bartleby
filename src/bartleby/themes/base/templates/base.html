@@ -68,9 +68,20 @@
   <script defer src="/js/tables.js"></script>
   {% endif %}
   {# The tooltip script loads only on a page whose rendered body holds an abbreviation,
-     a footnote reference, or a titled link (the uses_tooltips flag). #}
-  {% if page is defined and page.asset_usage and page.asset_usage.get('uses_tooltips') %}
+     a footnote reference, or a titled link (the uses_tooltips flag). The annotation
+     popover script loads only on a page whose rendered body holds a markwright
+     annotation list (the uses_annotations flag). Both place their floating element with
+     the shared positioner in floating.js, which loads first on a page that uses either. #}
+  {% set uses_tooltips = page is defined and page.asset_usage and page.asset_usage.get('uses_tooltips') %}
+  {% set uses_annotations = page is defined and page.asset_usage and page.asset_usage.get('uses_annotations') %}
+  {% if uses_tooltips or uses_annotations %}
+  <script defer src="/js/floating.js"></script>
+  {% endif %}
+  {% if uses_tooltips %}
   <script defer src="/js/tooltips.js"></script>
+  {% endif %}
+  {% if uses_annotations %}
+  <script defer src="/js/annotations.js"></script>
   {% endif %}
   {# The code line-selection script loads only on a page whose rendered body holds a
      numbered code block, keyed on the data-linenos the inline numbers carry. #}

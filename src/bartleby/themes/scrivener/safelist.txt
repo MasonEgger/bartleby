@@ -236,3 +236,23 @@ lg
 xl
 xxl
 middle
+# markwright buttons, grids, cards, and [tab NAME] sets
+mw-button
+mw-button-primary
+mw-grid
+mw-grid-cards
+mw-grid-cols-1
+mw-grid-cols-2
+mw-grid-cols-3
+mw-grid-cols-4
+mw-grid-cols-5
+mw-grid-cols-6
+mw-card
+mw-tabs
+# markwright annotations and the popover annotations.js shows
+mw-annotated
+mw-annotation
+mw-annotations
+annotation-popover
+js-annotations
+is-open

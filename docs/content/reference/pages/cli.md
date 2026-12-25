@@ -128,7 +128,7 @@ bartleby build [--include-drafts] [--strict] [--dry-run] [--set KEY.PATH=VALUE] 
 
 Output goes to `site/` next to `bartleby.yml`, or to the directory named by `output_dir`.
 The new output replaces the old one only when the whole build succeeds.
-On success, the command prints a summary line such as `Built 62 pages (5 static files) into site/`.
+On success, the command prints a summary line such as `Built 62 pages (46 static files) into site/`.
 A dry run prints `dry run: A added, M modified, U unchanged, D deleted`, followed by one line per changed path.
 
 ## `bartleby validate`
@@ -221,7 +221,7 @@ Changing `output_dir` in `bartleby.yml` while serving moves the output and the s
 Once the initial build finishes and the server is listening, the command prints the build summary, the address, and how to stop:
 
 ```
-Built 9 pages (12 static files) into site/
+Built 9 pages (46 static files) into site/
 Serving at http://127.0.0.1:8000/
 Press Ctrl+C to stop
 ```

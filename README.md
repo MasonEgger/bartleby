@@ -35,7 +35,7 @@ Next: cd mysite && bartleby serve
 `serve` builds the site, prints its URL, and rebuilds and reloads the browser each time you save a file:
 
 ```text
-Built 2 pages (12 static files) into site/
+Built 2 pages (46 static files) into site/
 Serving at http://127.0.0.1:8000/
 Press Ctrl+C to stop
 ```
@@ -63,6 +63,10 @@ Markdown is rendered with markwright, pymdownx, and the standard Python-Markdown
 Three themes ship in the wheel as compiled CSS, so no Tailwind install is needed: `scrivener` (the default), `material`, and the shared `base` they both extend.
 Select a theme by `theme.name`, `theme.path`, or `theme.package`, compose one with `extends`, and expose every file with `bartleby theme eject` and `bartleby theme inspect`.
 Every bundled theme has a dark mode and a light/dark toggle.
+
+Both bundled themes render the mkdocs-material reference set: admonitions, annotations, buttons, code blocks with selectable line numbers, content tabs that switch together, sortable data tables, Mermaid diagrams, footnotes, formatting, grids and cards, Octicons and Lucide icon shortcodes, emoji, aligned images, figures, and a lightbox, lists, KaTeX math, and tooltips.
+KaTeX, Mermaid, tablesort, and the two icon packs are vendored in the wheel, so no bundled asset comes from a CDN, and each script or stylesheet loads only on a page that uses it.
+`bartleby new page "Install"` writes a page and, when `bartleby.yml` lists a `nav`, appends its entry there.
 
 Search runs client-side from a JSON index that lunr.js consumes.
 Feeds come in RSS 2.0 and Atom 1.0 per content type.
@@ -103,8 +107,8 @@ The plugin hooks, the `bartleby.yml` schema, the template context and base-theme
 ## Status
 
 Version 0.1.0 is on PyPI as `bartleby-ssg`.
-The branch after it replaces the single hardwired theme with a theme system and three bundled themes, rewrites the error messages, makes the scaffold a docs-shaped site with a feature tour, adds a three-column docs layout, a `config` command group, `enable` and `disable` for content types, and a dev server with same-port live reload, fixes the agent files and generated skills, and documents the public interfaces.
-`just check` runs ruff lint and format, mypy strict on `src/`, the full pytest suite, and an end-to-end smoke test.
+The branch after it replaces the single hardwired theme with a theme system and three bundled themes, rewrites the error messages, makes the scaffold a docs-shaped site with a feature tour, adds a three-column docs layout, the mkdocs-material reference features on markwright 0.5.0, a `bartleby new page` command, a `config` command group, `enable` and `disable` for content types, and a dev server with same-port live reload, fixes the agent files and generated skills, and documents the public interfaces.
+`just check` runs ruff lint and format, mypy strict on `src/` and `tests/`, the full pytest suite, and an end-to-end smoke test.
 See the [CHANGELOG](CHANGELOG.md) for the full list, including the breaking changes to `theme:` config.
 
 A few items are intentionally deferred:

@@ -96,7 +96,7 @@ bartleby build
 Bartleby prints a summary line like this one:
 
 ```
-Built 5 pages (12 static files) into site/
+Built 5 pages (46 static files) into site/
 ```
 
 The rendered site lands in `site/`:
@@ -165,7 +165,7 @@ bartleby serve
 The command builds the site, then prints the build summary, the address, and how to stop:
 
 ```
-Built 5 pages (12 static files) into site/
+Built 5 pages (46 static files) into site/
 Serving at http://127.0.0.1:8000/
 Press Ctrl+C to stop
 ```

@@ -58,7 +58,7 @@ cd mysite
 bartleby build
 ```
 
-Bartleby prints a list of what it created and `Next: cd mysite && bartleby serve`, then `Built 2 pages (12 static files) into site/`.
+Bartleby prints a list of what it created and `Next: cd mysite && bartleby serve`, then `Built 2 pages (46 static files) into site/`.
 Run `bartleby serve` to see the welcome page and the feature tour.
 To see the Material look instead, set `theme.name: material` in `bartleby.yml`.
 

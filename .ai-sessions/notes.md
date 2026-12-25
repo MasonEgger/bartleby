@@ -66,6 +66,18 @@
   The lint and contrast checks the step lists were already pinned (`TestDogfood` in tests/test_linting_a11y.py; the button, annotation, tooltip, line-number, selected-line, and scrivener accent pins in tests/test_theme_contrast.py), so only the e2e test lints again.
 - Impact: Mason decides whether the back-to-top landmark fix joins this item (a spec change moving the gap into a Planned sentence) or waits for `gap cleanup`; the zero-violation claim holds at load and not in the scrolled state until then.
 
+### Section 4, Step 4
+
+- Plan said: finalize CHANGELOG.md and README.md; walk the reference-feature Success criteria lines with evidence from a clean install.
+- Deviated: README.md, docs/content/installation.md, docs/content/quickstart.md (two lines), and docs/content/reference/pages/cli.md quoted `Built N pages (12 static files)`; a clean-install scaffold build prints `46 static files` (and the quickstart flow `Built 5 pages (46 static files)`), so the five lines now say 46.
+  The CHANGELOG gained an Added entry for `bartleby new page`, and its Dependencies list now gives the markwright 0.5.0 and Python-Markdown 3.11.1 floors and the wheel size, where it still said `markwright>=0.3.0`.
+  Clean-install evidence (wheel built to the scratchpad, installed into a fresh Python 3.14 venv): the wheel is 3,315,768 bytes (706,735 before this plan, about 2.36 MB after the icon packs), holds 788 Octicons, 2,537 Lucide icons, KaTeX with 20 woff2 fonts, tablesort, and Mermaid 13.0.0 (2,661,855 bytes), and installs markwright 0.5.0 and Markdown 3.11.5.
+  `new site` and `new site --blog` build with no warning and lint clean; `serve` in both themes and both color modes, in Chromium, renders every tour hook (KaTeX, a Mermaid SVG, sortable tables, tab sets, icons, grids, buttons, annotations, the lightbox, footnotes, tooltips, numbered lines) with no page error.
+  The home page fetches none of the eleven bundled script and stylesheet files and the tour fetches all eleven; the docs build loads Mermaid only on reference/pages/diagrams, KaTeX only on reference/pages/math, and the lightbox only on reference/pages/images.
+  The tour as shipped requests eighteen off-site hosts, every one from its four embeds (YouTube, CodePen, Twitter, Instagram) by design; the same tour with the Embeds section removed requests no off-site host in either theme or mode, and the built docs and both themes' CSS reference none.
+- Impact: the Success criteria line for the reference features holds with the embed exemption above; the axe-core line does not fully hold, because the 264-run audit of Section 4 Step 3 found one `region` violation on `.back-to-top` in every scrolled run, the Known gap (spec.md:824) the Deferred fence bars this item from fixing.
+  "Mason is willing to send it to people" is Mason's call.
+
 ## Owner Items
 
 - spec.md:379 (spec.invariant, decision): Deferral upheld: plan.md:647 fences spec.md, so Goals bullets at spec.md:379 and spec.md:894 still say one warning per name per page; the archive fold-in must rewrite both to per-directive wording.

@@ -28,7 +28,7 @@ Each enabled blog now publishes its own RSS and Atom feeds, and the combined sit
 A disabled content type produces no output on any surface: no listing, pages, feeds, taxonomy pages, `schema.json` entry, or generated skill.
 
 The default theme is now `scrivener`, which replaces the old built-in look.
-Set `theme.name: material` to keep an indigo, mkdocs-material style layout.
+Set `theme.name: material` for a mkdocs-material style layout.
 
 The `theme:` section of `bartleby.yml` now uses Bartleby-native names.
 Old mkdocs-material names are a `ConfigError` that names the replacement.
@@ -175,7 +175,7 @@ The themes reference documents the three-column layout, `nav.toc-fold`, and the 
   A theme is a directory with a `theme.yml` manifest, and it can build on another theme with `extends`.
 - Three themes ship with Bartleby.
   `base` holds the shared templates, scripts, and icons that every other theme builds on.
-  `material` is an indigo header bar, navigation tabs, a section sidebar, and a table of contents, in the style of mkdocs-material.
+  `material` is a forest green header bar, navigation tabs, a section sidebar, and a table of contents, in the style of mkdocs-material.
   `scrivener` is the default: a plain reading layout in the system sans, neutral colors, and one accent for the current page, with a light and a dark palette.
 - Both `material` and `scrivener` ship compiled CSS, so a site builds with no Tailwind install and no custom CSS.
   Each has a section sidebar that folds behind a toggle on narrow screens, search with `?h=` result highlighting, and a color-mode toggle.
@@ -184,6 +184,10 @@ The themes reference documents the three-column layout, `nav.toc-fold`, and the 
 - The color-mode toggle in both bundled themes is a switch with a sun and a moon icon, shared from `base` as `partials/color_mode_toggle.html`.
 - `bartleby new site` writes a `README.md` with the commands and the project layout.
 - `bartleby theme inspect` lists every theme file with the layer that provides it, so you can see which files a project, an ejected theme, or a bundled theme supplies.
+
+`bartleby new page TITLE [--dir DIR]` writes `content/<slug>.md` (or `content/DIR/<slug>.md`) with a front matter stub.
+When `bartleby.yml` has a `nav` list, it appends the page's entry and keeps the file's comments; without one, the navigation comes from the content tree and the config is left alone.
+A rerun with the same title changes nothing and exits 0, and a different title with the same slug is a usage error that writes nothing.
 
 ### Changed
 
@@ -378,8 +382,9 @@ The docs site builds on the Scrivener theme, with a corrected listing, excerpt, 
 
 ### Dependencies
 
-- markwright is now `>=0.3.0` (was `>=0.1.0`).
-  Rendered output is unchanged for Bartleby's docs; 0.3.0 adds the public config API and click-to-load embeds that Bartleby will use, and fixes fence directives inside list items and indented fences.
+- markwright is now `>=0.5.0` (was `>=0.1.0`), and Python-Markdown is now `>=3.11.1`, the floor markwright 0.5.0 needs.
+  0.3.0 added the public config API and click-to-load embeds, and 0.5.0 adds the buttons, lightbox, mermaid, icons, grid, annotation, and `[tab NAME]` extensions and the render diagnostics Bartleby reports as build warnings (see "Changed (Breaking)" for the output changes).
+- The wheel is about 3.3 MB, up from about 0.7 MB, because the `base` theme now vendors the full Octicons and Lucide packs (about 1.65 MB of the growth) and the Mermaid build (about 0.95 MB compressed).
 - pymdown-extensions is now `>=11.0.1` (was `>=10.0`), the first release without PYSEC-2026-3654.
   The lock resolves 12.2, which escapes quotes in highlighted code as `&quot;` and `&#39;`, which a browser renders as the same text.
 - pydantic arrives as a transitive dependency of markwright 0.3.0.

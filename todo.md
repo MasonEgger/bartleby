@@ -24,4 +24,4 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 - [x] Step 1: The feature tour shows every reference feature with a visible result
 - [x] Step 2: One docs reference page per feature
 - [x] Step 3: The accessibility and no-CDN acceptance checks
-- [ ] Step 4: Final gate for the reference features
+- [x] Step 4: Final gate for the reference features

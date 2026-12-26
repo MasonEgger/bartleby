@@ -60,7 +60,7 @@ fountain-py integration for screenplay content is a committed later goal, after 
 - Anything the scaffold or the docs claim works, works, and each claim has a test.
 - Prose that quotes a number (the module count, the ejected file count) is pinned by a test and updated in the same change.
 - `spec.md` is canonical: nothing implements a Non-goal or a Deferred item without a spec change first.
-- No request to a CDN or any other external host from a built page; bundled scripts, styles, and fonts load from the site's own static path, and only on a page that uses them.
+- No built page requests a CDN or any other external host for anything Bartleby adds: bundled scripts, styles, and fonts load from the site's own static path, and only on a page that uses them; an embed an author writes (YouTube, CodePen, Twitter, Instagram) loads from its provider, eagerly by default, the scaffold tour's embeds included.
 - No mkdocs-material alias keys; the theme vocabulary (config keys, feature names, design tokens) is Bartleby-native.
 - markwright owns the authoring syntax and the HTML contract for each Markdown feature, and Bartleby owns the CSS, the scripts, and the bundled assets.
 - markwright's option defaults are not changed here (`warn`, which Bartleby defaults on, and the host-supplied icon pack directories are the only exceptions); a default that should change, changes in markwright.
@@ -110,9 +110,10 @@ Installed entries can be folded into plan.md per-section Tools blocks; not-insta
 **Shipped:**
 - v0.1.1-stabilization: the theme system with bundled base, material, and scrivener themes, plus the docs site, developer experience, and agent surface stabilization (.ai-sessions/v0.1.1-stabilization/)
 - goal-8-first-run: the first-run experience and three-column docs layout, markwright 0.3.0 integration, the config command surface, and the accessibility pass (.ai-sessions/goal-8-first-run/)
+- reference-features: every mkdocs-material reference feature in both bundled themes, the new page command, and markwright 0.5.0 with its render diagnostics [D-0003]
 
 **Upcoming:**
-- reference features: the rest of the mkdocs-material reference set in both bundled themes, the `new page` command, and markwright 0.5.0. [D-0003]
+- none
 
 **Deferred:**
 - gap cleanup: every `Known gap:` sentence in Goals that no Upcoming item covers waits here for a plan. [D-0007]
@@ -138,32 +139,32 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 
 | Feature | State | Open Work | Docs | Code |
 |---------|-------|-----------|------|------|
-| Configuration | Changed since 0.1.0 | reference features | `docs/content/reference/pages/configuration.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/config.py`, `src/bartleby/config_model.py`, `src/bartleby/config_schema.py` |
-| Scaffold | Changed since 0.1.0 | reference features | `docs/content/quickstart.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/cli.py`, `src/bartleby/scaffold/`, `src/bartleby/scaffold_blog/` |
+| Configuration | Changed since 0.1.0 | none | `docs/content/reference/pages/configuration.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/config.py`, `src/bartleby/config_model.py`, `src/bartleby/config_schema.py` |
+| Scaffold | Changed since 0.1.0 | none | `docs/content/quickstart.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/cli.py`, `src/bartleby/scaffold/`, `src/bartleby/scaffold_blog/` |
 | Content Types | Changed since 0.1.0 | none | `docs/content/reference/pages/configuration.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/content_shapes.py`, `src/bartleby/cli.py`, `src/bartleby/config.py` |
 | Content and Front Matter | Released | none | `docs/content/concepts/front-matter.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/content.py`, `src/bartleby/authors.py`, `src/bartleby/metadata.py` |
 | URLs and Assets | Released | none | `docs/content/concepts/urls.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/urls.py`, `src/bartleby/assets.py`, `src/bartleby/build.py` |
-| Markdown Pipeline | Changed since 0.1.0 | reference features | `docs/content/concepts/markdown-pipeline.md`, `docs/content/reference/pages/markdown-extensions.md` | `src/bartleby/markdown_pipeline.py`, `src/bartleby/config.py`, `src/bartleby/build.py` |
+| Markdown Pipeline | Changed since 0.1.0 | none | `docs/content/concepts/markdown-pipeline.md`, `docs/content/reference/pages/markdown-extensions.md` | `src/bartleby/markdown_pipeline.py`, `src/bartleby/config.py`, `src/bartleby/build.py` |
 | Shortcodes | Released | none | `docs/content/reference/pages/shortcodes.md`, `docs/content/concepts/customization-seams.md` | `src/bartleby/shortcodes.py`, `src/bartleby/templates.py`, `src/bartleby/build.py` |
-| Cross-References | Released | reference features | `docs/content/concepts/urls.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/crossrefs.py`, `src/bartleby/build.py`, `src/bartleby/linting.py` |
-| Navigation | Changed since 0.1.0 | reference features | `docs/content/reference/pages/configuration.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/navigation.py`, `src/bartleby/theme_loader.py`, `src/bartleby/themes/base/templates/partials/nav_macros.html` |
+| Cross-References | Changed since 0.1.0 | none | `docs/content/concepts/urls.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/crossrefs.py`, `src/bartleby/build.py`, `src/bartleby/linting.py` |
+| Navigation | Changed since 0.1.0 | none | `docs/content/reference/pages/configuration.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/navigation.py`, `src/bartleby/theme_loader.py`, `src/bartleby/themes/base/templates/partials/nav_macros.html` |
 | Taxonomies and Listings | Released | none | `docs/content/concepts/taxonomies.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/taxonomies.py`, `src/bartleby/listings.py`, `src/bartleby/pagination.py` |
 | Templates | Changed since 0.1.0 | none | `docs/content/concepts/templates.md`, `docs/content/reference/pages/template-context.md` | `src/bartleby/templates.py`, `src/bartleby/build.py`, `src/bartleby/content.py` |
 | Theme System | Unreleased | none | `docs/content/reference/pages/themes.md`, `docs/content/reference/pages/configuration.md` | `src/bartleby/theme_loader.py`, `src/bartleby/theme_compile.py`, `src/bartleby/themes/__init__.py` |
 | Bundled Themes | Unreleased | none | `docs/content/reference/pages/themes.md`, `docs/content/guides/posts/choose-and-customize-a-theme.md` | `src/bartleby/themes/base/`, `src/bartleby/themes/material/`, `src/bartleby/themes/scrivener/` |
-| Reference Features | Unreleased | reference features | `docs/content/reference/pages/markdown-extensions.md`, `docs/content/reference/pages/template-context.md` | `src/bartleby/build.py`, `src/bartleby/markdown_pipeline.py`, `src/bartleby/content.py` |
-| Icons | Changed since 0.1.0 | reference features | `docs/content/reference/pages/configuration.md`, `docs/content/reference/pages/themes.md` | `src/bartleby/icons.py`, `src/bartleby/accessibility.py`, `src/bartleby/build.py` |
+| Reference Features | Unreleased | none | `docs/content/reference/pages/markdown-extensions.md`, `docs/content/reference/pages/` (one page per feature, `admonitions.md` through `tooltips.md`) | `src/bartleby/build.py`, `src/bartleby/markdown_pipeline.py`, `src/bartleby/themes/base/static/js/` |
+| Icons | Changed since 0.1.0 | none | `docs/content/reference/pages/icons-and-emoji.md`, `docs/content/reference/pages/configuration.md` | `src/bartleby/icons.py`, `src/bartleby/markdown_pipeline.py`, `src/bartleby/themes/base/icons/` |
 | Search | Changed since 0.1.0 | none | `docs/content/reference/pages/themes.md`, `docs/content/guides/posts/write-a-theme.md` | `src/bartleby/search.py`, `src/bartleby/themes/base/static/js/search.js`, `src/bartleby/themes/base/templates/base.html` |
 | Feeds, Sitemap, and SEO | Changed since 0.1.0 | none | `docs/content/reference/pages/configuration.md`, `docs/content/reference/pages/build-pipeline.md` | `src/bartleby/feeds.py`, `src/bartleby/sitemap.py`, `src/bartleby/seo.py` |
-| Agent Surface | Changed since 0.1.0 | reference features | `docs/content/reference/pages/agent-surface.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/llm.py`, `src/bartleby/agent_surface.py`, `src/bartleby/schema_introspection.py` |
+| Agent Surface | Changed since 0.1.0 | none | `docs/content/reference/pages/agent-surface.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/llm.py`, `src/bartleby/agent_surface.py`, `src/bartleby/schema_introspection.py` |
 | Skill Generation | Released | none | `docs/content/reference/pages/agent-surface.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/skills.py`, `src/bartleby/cli.py`, `src/bartleby/config.py` |
-| Lint | Changed since 0.1.0 | reference features | `docs/content/reference/pages/cli.md`, `docs/content/guides/posts/check-accessibility-before-you-publish.md` | `src/bartleby/lint_rules.py`, `src/bartleby/linting.py`, `src/bartleby/linting_a11y.py` |
-| Accessibility | Unreleased | reference features | `docs/content/guides/posts/check-accessibility-before-you-publish.md`, `docs/content/reference/pages/markdown-extensions.md` | `src/bartleby/accessibility.py`, `src/bartleby/linting_a11y.py`, `src/bartleby/lint_rules.py` |
-| Plugins and Hooks | Released | reference features | `docs/content/reference/pages/plugin-hooks.md`, `docs/content/concepts/plugins-and-hooks.md` | `src/bartleby/plugins.py`, `src/bartleby/build.py`, `src/bartleby/server.py` |
-| Build Pipeline | Changed since 0.1.0 | reference features | `docs/content/reference/pages/build-pipeline.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/build.py`, `src/bartleby/cli.py`, `src/bartleby/config.py` |
+| Lint | Changed since 0.1.0 | none | `docs/content/reference/pages/cli.md`, `docs/content/guides/posts/check-accessibility-before-you-publish.md` | `src/bartleby/lint_rules.py`, `src/bartleby/linting.py`, `src/bartleby/linting_a11y.py` |
+| Accessibility | Unreleased | none | `docs/content/guides/posts/check-accessibility-before-you-publish.md`, `docs/content/reference/pages/markdown-extensions.md` | `src/bartleby/accessibility.py`, `src/bartleby/linting_a11y.py`, `src/bartleby/lint_rules.py` |
+| Plugins and Hooks | Changed since 0.1.0 | none | `docs/content/reference/pages/plugin-hooks.md`, `docs/content/concepts/plugins-and-hooks.md` | `src/bartleby/plugins.py`, `src/bartleby/build.py`, `src/bartleby/server.py` |
+| Build Pipeline | Changed since 0.1.0 | none | `docs/content/reference/pages/build-pipeline.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/build.py`, `src/bartleby/cli.py`, `src/bartleby/config.py` |
 | Dev Server | Changed since 0.1.0 | none | `docs/content/reference/pages/cli.md`, `docs/content/reference/pages/configuration.md` | `src/bartleby/server.py`, `src/bartleby/cli.py`, `src/bartleby/build.py` |
-| CLI and Errors | Changed since 0.1.0 | reference features | `docs/content/reference/pages/cli.md`, `docs/content/reference/pages/errors.md` | `src/bartleby/cli.py`, `src/bartleby/errors.py`, `src/bartleby/output.py` |
-| Docs Site | Unreleased | reference features | `docs/bartleby.yml`, `docs/content/index.md` | `Justfile` |
+| CLI and Errors | Changed since 0.1.0 | none | `docs/content/reference/pages/cli.md`, `docs/content/reference/pages/errors.md` | `src/bartleby/cli.py`, `src/bartleby/errors.py`, `src/bartleby/output.py` |
+| Docs Site | Unreleased | none | `docs/bartleby.yml`, `docs/content/index.md` | `tests/test_docs_reference.py`, `tests/test_linting_a11y.py`, `Justfile` |
 
 ### Rules Every Feature Follows
 
@@ -180,7 +181,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - Nothing conveys meaning by color alone: a type or a state carries an icon, a shape, or hidden text as well as a tint.
 - Every bundled theme gets the same accessibility cues, keeps the global `prefers-reduced-motion` rule, and is audited with axe-core, not by eye.
 - The docs, the scaffold content, and the feature tour pass `bartleby lint` with zero findings.
-- A bundled script, style, or font loads only on a page that uses it, from the site's own static path.
+- A bundled script, style, or font loads only on a page that uses it, from the site's own static path, and nothing Bartleby adds requests another host; an embed an author writes loads from its provider.
 
 ### Configuration
 
@@ -199,7 +200,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   - `output_dir` may not be the project directory, a directory above it, or overlap `content`, `static`, `templates`, `overrides`, `hooks`, `data`, `shortcodes`, `partials`, or a `theme.path` directory; an absolute path outside the project is allowed.
   - `plugins` takes a list (no effect on discovery) or a name-to-boolean mapping where `false` disables an installed plugin.
 - The `markwright` section has the shape of `markwright.toml` (`enable` or `disable`, `warn`, one table per extension) and is validated at load time through markwright's public config API, so a bad section fails `validate`, `config set`, `--set`, and the build with markwright's message under the `markwright` key.
-  Bartleby defaults `warn` to true and otherwise keeps markwright's option defaults.
+  Bartleby defaults `warn` to true, supplies the bundled icon pack directories, and otherwise keeps markwright's option defaults.
   A `markwright.toml` or a `[tool.markwright]` table beside `bartleby.yml` is never read, and the build warns that it is ignored.
 - `--set KEY.PATH=VALUE` (repeatable; on `build`, `validate`, `serve`, `config show`, `config get`) overrides config for one run without touching the file.
   The override is applied to the parsed file before validation, a later override of the same key wins, and missing parent mappings are created.
@@ -229,8 +230,9 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - One schema is the contract: validation, `--full-config`, `config schema`, and the configuration reference accept the same keys. [D-0005]
 - Known gap: validation is hand-written and tied to the schema only by tests, so an unknown key below the top level in the file (for example `site.bogus` or `dev_server.prot`) is accepted in silence by the loader, while the same path through `--set` or `config set` is refused; `config set site.feed '{nope: 2}'` also writes the unknown key because a section path takes any mapping.
 - Config from environment variables does not exist.
-- Planned (reference features): Bartleby supplies markwright's `icons.packs` option for the Octicons and Lucide packs, merged under any `markwright.icons.packs` entries the site sets, with `theme.icon_packs.<pack>: false` dropping a pack.
-  Today Bartleby sets no markwright option except the `warn` default.
+- Bartleby supplies markwright's `icons.packs` option for the `octicons` and `lucide` packs; a site's own `markwright.icons.packs` entries merge over the two with the site's key winning, and `theme.icon_packs.<pack>: false` drops a pack.
+  A relative directory under `markwright.icons.packs` resolves against the directory that holds `bartleby.yml`.
+  The `warn` default and these pack directories are the only markwright options Bartleby sets.
 
 ### Scaffold
 
@@ -249,17 +251,24 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - `bartleby new post TITLE [--type TYPE]` (default type `blog`) writes `<slug>.md` under `content/<type path>/` with `title`, `date` (today), `draft: true`, and a one-line body, creating the directory when missing.
   An undefined type, a disabled type, or an existing file is a usage error (exit 2).
   JSON: `path` (absolute).
-- `new site` and `new post` are the only `new` subcommands.
+- `new site`, `new post`, and `new page` are the `new` subcommands.
 - Contracts held by tests: the plain scaffold and the `--blog` scaffold build with no warnings, and both pass `bartleby lint` with zero accessibility findings in both bundled themes.
-- The scaffold README covers the quickstart, a command table, the directory layout, click-to-load embeds (`load: click` under `markwright`), adding a blog, and setting `site.url` before deploying.
+  Known gap: the lint tests run both scaffold shapes in the default theme only; no test lints a scaffold under `material`, and no issue tracks it yet.
+- The scaffold README covers the quickstart (which adds a page with `bartleby new page`), a command table, the directory layout, click-to-load embeds (`load: click` under `markwright`), adding a blog, and setting `site.url` before deploying.
 - Known gap: `new post` writes the title between double quotes without escaping, so a title that contains `"` produces front matter that does not parse.
 - Known gap: the fix hint for a disabled type in `new post` always reads `run bartleby enable blog <type>`, whatever shape the type has.
-- Planned (reference features): `bartleby new page TITLE [--dir DIR]` writes one Markdown page with front matter under `content/` (or `content/DIR/`), appends its `nav` entry through the shared config writer, and is safe to run twice.
-  Today a page is added by creating the file by hand and editing `nav`.
-- Planned (reference features): the scaffold home page and the README quickstart lead with `bartleby new page`.
-  Today both tell the author to create a Markdown file and list it in `nav`.
-- Planned (reference features): the feature tour shows every reference feature with its source beside a visible result, including an attribute-list example a reader can see.
-  Today the tour covers code blocks, text formatting, blocks and layout, standard Markdown extras, embeds, and images, and its attribute-list example has no visible styling.
+- `bartleby new page TITLE [--dir DIR]` writes `content/<slug>.md`, or `content/DIR/<slug>.md` with `--dir`, holding `title` in its front matter and a one-line body; the slug comes from the title, any title round-trips through the front matter, and the directory is created when missing.
+  - `--dir` is a relative path under `content/`; an absolute path or one that holds `..` is refused (exit 2).
+  - When `nav` is explicit and does not list the page, the command appends `- TITLE: <path>` through the shared comment-preserving config writer, after validating the edited config in memory.
+  - `nav` lists the page when an entry at any depth targets the file, or when a directory target expands into a section that holds it; a directory that is or holds a content-type path is a listing link, so a page under it gets its own entry.
+  - With no `nav`, `bartleby.yml` is left alone and the page joins the automatic navigation.
+  - A rerun with the same title leaves the existing page alone, exits 0, and appends the `nav` entry again when it is missing.
+  - Usage errors (exit 2) that write nothing: a title with no letter or digit, an existing file at the destination whose title differs or that has no title, a destination that cannot be read as UTF-8 text (a directory, for one), and a page that cannot be written (a `--dir` that names a file, for one).
+  - Text output is one line for the page and one for `nav`; `--quiet` hides it.
+    JSON: `status`, `path` (project-relative), `created`, `config`, and `nav` with `title`, `target`, and `status` (`appended`, `present`, or `automatic`).
+- The scaffold home page and the scaffold README quickstart lead with `bartleby new page`.
+- The feature tour has one section per reference feature, in alphabetical order by feature name (Admonitions through Tooltips), followed by Embeds and Not Shown Here.
+  Each feature shows its source beside a visible result, and the attribute-list example is a link styled as a button.
 
 ### Content Types
 
@@ -356,7 +365,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 ### Markdown Pipeline
 
 - Rendering is Python-Markdown with output format `html`; one renderer per build renders every page body, every excerpt, and every listing intro.
-- Dependency floors in pyproject.toml are `markwright>=0.3.0`, `markdown>=3.4`, and `pymdown-extensions>=11.0.1`; the lock and the installed environment hold markwright 0.3.0, markdown 3.10.2, and pymdown-extensions 12.2.
+- Dependency floors in pyproject.toml are `markwright>=0.5.0`, `markdown>=3.11.1`, and `pymdown-extensions>=11.0.1`; the lock holds markwright 0.5.0, markdown 3.11.5, and pymdown-extensions 12.2.
 - Load order is fixed: the markwright extensions, the bundled pymdownx and Python-Markdown extensions, any extra names from `markdown_extensions`, then Bartleby's accessibility pass last.
   The order keeps the `markwright.fence` preprocessor (priority 40) ahead of `pymdownx.superfences` (priority 25), with the fence postprocessor injecting labels after superfences writes its HTML.
 - Bundled extensions, always loaded:
@@ -369,25 +378,25 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   No setting removes a bundled pymdownx or Python-Markdown extension.
 - The `markwright:` section (mapping, default `{}`) has the shape of a `markwright.toml`: `enable` or `disable` (not both), `warn`, and one option table per extension.
   markwright validates it at config load through its public config API (`config_from_mapping`, `selected_extensions`, `extension_configs`), and a rejected section is a `ConfigError` under the `markwright` key path for `validate`, `config set`, `--set`, and the build.
-  Bartleby loads whatever markwright selects; with no section that is all eight extensions of markwright 0.3.0: `fence`, `highlight`, `youtube`, `codepen`, `twitter`, `instagram`, `slideshow`, `image_compare`.
-- Bartleby keeps markwright's option defaults; the one default it changes is `warn`, which is `true` unless the section sets it.
+  Bartleby loads whatever markwright selects; with no section that is all fifteen extensions of markwright 0.5.0: `youtube`, `slideshow`, `image_compare`, `codepen`, `twitter`, `instagram`, `fence`, `highlight`, `button`, `lightbox`, `mermaid`, `icons`, `grid`, `annotate`, `tabs`.
+- Bartleby keeps markwright's option defaults with two exceptions: `warn` is `true` unless the section sets it, and `icons.packs` gets the bundled pack directories.
   Each distinct markwright `ConfigWarning` is logged once as a build warning.
 - Only `bartleby.yml` counts: a `markwright.toml` or a `[tool.markwright]` table in `pyproject.toml` beside the config is ignored, and the build logs one warning that names it.
 - Embeds load eagerly by default; a site opts in to click-to-load with `load: click` in an embed's option table (`lazy` is YouTube only).
   markwright emits the preview markup (`.mw-embed` with `data-mw-load="click"`, `data-mw-version`, `data-mw-embed`, `data-mw-script`, a `template.mw-embed-content`, and a `button.mw-embed-load`) and ships no script or CSS.
   The `base` theme ships `js/click_to_load.js` and `css/click_to_load.css`, linked only on a page whose body holds `data-mw-load="click"`; the script swaps the preview for the live markup on click, injects each provider script once per page, calls the provider's processor, and leaves any markup version other than `1` alone.
-- Fence environment warning: when `warn` is on, `markwright.fence` is selected, and `fence.allowed_environments` is set, the build logs one warning per disallowed name per page (`<page>: [environment NAME] is not in markwright.fence.allowed_environments and stays as text (fix: ...)`).
-  The directive stays in the code block as text, the build still succeeds in every mode, and `markwright.warn: false` silences the warning.
+- Render diagnostics: when `warn` is on, each diagnostic markwright records while it renders a page body is one build warning, printed as `<source path>:<file line>: <message> (fix: <hint>)`.
+  - The reasons with their own message and hint are `unclosed`, `stray-closer`, `card-outside-grid`, `disallowed-environment`, `no-target`, `malformed-marker`, and `unmatched-marker`; any other reason names the directive and the reason, and its hint points at markwright's docs.
+  - The file line counts the front matter; it is dropped when markwright gives no line, when `on_page_read_source` replaced the source, or when a shortcode or an `on_page_markdown` hook changed the page's line count.
+  - Each `[environment NAME]` directive outside `markwright.fence.allowed_environments` is one warning (`[environment NAME] is not in markwright.fence.allowed_environments and stays in the code block`), so a name written twice on a page warns twice; the directive stays in the code block.
+  - A diagnostic is a warning in every mode, `--strict` included; `markwright.warn: false` silences all of them; `lint` and `export --include-html` print the same lines.
+  - The report is markwright's own, read through its public API; Bartleby walks no fenced blocks itself.
 - Per-page render order: the `on_page_read_source` hook may replace the source, shortcodes expand, `on_page_markdown` runs, the body renders, `on_page_content` runs; `page.toc` holds the renderer's TOC tokens for every theme.
   `bartleby lint` and `export --include-html` render through the same path as the build, so they read the HTML the built page embeds.
-- Planned (reference features): the floors rise to `markwright>=0.5.0` and `markdown>=3.11.1`, and the default set grows to fifteen markwright extensions (adding `button`, `lightbox`, `mermaid`, `icons`, `grid`, `annotate`, `tabs`), with one test per HTML contract the themes style or script.
-  Today the lock holds markwright 0.3.0 and none of those seven directives render.
-- Planned (reference features): consecutive `[tab NAME]` ... `[/tab]` blocks render as one tab set with the `pymdownx.tabbed` alternate-style classes plus `mw-tabs`.
-  Today content tabs come only from the `pymdownx.tabbed` `===` syntax.
-- Planned (reference features): Bartleby supplies `markwright.icons.packs` for the `octicons` and `lucide` packs so `:PACK-NAME:` shortcodes render inline SVG, with a site's own `packs` entries merged over the two defaults and relative directories resolved against the config file's directory.
-  Today `icons.packs` is not set and no icon shortcode renders.
-- Planned (reference features): markwright's render diagnostics (reasons `unclosed`, `stray-closer`, `card-outside-grid`, `disallowed-environment`, `malformed-marker`, `no-target`, `unmatched-marker`) are logged as labeled build warnings with the file, the line when it maps to the source, and a fix hint; they stay warnings under `--strict`, `markwright.warn: false` silences all of them, and `lint` and `export --include-html` print the same lines.
-  Today the only such report is the fence environment warning, produced by Bartleby's own walk over fenced blocks through a private markwright module, with no line number.
+- `tests/test_markwright_contracts.py` pins the HTML hooks of the seven extensions added at markwright 0.5.0 (`button`, `lightbox`, `mermaid`, `grid`, `annotate`, `tabs`, `icons`); the contracts of the other eight are covered in `tests/test_markdown_pipeline.py` and `tests/test_markwright_config.py`.
+- Consecutive `[tab NAME]` ... `[/tab]` blocks render as one tab set with the `pymdownx.tabbed` alternate-style classes plus `mw-tabs`; the `pymdownx.tabbed` `===` syntax renders the same set markup without `mw-tabs`.
+- Bartleby supplies `markwright.icons.packs` for the `octicons` and `lucide` packs, so `:octicons-NAME-SIZE:` and `:lucide-NAME:` shortcodes render inline SVG; a site's own `packs` entries merge over the two defaults, and a relative directory resolves against the config file's directory.
+- A `mermaid` fence at column 0 or indented under a list item renders as `pre.mermaid`; one inside a block quote stays a highlighted code block.
 - `pymdownx.highlight` has the bundled options `anchor_linenums: true`, `line_spans: __span`, and `linenums_style: pymdownx-inline`, so a numbered code block is a `pre > code` with linked line numbers.
   A site override `linenums_style: table` wins, keeps `anchor_linenums`, and renders `table.highlighttable`.
 - Known gap: a `markdown_extensions` entry in mkdocs shape (a mapping keyed by the extension name, such as `- toc: {permalink: true}`) is ignored with no error and no warning, because only the `name` and `config` keys are read.
@@ -426,8 +435,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - `--strict` turns unresolved links into a failed build, with one labeled `strict mode: unresolved cross-reference` error per link.
 - `bartleby validate` reports unresolved links as errors, and `bartleby lint` reports them through the `broken-crossref` rule.
 - Fragments are not checked against the target page's headings.
-- Planned (reference features): a markwright `[button URL TEXT]` whose URL is a `.md` path is rewritten to the page's output URL, and a button to a missing `.md` file is reported as a broken cross-reference.
-  Today the `button` directive does not render.
+- A markwright `[button URL TEXT]` whose URL is a `.md` path is rewritten to the page's output URL, and a button to a missing `.md` file is an unresolved link like any other.
 - Known gap: text that looks like `href="x.md"` inside an inline code span is treated as a link: it is rewritten when the target exists and reported as unresolved when it does not (fenced code is unaffected because Pygments escapes the quotes).
 
 ### Navigation
@@ -454,8 +462,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   - `nav.toc-fold`: when the page has headings and the sidebar tree holds the page, the headings print under the page's own sidebar entry and the right-hand table of contents column goes away; other pages keep the right column.
   - Under `nav.tabs` with `nav.section-index`, the sidebar title links to the index page and carries that page's folded headings.
 - Feature names are Bartleby-native; an mkdocs-material name such as `navigation.tabs` is a config error whose hint gives the native name.
-- Planned (reference features): `bartleby new page <title> [--dir DIR]` writes a page with front matter under `content/` and appends its `nav` entry through the comment-preserving config writer, without duplicating the entry on a second run.
-  Today `new site` and `new post` are the only `new` commands, and a `nav` entry is added by hand.
+- `bartleby new page` (see Scaffold) appends a `nav` entry for the page it writes only when `nav` is explicit and does not already list the page; with automatic navigation it leaves `bartleby.yml` alone.
 - Known gap: an explicit `nav` target that names a `.md` file that does not exist becomes a link to `/<path without .md>/` with no warning, so a typo ships a dead link.
 - Known gap: an external URL as a `nav` target is not supported; `https://example.org/x` becomes the link `/https://example.org/x/`.
 
@@ -563,8 +570,8 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - Three themes ship under `src/bartleby/themes/`: `base`, `material`, and `scrivener`.
   `scrivener` is the default for new sites and for the docs site.
 - `base` has no visual opinion, no Tailwind sources, and declares no features.
-  It owns `base.html` (blocks `head_extra`, `header`, `nav`, `sidebar`, `content`, `toc`, `footer`, `scripts`), `page.html`, `404.html`, `defaults/list.html`, `defaults/post.html`, and the partials `seo_meta.html`, `jsonld.html`, `logo.html`, `header.html`, `footer.html`, `color_mode_toggle.html`, `section_nav.html`, `nav_macros.html` (`holds`, `first_url`), and `toc_macros.html` (`entries`, `tracker`).
-  It owns every shared script and vendored asset: Alpine, HTMX, lunr, `search.js`, the click-to-load script and stylesheet, KaTeX, tablesort with `tables.js`, `tooltips.js`, and the icon files.
+  It owns `base.html` (blocks `head_extra`, `header`, `nav`, `sidebar`, `content`, `toc`, `footer`, `scripts`), `page.html`, `404.html`, `defaults/list.html`, `defaults/post.html`, and the partials `seo_meta.html`, `jsonld.html`, `logo.html`, `header.html`, `footer.html`, `color_mode_toggle.html`, `lightbox.html`, `section_nav.html`, `nav_macros.html` (`holds`, `first_url`), and `toc_macros.html` (`entries`, `tracker`).
+  It owns every shared script and vendored asset: Alpine, HTMX, lunr, `search.js`, the click-to-load script and stylesheet, KaTeX with `math.js`, tablesort with `tables.js`, `floating.js`, `tooltips.js`, `annotations.js`, `code_lines.js`, `linked_tabs.js`, Mermaid with `mermaid_init.js`, `lightbox.js`, and the icon files.
   `base.html` also owns the `/css/main.css` link, the feed and Markdown alternate links, the inline `.visually-hidden` and `.skip-link` rules, the skip link, the `lang` attribute, and the color mode pre-paint script.
 - `material` extends `base`, declares all nine features, and follows the look and layout of mkdocs-material (a colored header bar, tabs under it, a left section sidebar, a right table of contents); the markup and CSS are Bartleby's own, not a copy.
 - `scrivener` extends `base`, declares all nine features, and is Bartleby's own identity: the system sans stack, neutral colors, one accent used for links, the current place, and fence labels, a 2px radius, and a 66ch reading column.
@@ -588,70 +595,68 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   The only `border-left` rules in the theme CSS are navigation.
 - Both themes style the five fence environments `environment-local`, `environment-second`, `environment-third`, `environment-fourth`, and `environment-fifth` with one hue each as a wash, and print the name through `pre.environment-<name>::before` as a tab welded to the block's top-right edge, outside the code area; the block reserves a top band and the Copy button shifts left to clear the tab.
   Known gap: an environment name outside those five gets the hidden "Environment NAME." text but no tint and no tab, because the tab text is a per-name CSS rule.
-- Both themes style every class hook markwright 0.3.0 emits: `code-label`, `secondary-code-label`, `prefixed`, `command`, `super_user`, `custom_prefix`, `line_numbers`, `highlight`, the embeds `youtube`, `codepen`, `twitter`, and `instagram`, `slideshow` with `slides` and `action`, `image-compare` with `image-left`, `image-right`, `control`, and `control-arrow`, and the click-to-load hooks `mw-embed`, `mw-embed-preview`, `mw-embed-provider`, `mw-embed-load`, `mw-embed-link`, and `mw-embed-live`.
-- Both themes style the extension output that has no template: admonitions and `details` by type with `.admonition-icon`, content tabs (up to ten tabs in a set), task lists, Critic Markup, math blocks, Pygments tokens, `th.sortable`, `.tooltip`, and the search classes.
+- Both themes style every class hook markwright 0.5.0 emits: `code-label`, `secondary-code-label`, `prefixed`, `command`, `super_user`, `custom_prefix`, `line_numbers`, `highlight`, the embeds `youtube`, `codepen`, `twitter`, and `instagram`, `slideshow` with `slides` and `action`, `image-compare` with `image-left`, `image-right`, `control`, and `control-arrow`, and the click-to-load hooks `mw-embed`, `mw-embed-preview`, `mw-embed-provider`, `mw-embed-load`, `mw-embed-link`, and `mw-embed-live`, the buttons `mw-button` and `mw-button-primary`, the grids `mw-grid`, `mw-grid-cards`, `mw-grid-cols-1` through `mw-grid-cols-6`, and `mw-card`, the icon `mw-icon`, the annotations `mw-annotations` and `mw-annotation`, the diagram `pre.mermaid`, and the lightbox `mw-lightbox`; a `mw-tabs` set takes the content tab styling.
+- Both themes style the extension output that has no template: admonitions and `details` by type with `.admonition-icon`, content tabs (up to ten tabs in a set), task lists, Critic Markup, math blocks, aligned images and captioned figures, Pygments tokens, `th.sortable`, `.tooltip`, and the search classes.
 - Click-to-load is markup in markwright and behavior in Bartleby: `base` ships `click_to_load.js` and `click_to_load.css`, and `base.html` includes them only on a page whose body, listing intro, or printed excerpts hold `data-mw-load="click"`.
   The script follows markwright's preview contract version 1, leaves an unknown `data-mw-version` alone, swaps the preview for the live markup on click, injects each provider script once per page, and uses no Alpine.
   Embeds load eagerly by default; a site opts in with `load: click` per embed in the `markwright:` section.
 - `content.code.copy` adds a Copy button to each `pre > code` through each theme's `partials/code_copy.html`; no button appears where the async clipboard API is missing.
-- `nav.back-to-top` renders each theme's `partials/back_to_top.html`: a real link to `#` that appears after 400px of scroll and scrolls without animation under `prefers-reduced-motion`.
+- `nav.back-to-top` renders each theme's `partials/back_to_top.html`, which `base.html` includes as the last element inside `main`, so the link sits in the main landmark: a real link to `#` that appears after 400px of scroll and scrolls without animation under `prefers-reduced-motion`.
 - `theme.logo` and `theme.favicon` render in all three themes; the `logo.height` token defaults to `1.75rem` in `material` and `2rem` in `scrivener`.
 - Tests that need `material` name it through `tests/theme_helpers.py::material_theme()`, since the default is `scrivener`.
 
 ### Reference Features
 
-- The target is that every feature on the mkdocs-material reference renders in both bundled themes: admonitions, annotations, buttons, code blocks, content tabs, data tables, diagrams, footnotes, formatting, grids, icons and emoji, images, lists, math, and tooltips.
+- Every feature on the mkdocs-material reference renders in both bundled themes: admonitions, annotations, buttons, code blocks, content tabs, data tables, diagrams, footnotes, formatting, grids, icons and emoji, images, lists, math, and tooltips.
 - The ownership split is fixed: markwright owns the authoring syntax and the HTML contract for each feature, and Bartleby owns the CSS, the scripts, and the bundled assets.
-  Bartleby never changes markwright or reimplements its syntax, and it stays on markwright's option defaults.
-- Bartleby requires `markwright>=0.3.0` and loads its eight extensions (`fence`, `highlight`, `youtube`, `codepen`, `twitter`, `instagram`, `slideshow`, `image_compare`).
-  Planned (reference features): Bartleby requires markwright 0.5.0 and `markdown>=3.11.1` and loads fifteen markwright extensions, adding `button`, `lightbox`, `mermaid`, `icons`, `grid`, `annotate`, and `tabs`, with one test per HTML contract the themes style.
-- Rendered today from stock markup in both themes: admonitions, code blocks with labels, environments, prefixes, and `hl_lines`, content tabs (`pymdownx.tabbed`, alternate style), data tables, footnotes, formatting (mark, caret, tilde, keys, Critic Markup, smart symbols), lists (task lists, definition lists), emoji as characters (twemoji index, `to_alt`), math, and tooltips.
+  Bartleby never changes markwright or reimplements its syntax, and it stays on markwright's option defaults apart from `warn` and the icon pack directories.
+- Bartleby requires `markwright>=0.5.0` and `markdown>=3.11.1` and loads markwright's fifteen extensions (`fence`, `highlight`, `youtube`, `codepen`, `twitter`, `instagram`, `slideshow`, `image_compare`, `button`, `lightbox`, `mermaid`, `icons`, `grid`, `annotate`, `tabs`), with the HTML hooks of the seven added at 0.5.0 pinned in `tests/test_markwright_contracts.py`.
+- Rendered from stock markup in both themes: admonitions, code blocks with labels, environments, prefixes, and `hl_lines`, content tabs (`pymdownx.tabbed`, alternate style), data tables, footnotes, formatting (mark, caret, tilde, keys, Critic Markup, smart symbols), lists (task lists, definition lists), emoji as characters (twemoji index, `to_alt`), math, and tooltips.
 - No page fetches a bundled asset from a CDN: every script, stylesheet, and font Bartleby adds is vendored in `base`, credited in `ACKNOWLEDGMENTS.md` with its license, and served from the site's own static path.
-  Embeds an author writes (YouTube, CodePen, Twitter, Instagram) are the only off-site requests.
+  Embeds an author writes (YouTube, CodePen, Twitter, Instagram) are the only off-site requests: each loads from its provider, eagerly by default, the scaffold tour's embeds included, and `load: click` holds one back until the reader clicks.
 - Assets load per page through usage flags: the build sets `page.asset_usage` from each page's rendered body HTML, and `base.html` includes a bundled asset only when the matching flag is true.
-  The flags are `uses_math` (the body holds an `arithmatex` element), `uses_tables` (the body holds a `<table` that is not a numbered code block's `<table class="highlighttable">`), `uses_tooltips` (the body holds `<abbr `, `class="footnote-ref"`, or an `<a>` with its own `title`; a `data-title` does not count), and `uses_code_lines` (the body holds `data-linenos`, which only a numbered code block carries).
+  The flags are `uses_math` (an opening `<span class="arithmatex">` or `<div class="arithmatex">` tag), `uses_tables` (a `<table` that is not a numbered code block's `<table class="highlighttable">`), `uses_tooltips` (`<abbr `, an `<a>` tag with `class="footnote-ref"`, or an `<a>` tag with its own `title`; a `data-title` does not count), `uses_code_lines` (a `<span>` tag with `data-linenos=`, which only a numbered code block carries), `uses_tabs` (a `<div>` tag whose class starts with `tabbed-set`), `uses_annotations` (an `<ol>` tag with `class="mw-annotations"`), `uses_mermaid` (`<pre class="mermaid">`), and `uses_lightbox` (an `<a>` tag with `class="mw-lightbox"`).
+  A flag matches the element's opening tag, never the bare class or attribute name, so prose or a code span that names the markup loads nothing.
   One flag-to-predicate map is the single extension point; a new feature adds a flag there, never a second HTML scan.
   Every vendored file is copied to every site's output; only the tags are per page.
 - Math: `base` bundles KaTeX 0.16.11 (`css/katex.min.css`, `js/katex.min.js`, `js/katex-auto-render.min.js`, `js/math.js`, and 20 woff2 fonts in `css/fonts/`), which typesets each `.arithmatex` element with the delimiters `\(...\)` and `\[...\]` that `pymdownx.arithmatex` emits in `generic` mode.
   A math block is centered and scrolls sideways when wider than the column.
-- Data tables: `base` bundles tablesort (`js/tablesort.min.js`) and `js/tables.js`, which attaches it to each table that has a `thead` and is not `.highlighttable`, gives each sortable header the class `sortable`, `tabindex="0"`, Enter and Space operation, and a seeded and restored `aria-sort="none"`, and skips a header with `data-sort-method="none"`.
+- Data tables: `base` bundles tablesort (`js/tablesort.min.js`, the build whose header reads v5.2.1, as shipped in the npm `tablesort@5.3.0` package) and `js/tables.js`, which attaches it to each table that has a `thead` and is not `.highlighttable`, gives each sortable header the class `sortable`, `tabindex="0"`, Enter and Space operation, and a seeded and restored `aria-sort="none"`, and skips a header with `data-sort-method="none"`.
   Both themes show the sort state with a shape glyph and `aria-sort`, never color alone.
-- Tooltips: `base` bundles `js/tooltips.js`, which appends one shared `role="tooltip"` element (id `bartleby-tooltip`, class `tooltip`) inside `main#main-content` and shows it for an `abbr` with a title, a link with a title (except `a.footnote-backref`), or a footnote reference, on hover and on focus.
+- Tooltips: `base` bundles `js/tooltips.js`, which appends one shared `role="tooltip"` element (id `bartleby-tooltip`, class `tooltip`) inside `main#main-content`, places it with the shared positioner `js/floating.js` (`window.bartlebyPositionFloating`, loaded before `tooltips.js` and `annotations.js` on a page that uses either), and shows it for an `abbr` with a title, a link with a title (except `a.footnote-backref`), or a footnote reference, on hover and on focus.
   Escape dismisses it, the pointer can rest on it, the trigger's `title` is parked in the script-owned `data-bartleby-title` while shown and restored on hide along with `aria-describedby`, and an author's own `data-title` is never touched.
   With JavaScript off the native title and the footnote link still work.
-- Buttons and card grids render today only through class names an author attaches: `.md-button`, `.md-button--primary`, and `.grid.cards` are styled in both themes.
-  Those class names stay a supported authoring path beside the markwright contracts. [D-0011]
-  Planned (reference features): markwright's `[button ...]` contract (`a.mw-button`, `mw-button-primary`) and its grid and card contract (`mw-grid`, `mw-grid-cards`, `mw-grid-cols-1` through `mw-grid-cols-6`, `mw-card`) are styled in both themes, with no colored left rule on cards.
-  Today those directives print as plain text.
+- Buttons and card grids: markwright's `[button ...]` contract (`a.mw-button`, `mw-button-primary`) and its grid and card contract (`mw-grid`, `mw-grid-cards`, `mw-grid-cols-1` through `mw-grid-cols-6`, `mw-card`) are styled in both themes, with no colored left rule on cards.
+  One `[button ...]` directive goes on a line: two on one line render as a single button whose text holds the second directive.
+  The class names an author attaches through an attribute list (`.md-button`, `.md-button--primary`, and `.grid.cards`) are styled in both themes and stay a supported authoring path beside the markwright contracts. [D-0011]
 - Code line selection: a numbered code block renders with no layout table, and each line number is a link named "Line N".
   `base` bundles `js/code_lines.js`, loaded through the `uses_code_lines` flag: a click selects a line, shift-click extends to a range, the selection is written to the URL hash as `#__codelineno-B-N` or `#__codelineno-B-N:M`, and a page opened with such a hash selects the lines and scrolls the first into view.
   A selected line carries `is-selected` and `aria-current`, and both themes mark it with a tint, a bold number, and a gutter glyph.
   With JavaScript off the line links still jump to the line.
   The line anchors of an unnumbered block have no `href`, so they add no Tab stops.
-- Planned (reference features): same-labeled content tabs switch together across a page through a `uses_tabs` flag and a `base` script that selects by class and label text, with no storage.
-  markwright's `[tab NAME]` sets take the existing `.tabbed-set` styling and link with `pymdownx.tabbed` sets by label.
-  Today each tab set switches alone and `[tab NAME]` prints as text.
-- Planned (reference features): an image with `align=left` or `align=right` floats and drops the float at phone width, and a captioned `figure` centers with a muted `figcaption`.
-  Today `attr_list` emits `<img align="left">` and neither theme has a rule for it.
-- Planned (reference features): annotations (`[annotate]`, `mw-annotated`, `ol.mw-annotations`, `a.mw-annotation`) open in a popover from `base` through a `uses_annotations` flag, stay plain in-page links with JavaScript off and in print, and stay out of copied code.
-  Today `[annotate]` prints as text.
-- Planned (reference features): a `mermaid` fence renders as a diagram with a vendored Mermaid build in `base`, loaded through a `uses_mermaid` flag, following the color mode.
-  Today a `mermaid` fence renders as a highlighted code block.
-  Planned (reference features): `[lightbox URL ALT]` opens the image in a `<dialog>` from `base` through a `uses_lightbox` flag, and without the script the link opens the image file.
-- Planned (reference features): inline icon shortcodes (`:octicons-NAME-SIZE:`, `:lucide-NAME:`) render as `span.mw-icon` with the size classes `lg`, `xl`, `xxl`, and `middle`.
-  Today such a shortcode prints as text, and only emoji shortcodes resolve.
-- Planned (reference features): the feature tour shows all fifteen features with source beside a visible result, the docs get one reference page per feature, and tests prove that no built page references an external host and that each asset loads only where its flag is set.
+- Linked content tabs: `base` bundles `js/linked_tabs.js`, loaded through the `uses_tabs` flag; picking a tab picks the tab with the same label text in every other set on the page, selecting by class and label text, with no storage.
+  markwright's `[tab NAME]` sets take the `.tabbed-set` styling and link with `pymdownx.tabbed` sets by label.
+- Images: an image with `align=left` or `align=right` floats at up to half the column and drops the float below 40rem, and a captioned `figure` centers with a muted `figcaption`.
+- Annotations: markwright's `[annotate]` output (`mw-annotated`, `ol.mw-annotations`, `a.mw-annotation`) opens in a popover from `base`'s `js/annotations.js`, loaded through the `uses_annotations` flag and placed by `floating.js`.
+  A click, a tap, or Enter on a marker opens its note; there is no hover or focus preview; Escape closes the top note and returns focus to its marker; a nested annotation opens above its parent.
+  With JavaScript off and in print the markers stay plain in-page links to the numbered list, and the Copy button leaves the markers out of copied code.
+- Diagrams: a `mermaid` fence at column 0 or indented under a list item renders as `pre.mermaid`, drawn by the Mermaid 13.0.0 build vendored in `base` (`js/mermaid.min.js`) with `js/mermaid_init.js`, both loaded through the `uses_mermaid` flag.
+  The diagram follows the color mode and is drawn again when the reader switches it; a diagram block carries no environment tab.
+  A `mermaid` fence inside a block quote stays a highlighted code block.
+- Lightbox: `[lightbox URL ALT]` renders the image inside `a.mw-lightbox`, and `js/lightbox.js`, loaded through the `uses_lightbox` flag, opens the image in the `<dialog>` from `base`'s `partials/lightbox.html`, which `base.html` includes inside `main` only on such a page.
+  A modified click keeps the link's own behavior, and without the script the link opens the image file.
+- Inline icon shortcodes (`:octicons-NAME-SIZE:`, `:lucide-NAME:`) render as an `aria-hidden` `span.mw-icon` around the inline SVG, and both themes style the size classes `lg`, `xl`, `xxl`, and `middle`, which an author attaches with an attribute list.
+- The feature tour shows all fifteen features with source beside a visible result, and the docs have one reference page per feature.
+  Acceptance tests build the plain scaffold, the `--blog` scaffold, and the docs in both themes and hold three things: the build logs no warning, no built page or stylesheet requests another host apart from an author's embed, and each bundle loads exactly on the pages whose content uses it.
 - Known gap: usage flags read only a page's own body, so a listing or taxonomy term page that prints an excerpt holding math, a data table, an abbreviation, or a titled link does not load KaTeX, tablesort, or the tooltip script, and the math shows as raw TeX there.
-- Known gap: the vendored tablesort identifies itself as v5.2.1 in its header and is credited as 5.2.1, while `ACKNOWLEDGMENTS.md` says the file comes from the npm `tablesort@5.3.0` tarball, so the credited version names the build header and not the package release.
-- Known gap: `docs/content/reference/pages/markdown-extensions.md` says "Bartleby ships no math renderer", which is false; the docs name tablesort and the tooltip script nowhere, and `template-context.md` documents `uses_math` only, not `uses_tables` or `uses_tooltips`.
+- Known gap: `docs/content/reference/pages/template-context.md` documents `uses_math` only, not the other seven flags.
 
 ### Icons
 
 - Icon files live in a theme's `icons/` directory, one subdirectory per pack, and only `base` ships any.
-- Four packs ship, each a small subset: `octicons` (15 files in `icons/octicons/`), `material` (10 files in `icons/material/`), `fontawesome` (5 files in `icons/fontawesome-brands/`), and `simple` (4 files in `icons/simple/`).
-- No Lucide pack ships, and `lucide` is not a pack key.
-  The only Lucide-derived drawing is the sun in the color mode switch, which is inline in `base`'s `partials/color_mode_toggle.html`.
-- An icon name is the pack prefix plus the file stem: `material-account`, `octicons-alert-16`, `simple-python`, and `fontawesome-github` or `fontawesome-brands-github`.
+- Five packs ship: two full sets, `octicons` (788 files in `icons/octicons/`) and `lucide` (2,537 files in `icons/lucide/`), and three small subsets, `material` (10 files in `icons/material/`), `fontawesome` (5 files in `icons/fontawesome-brands/`), and `simple` (4 files in `icons/simple/`).
+- The sun in the color mode switch is a separate Lucide-derived drawing, inline in `base`'s `partials/color_mode_toggle.html`.
+- An icon name is the pack prefix plus the file stem: `material-account`, `octicons-alert-16`, `lucide-sun`, `simple-python`, and `fontawesome-github` or `fontawesome-brands-github`.
   Octicon file names carry the size.
 - Resolution walks the theme chain's `icons/` directories leaf-first, so a theme overrides one glyph by shipping a file of the same name, such as `icons/octicons/alert-16.svg`, without replacing the pack.
 - `theme.icon_packs` maps a pack key to a flag; every pack is on by default and the config merges over that default.
@@ -661,14 +666,13 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - Theme templates draw their own icons as inline SVG; no bundled template references an icon file.
 - Tree-shaking: the build scans the rendered HTML and every theme and project template for `icon-<name>` references and copies only the icons they name to `icons/<pack-directory>/<file>.svg` in the output; an unreferenced pack contributes no files.
 - Every bundled icon pack and every template with an inline drawn path is credited in `ACKNOWLEDGMENTS.md`, and a test fails when one is missing.
-- Planned (reference features): `base` vendors the full Octicons and Lucide sets, `lucide` becomes a pack key, and the shortcodes `:octicons-NAME-SIZE:` and `:lucide-NAME:` render as inline SVG in `span.mw-icon`, with each pack resolving to the root-most chain directory that holds it.
-  Today no inline icon syntax exists.
-- Planned (reference features): a site adds its own shortcode packs under `markwright.icons.packs`, merged over the two defaults, with a relative directory resolved against the directory that holds `bartleby.yml`; `theme.icon_packs.<pack>: false` drops a pack from the shortcode defaults.
+- Shortcodes: `:octicons-NAME-SIZE:` and `:lucide-NAME:` render as inline SVG in `span.mw-icon`, through the `packs` option Bartleby supplies to `markwright.icons`; `octicons` and `lucide` are the only packs with a shortcode prefix.
+  Each of the two packs resolves to the root-most directory in the theme chain that holds it, so a child theme that ships one glyph keeps the full set for shortcodes.
+- A site adds its own shortcode packs under `markwright.icons.packs`, merged over the two defaults with the site's key winning, and a relative directory resolves against the directory that holds `bartleby.yml`; `theme.icon_packs.<pack>: false` drops a pack from the shortcode defaults.
 - Rejected for now: shortcode prefixes and full bundled sets for Material Design Icons, FontAwesome, and Simple Icons.
   The few files already under `icons/material/`, `icons/fontawesome-brands/`, and `icons/simple/` stay as they are.
-- Known gap: no authoring syntax, template helper, or theme CSS displays an icon file, and the docs do not say how to use one, so the tree-shaker copies nothing for the scaffold or the docs site and a built site has no `icons/` directory.
+- Known gap: the icon shortcodes inline their SVG, and no authoring syntax, template helper, or theme CSS references an icon file through an `icon-<name>` class, so the tree-shaker copies nothing for the scaffold or the docs site and a built site has no `icons/` directory.
 - Known gap: `theme.icon_packs.octicons: false` does not remove the admonition icons, because the accessibility pass resolves against the default pack flags and not the site's.
-- Known gap: the config error hint for `theme.icon_packs` gives `lucide: true` as its example, a pack that does not exist.
 
 ### Search
 
@@ -747,7 +751,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - `bartleby render PATH [--format {html,markdown,metadata}]` (default `html`): renders one page and never writes output. `markdown` is the source after shortcodes; `metadata` is the parsed front matter. JSON always carries `path`, `url`, `metadata`, `word_count`, `read_time_minutes`, and `warnings` (broken cross-references, code `broken-crossref`), plus `html` or `markdown`. A missing page or a shortcode error exits 2.
 - `bartleby export [--format {jsonl,json,csv}] [--type TYPE] [--include-content] [--include-html] [--file FILE]` (default `jsonl`): one record per published page with `path`, root-relative `url`, `type`, `title`, `date`, `word_count`, plus `description`, `authors`, and one key per taxonomy when present. `--include-content` adds `content`; `--include-html` adds `html` from the build's own render phase, so plugin hooks run. CSV columns are fixed: `path,url,type,title,date,authors,tags,word_count`, lists joined with commas. `--file` writes the payload and prints `wrote FILE`. An unknown `--type` exits 2. The payload format comes from `--format`; `--output json` does not wrap it.
 - All commands above take the global flags. The static files use absolute URLs; the CLI commands return root-relative URLs.
-- Planned (reference features): `export --include-html` prints markwright's render diagnostics as the same labeled warnings the build prints.
+- `export --include-html` prints markwright's render diagnostics on stderr as the same labeled warnings the build prints.
 - Known gap: with `ai.markdown_variants: false`, `llms.txt` entries and every `md_url` in `content-index.json` still point at `index.md` files the build does not write; `schema.json` lists `resources.llms_txt` when `ai.llms_txt` is off.
 - Known gap: `bartleby render` has its own render path: it runs no plugin hooks, passes no `build` value to shortcodes, and resolves no theme icon overrides, so its HTML can differ from the body the build, `lint`, and `export --include-html` produce.
 - Known gap: `content list --type <unknown>` returns an empty list and exits 0, while `export --type <unknown>` exits 2; the errors for `schema <unknown>`, `content get <missing>`, and `render <missing>` carry no fix hint.
@@ -794,7 +798,8 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - `--list-rules` prints every rule as `id  severity  description (fix: hint)`, or `{rules: [{id, severity, description, hint}]}` as JSON, and needs no `bartleby.yml`.
 - One rule table is the source for `--list-rules`, the rule table in cli.md (pinned by a test), and the "Lint rules" section of the generated review skill. A new rule needs a row in the table, a test, and a row in cli.md.
 - Tests hold the docs site at zero findings and both scaffold shapes (plain and `--blog`) at zero accessibility findings.
-- Planned (reference features): `lint` prints markwright's render diagnostics as the same labeled warnings the build prints, and acceptance tests hold the feature tour in both scaffold shapes and the docs at zero findings as the reference features land.
+- `lint` prints markwright's render diagnostics on stderr as the same labeled warnings the build prints; they are log lines, not findings.
+- The end-to-end smoke test scaffolds a site, checks the built tour for every reference feature's markup, and holds `bartleby lint` at zero findings.
 - Known gap: there is no `--fix` flag; `fixable` is `false` on every finding.
 - Known gap: `lint` fires plugin hooks with `on_startup("lint")`, and plugin-hooks.md documents hooks only for `build` and `export --include-html`.
 
@@ -820,10 +825,9 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   Every finding prints a fix, and the rules list through `--list-rules` and the generated review skill.
 - The plain scaffold, the `--blog` scaffold, and the docs site hold at zero lint findings, pinned by `tests/test_linting_a11y.py`; `tests/test_accessibility.py` builds the scaffold in both themes and pins the structural guarantees above.
 - Every addition to a theme or to the pipeline's HTML holds this bar: the axe-core audit, the contrast pins, and zero lint findings on the tour and the docs.
-- Planned (reference features): each line-number link in a numbered code block takes `aria-label="Line N"`, a selected line carries a non-color cue, and the contrast pins extend to buttons, the annotation popover, line numbers, and the selected line.
-- Known gap: the back-to-top link sits between `</main>` and the footer, outside every landmark, and it is hidden until 400px of scroll, so an audit run at the top of a page does not see it.
-- Known gap: no automated test runs axe-core, so the zero-violation bar holds only as of the last manual audit.
-- Known gap: no contrast pin covers the Pygments token colors or the admonition type colors.
+- Each line-number link in a numbered code block takes `aria-label="Line N"`, a selected line carries `aria-current`, a bold number, and a gutter glyph beside its tint, and the contrast pins cover buttons, the annotation popover, line numbers, and the selected line in both modes.
+- Known gap: no automated test runs axe-core, so the zero-violation bar holds only as of the last manual audit; what the gate automates is the structural guarantees (`tests/test_accessibility.py`), the per-page asset gating and the off-site request check (`tests/test_asset_loading.py`), zero lint findings, and the contrast pins.
+- Known gap: the Pygments token colors are pinned at AA on the selected-line wash only, in both themes and both modes; no pin covers them on the plain code surface, and none covers the admonition type colors.
 
 ### Plugins and Hooks
 
@@ -854,7 +858,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - `bartleby build` fires every event except `on_serve`. `export --include-html` and `lint` fire the eleven events through `on_page_content` plus `on_shutdown`, and never `on_page_context`, `on_post_page`, or `on_post_build`. `render`, `validate`, `schema`, `content`, `generate-skill`, and `export` without `--include-html` fire none. Each dev-server rebuild is a full build and fires the build events.
 - A handler runs in the build process with no sandbox and may have side effects.
 - Not offered, by decision: no plugin marketplace or registry; plugins stay local `hooks/*.py` files and plain entry-point packages.
-- Planned (reference features): when a hook's `on_page_read_source` replaces a page's source, a markwright render diagnostic for that page names the file without a line number.
+- When a hook's `on_page_read_source` replaces a page's source, or an `on_page_markdown` hook changes the page's line count, a markwright render diagnostic for that page names the file without a line number.
 - Known gap: an exception raised inside a hook is not caught. The command prints a Python traceback and exits 1, `--output json` prints no error object, and neither `on_build_error` nor `on_shutdown` fires; the temp build directory is removed.
 
 ### Build Pipeline
@@ -887,11 +891,20 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   `static_files` counts theme static files, project static files, and co-located assets, not generated files.
 - With `ai.skills.regenerate_on_build: true`, a real `build` rewrites the agent skills afterwards; a dry run and `serve` do not.
 - Per-page asset usage flags: after a page body is rendered, the build sets `page.asset_usage`, a map of flag name to boolean computed from the body HTML, and `base.html` includes a bundled asset only when its flag is true.
-  - `uses_math`: the body holds an `arithmatex` element.
+  - `uses_math`: the body holds the opening tag of an arithmatex element (`<span class="arithmatex">` or `<div class="arithmatex">`).
   - `uses_tables`: the body holds a table that is not a numbered code block's `highlighttable`.
-  - `uses_tooltips`: the body holds an `abbr`, a footnote reference, or a link with its own `title` (a `data-title` does not count).
+  - `uses_tooltips`: the body holds `<abbr `, an `<a>` tag with `class="footnote-ref"`, or an `<a>` tag with its own `title` (a `data-title` does not count).
+  - `uses_code_lines`: the body holds a `<span>` tag with `data-linenos=`, which only a numbered code block carries.
+  - `uses_tabs`: the body holds a `<div>` tag whose class starts with `tabbed-set`.
+  - `uses_annotations`: the body holds an `<ol>` tag with `class="mw-annotations"`.
+  - `uses_mermaid`: the body holds `<pre class="mermaid">`.
+  - `uses_lightbox`: the body holds an `<a>` tag with `class="mw-lightbox"`.
+  - Each flag gates one bundle in `base` and matches the element's opening tag, so prose or a code span that names the markup loads nothing.
   - One flag-to-predicate table is the single extension point; a new bundled asset adds one flag there, not a second scan.
-- Fence environment warning: when `markwright.fence.allowed_environments` is set and `markwright.warn` is not false, the build logs one warning per disallowed environment name per page, naming the page and the fix; the directive stays in the block as text.
+- markwright render diagnostics (fence, grid, tabs, annotation, and marker problems): when `markwright.warn` is not false, each diagnostic on a page body is one labeled warning, `<source path>:<file line>: <message> (fix: <hint>)`, in `build`, `lint`, and `export --include-html` alike.
+  A disallowed `[environment NAME]` is one warning per directive, and the directive stays in the code block.
+  The file line is dropped when a plugin hook or a shortcode changed the page's lines, and a diagnostic stays a warning under `--strict`.
+- Acceptance tests hold that no built page or stylesheet of the scaffold, the `--blog` scaffold, or the docs requests an external host, apart from an embed the author wrote.
 - `lint` and `export --include-html` reuse the build's load, prepare, and body-render phases (plugin hooks and theme icons included), stop before templates, write no output, and fire `on_shutdown` but never `on_post_build`.
 - `bartleby render PATH [--format {html,markdown,metadata}]` renders one page without a build and never touches the output directory.
   `html` (the default) prints the page body with cross-references resolved, not the templated page; `markdown` prints the source after shortcodes; `metadata` prints `<title> (<path>)`.
@@ -899,11 +912,6 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   It renders drafts, and takes no `--set` or `--base-url`.
 - Known gap: `render` and the cross-reference check in `validate` use their own render path, so plugin hooks do not run, the shortcode context has no `build` value, and theme icon directories are not passed to the renderer; their HTML can differ from the built page's body.
 - Known gap: the `--strict` help text says it fails on "cross-reference and validation errors", but the flag changes only cross-reference handling.
-- Known gap: the fence environment check imports a private markwright module (`markwright._fences`).
-  - `uses_code_lines`: the body holds `data-linenos`, which only a numbered code block carries.
-- Planned (reference features): the flag table gains `uses_tabs`, `uses_annotations`, `uses_mermaid`, and `uses_lightbox`, each gating one bundled script in `base`, and a test proves no built page references an external host.
-- Planned (reference features): markwright's render diagnostics (fence, grid, tabs, and annotation problems) are reported as labeled build warnings with the page, the line, and a fix, in `build`, `lint`, and `export --include-html` alike; they stay warnings under `--strict`, and `markwright.warn: false` silences them.
-  Today only the disallowed fence environment is reported, through Bartleby's own fence walk, on markwright 0.3.0.
 
 ### Dev Server
 
@@ -940,6 +948,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - Known gap: the watch list names `.authors.yml` literally, so a site that sets `authors_file` to another path gets no rebuild when that file changes.
 - Known gap: a change to `dev_server.host` or `dev_server.port` in `bartleby.yml` while serving has no effect until restart, and nothing says so.
 - Known gap: `--output json` and `--quiet` do not change what `serve` prints.
+- Known gap: `serve` does not rebuild when an SVG changes in a site `markwright.icons.packs` directory outside the watched paths.
 
 ### CLI and Errors
 
@@ -951,6 +960,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - Commands:
   - `new site`: scaffold a project directory.
   - `new post`: write a draft post under a content type.
+  - `new page`: write a page under `content/` and link it from `nav`.
   - `build`: render the site into the output directory.
   - `validate`: check config, metadata, author references, URLs, `template:` overrides, and cross-references without writing output.
   - `serve`: build, serve, and rebuild on change.
@@ -974,9 +984,9 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - A build collects every page error before it stops; text mode prints one `error [build_error] <file>: <message>` line per error.
 - `--output json` is the machine contract: one JSON object with sorted keys per command result, always printed, including under `--quiet`.
   `export` prints its own payload unchanged in both modes.
-- `--quiet` raises the log threshold to errors and drops the text confirmation of `new site`, `new post`, `build`, and `generate-skill`; results that carry data still print.
+- `--quiet` raises the log threshold to errors and drops the text confirmation of `new site`, `new post`, `new page`, `build`, and `generate-skill`; results that carry data still print.
   `--verbose` (or `BARTLEBY_DEBUG`) logs debug progress.
-- Warnings (broken cross-references, ignored markwright files, unimplemented theme features, disallowed fence environments, disabled-type `nav` entries) are log lines on stderr as `WARNING: <message>`; results go to stdout.
+- Warnings (broken cross-references, ignored markwright files, unimplemented theme features, markwright render diagnostics, disabled-type `nav` entries) are log lines on stderr as `WARNING: <message>`; results go to stdout.
 - `validate` prints `validation passed (N files checked)` or `validation failed (N files checked)` followed by `<file>:<line> [<code>] <field>: <message>` lines, with codes `E001` (metadata), `E002` (URL), `E003` (template override), `E004` (cross-reference).
   JSON: `valid`, `errors`, `warnings`, `files_checked`.
 - Known gap: an argument error that argparse catches (an invalid choice, a port out of range, an unknown lint rule id, a malformed content type name) prints argparse usage text on stderr and exits 2 even under `--output json`.
@@ -984,7 +994,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - Known gap: `serve` ignores `--output json` and `--quiet` for its startup and rebuild lines; `--events` is its only machine-readable mode.
 - Known gap: the `warnings` and `errors` arrays in the `build` JSON result are always empty, and `validate` always reports `line` as 0 and never fills `warnings`.
 - Known gap: an exception outside the eight labeled types (for example an unreadable file in a command other than `serve`) surfaces as a Python traceback.
-- Planned (reference features): `new page TITLE [--dir DIR]` joins the command list and reports the created file and the `nav` change in text and JSON.
+- `new page TITLE [--dir DIR]` reports the page file and the `nav` change in text and JSON (see Scaffold).
 
 ### Docs Site
 
@@ -996,7 +1006,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   - Tutorial: `installation.md` and `quickstart.md`, top-level pages.
   - Explanation: `concepts/`, nine plain pages plus an index, listed in the nav as a directory.
   - How-to: the `guides` content type at `guides/posts/` (twelve guides), with RSS and Atom feeds, read time, a `tags` taxonomy, the excerpt separator `<!-- more -->`, and an `audience` metadata field limited to `new-user`, `existing-user`, `plugin-author`, and `theme-author`.
-  - Reference: the `reference` content type at `reference/pages/` (eleven pages: configuration, CLI, themes, front matter fields, template context, plugin hooks, shortcodes, Markdown extensions, agent surface, build pipeline, errors), with a `tags` taxonomy and the excerpt separator `<!-- end-excerpt -->`.
+  - Reference: the `reference` content type at `reference/pages/` (twenty-six pages: configuration, CLI, themes, front matter fields, template context, plugin hooks, shortcodes, Markdown extensions, agent surface, build pipeline, errors, and the fifteen Markdown feature pages), with a `tags` taxonomy and the excerpt separator `<!-- end-excerpt -->`.
 - Guides and Reference list each page in `nav` by hand, because a content-type directory is one nav link and listing the pages is what gives them a section sidebar.
   A new guide or reference page needs a `nav` entry.
 - The reference pages are pinned to the code by `tests/test_docs_reference.py`: each surface is a pair of sets (found in code, found in docs) that must be equal.
@@ -1007,18 +1017,15 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - The docs build strictly with no broken cross-reference, each content type's RSS and Atom feeds and the combined site feed carry entries, every `content-index.json` URL resolves to a built file, and the four agent files are checked against the built docs.
 - Docs prose follows the writing hard rules: no em or en dashes, one sentence per line, Title Case headings, no bold-lead bullets, and no `[Link](x): description` bullets.
 - Anything the docs claim works, works, and each claim has a test.
-- Planned (reference features): one reference page per mkdocs-material reference feature (fifteen pages) with the syntax, the emitted markup, and the theme hooks, each reachable from the nav and linked from `markdown-extensions.md`, with a test that fails when a page is missing.
+- One reference page per mkdocs-material reference feature (fifteen pages) gives the syntax, the emitted markup, and the theme hooks.
+  The pages sit in the nav as a nested "Markdown Features" section under Reference and are linked from the "Reference Features" table in `markdown-extensions.md`; a test fails when a feature has no page or the nav does not link it.
+  Their example images are in `docs/static/images/` and are linked root-absolute.
 - Known gap: no test fetches or audits the rendered docs pages in a browser, so "renders cleanly and looks good" rests on manual review.
-- Known gap: the docs have no page for math typesetting, sortable tables, or tooltips, and `markdown-extensions.md` still tells the reader to add a math renderer by hand.
 
 
 
 
 
-# Group D: Feeds, Agent Surface, Skills, Lint, Plugins
-
-Describes HEAD (0a8ed86).
-Every claim is read from `src/bartleby/` at HEAD or observed in a scratch build outside the repo, unless the Notes section says otherwise.
 
 ## Non-goals
 
@@ -1053,7 +1060,7 @@ Content layer:
 - `urls.py`: URL generation from content-type config and front matter.
 
 Rendering:
-- `markdown_pipeline.py`: the Markdown rendering pipeline with all default extensions.
+- `markdown_pipeline.py`: the Markdown rendering pipeline with all default extensions, the icon pack options for markwright, and the message and fix hint for each markwright diagnostic.
 - `accessibility.py`: the pipeline's last pass; type icons and hidden type words on admonitions and details, hidden environment names on fences, labels on task-list checkboxes, keyboard focus on tables and embeds.
 - `shortcodes.py`: `[% %]` shortcode preprocessing rendered as Jinja2 fragments.
 - `templates.py`: the Jinja2 environment, template lookup cascade, and context building.
@@ -1071,7 +1078,7 @@ Output:
 - `sitemap.py`: `sitemap.xml` and `robots.txt`.
 - `seo.py`: Open Graph, Twitter Card, and canonical-URL meta tags.
 - `assets.py`: static file copying and co-located asset handling.
-- `icons.py`: icon pack management, resolution, and build-time tree-shaking.
+- `icons.py`: icon pack management, resolution, the shortcode pack directories for markwright, and build-time tree-shaking.
 
 Agent surface:
 - `llm.py`: `llms.txt`, `llms-full.txt`, per-page Markdown variants, and JSON-LD.
@@ -1111,5 +1118,5 @@ A reader tells Bartleby works when all of the following hold.
 - The agent surface is complete and consistent: every published page has a valid Markdown variant and JSON-LD; `llms.txt`, `schema.json`, and `content-index.json` are correct and documented; generated skills reflect the site's real shape.
 - The public interfaces (plugin hooks, config schema, template context, agent output formats) are documented and stable enough to build on.
 - The bundled themes pass axe-core with zero violations on every page type, in both color modes and at phone width; `bartleby lint` runs the accessibility rule set by default; text-on-color token pairs are pinned at WCAG AA.
-- Every mkdocs-material reference feature has a tour section with a visible result and a docs page, renders in both themes with no request to an external host, and each bundled script loads only where a page uses it.
+- Every mkdocs-material reference feature has a tour section with a visible result and a docs page, renders in both themes with no request to an external host other than an embed the author writes, and each bundled script loads only where a page uses it.
 - Mason is willing to send it to people and show it off. This is the governing bar.

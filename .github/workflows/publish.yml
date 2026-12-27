@@ -23,13 +23,14 @@ jobs:
         with:
           python-version-file: ".python-version"
 
+      - name: Install just
+        uses: extractions/setup-just@v4.0.0
+
       - run: uv sync
-      - run: uv run ruff check src/ tests/
-      - run: uv run ruff format --check src/ tests/
-      - run: uv run mypy src/
-      - run: uv run pytest
+      - run: just check
 
   build:
+    needs: [check]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

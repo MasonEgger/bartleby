@@ -301,8 +301,11 @@ Generated skills contain no placeholders.
 During that export `on_startup` receives `"export"`, and the page hooks fire.
 
 The public reference docs (hooks, config schema, template context, CLI, theme manifest, agent output formats) were corrected against the code.
-`tests/test_docs_reference.py` compares 28 surfaces in both directions, so a change to code or docs that drifts apart fails the suite.
+`tests/test_docs_reference.py` compares 30 surfaces in both directions, so a change to code or docs that drifts apart fails the suite.
 The docs site builds on the Scrivener theme, with a corrected listing, excerpt, and tag display, and a new `errors.md` reference page.
+
+The CI and release workflows run `just check`, the full gate: ruff, mypy over `src/` and `tests/`, pytest, and the end-to-end smoke test.
+Before, neither type-checked the tests, and the release build could start before its checks finished.
 
 ### Fixed
 
@@ -388,6 +391,8 @@ The docs site builds on the Scrivener theme, with a corrected listing, excerpt, 
 - A site where no enabled content type has `feeds`, the plain scaffold included, writes no combined `feed.xml` or `atom.xml`, links none from its pages, and lists none in `schema.json`.
   Before, it wrote and linked both files with zero entries.
 - The `build --strict` help and the generated `bartleby-ops` skill say that the flag fails the build on unresolved cross-references, which is all it checks.
+- The template context reference documents all eight `page.asset_usage` flags, with the markup that sets each one and the files it loads.
+  Before, it named `uses_math` only.
 
 ### Dependencies
 

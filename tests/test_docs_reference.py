@@ -23,7 +23,7 @@ import bartleby.config as config_module
 import bartleby.themes as themes_package
 from bartleby.agent_surface import build_content_index
 from bartleby.authors import Author, load_authors
-from bartleby.build import build
+from bartleby.build import asset_usage_flags, build
 from bartleby.cli import _build_parser, _global_flags
 from bartleby.config import AIConfig, BartlebyConfig, load_config
 from bartleby.config_schema import CONFIG_SCHEMA, ConfigField
@@ -643,6 +643,15 @@ def _page_attributes() -> Surface:
     return code, _first_column_ticks(_table_with_header(body, "Attribute"))
 
 
+def _asset_usage_flags() -> Surface:
+    """Each ``page.asset_usage`` flag has a table row, and the page names no other flag."""
+    body = _read("template-context.md")
+    rows = _first_column_ticks(_table_with_header(_sections(body)["`page`"], "Flag"))
+    docs = set(re.findall(r"\buses_\w+", body))
+    assert rows == docs, "a flag is named on the page but has no row in the flag table"
+    return set(asset_usage_flags("")), docs
+
+
 def _global_functions() -> Surface:
     env = create_jinja_env(_sample_config(), SAMPLE_SITE, default_theme())
     code = set(env.globals) - set(jinja2.Environment().globals)
@@ -831,6 +840,7 @@ SURFACES: dict[str, Callable[[], Surface]] = {
     "theme token names": _theme_token_names,
     "context keys": _context_keys,
     "page attributes": _page_attributes,
+    "asset usage flags": _asset_usage_flags,
     "global functions": _global_functions,
     "nested object fields": _nested_object_fields,
     "generated page keys": _generated_page_keys,

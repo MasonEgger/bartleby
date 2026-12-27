@@ -44,7 +44,7 @@ It is the `Page` object itself, so every attribute is reachable in a template.
 | `taxonomy_links` | dict of lists | The same terms as links. Each entry has `term` and `url`, for example `{"tags": [{"term": "python", "url": "/blog/tags/python/"}]}`. A post in a content type links to that type's term page, which lists its siblings. A page outside any content type links to the global term page. `url` is null when the term has no page, so check it before building an anchor. |
 | `custom_metadata` | dict | Front matter fields that are neither standard nor taxonomy names |
 | `toc` | list | Table of contents entries from the Markdown render |
-| `asset_usage` | dict of bools | Which bundled assets the page needs, read from its rendered HTML. `uses_math` is `true` when the page holds math, so a theme loads KaTeX only where it is used. |
+| `asset_usage` | dict of bools | Which bundled assets the page needs, read from its rendered HTML. The table below lists the flags. |
 | `previous`, `next` | Page or null | Neighbors in navigation order |
 | `content_type_name` | string or null | The page's content type |
 | `draft` | bool | The draft flag |
@@ -60,6 +60,21 @@ It is the `Page` object itself, so every attribute is reachable in a template.
 | `url_override` | string or null | The `url` front matter value |
 | `url_base_override` | string or null | The `url_base` front matter value |
 | `slug_override` | string or null | The `slug` front matter value |
+
+`asset_usage` holds these flags.
+Each is `true` when the rendered body holds the markup in its row, and the `base` layout loads the bundled files only then.
+A code span or a code sample that shows the markup does not count.
+
+| Flag | Markup That Sets It | Bundled Files It Loads |
+|------|---------------------|------------------------|
+| `uses_math` | Math, as `<span class="arithmatex">` or `<div class="arithmatex">` | KaTeX: `css/katex.min.css`, `js/katex.min.js`, `js/katex-auto-render.min.js`, and `js/math.js` |
+| `uses_tables` | A `<table>` other than a numbered code block's `<table class="highlighttable">` | The table sorter: `js/tablesort.min.js` and `js/tables.js` |
+| `uses_tooltips` | An `<abbr>` with a `title`, a footnote reference (`<a class="footnote-ref">`), or an `<a>` with its own `title` | The tooltips: `js/floating.js` and `js/tooltips.js` |
+| `uses_code_lines` | A numbered code block, whose line numbers are a `<span>` with `data-linenos` | The line selection script: `js/code_lines.js` |
+| `uses_tabs` | A content tab set, a `<div>` whose class starts with `tabbed-set` | The linked tabs script: `js/linked_tabs.js` |
+| `uses_annotations` | An annotation list, `<ol class="mw-annotations">` | The annotation popover: `js/floating.js` and `js/annotations.js` |
+| `uses_mermaid` | A diagram, `<pre class="mermaid">` | Mermaid: `js/mermaid.min.js` and `js/mermaid_init.js` |
+| `uses_lightbox` | A lightbox link, `<a class="mw-lightbox">` | The image dialog: `js/lightbox.js` and `partials/lightbox.html` |
 
 To read a custom field:
 

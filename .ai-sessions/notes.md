@@ -11,3 +11,4 @@
 ## Owner Items
 
 - src/bartleby/cli.py (simplify-dropped, decision): a path argument whose name is not valid UTF-8 (--config, export --file, theme eject --to) is refused with a labeled usage error. The last validator pass upheld it and notes one regression: --config under a non-UTF-8 directory built before; building from inside that directory still works.
+- .github/workflows/ci.yml (first-ci-run, decision): the changed workflows cannot run from a local checkout. Watch the first CI run of `just check` after the push to a pull request, and the `check` job of publish.yml at the next release; both now install `just` with extractions/setup-just@v4.0.0, and the separate `lint` job is gone.

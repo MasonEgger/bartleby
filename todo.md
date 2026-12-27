@@ -7,9 +7,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 - [x] Step 1: `new post` writes a title that round-trips
 - [x] Step 2: The combined feed needs a feed-bearing type
 - [x] Step 3: The `--strict` help and the ops skill say what the flag does
-- [ ] Step 4: template-context.md documents every usage flag
-- [ ] Step 5: Both scaffold shapes are linted under `material`
-- [ ] Step 6: CI runs the gate
+- [x] Step 4: template-context.md documents every usage flag
+- [x] Step 5: Both scaffold shapes are linted under `material`
+- [x] Step 6: CI runs the gate
 
 ## Section 2: Typos Are Loud
 

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+import yaml
 
 from bartleby.cli import main
 from bartleby.config import load_config
@@ -19,6 +20,7 @@ from bartleby.content import Page
 from bartleby.linting import RULES, Finding, lint_site
 from bartleby.linting_a11y import ACCESSIBILITY_RULES, lint_accessibility
 from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
+from tests.config_helpers import replace_top_level_keys
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -340,12 +342,22 @@ class TestLanguage:
 class TestDogfood:
     """The sites Bartleby ships pass its own accessibility rules."""
 
-    @pytest.mark.parametrize("shape", [[], ["--blog"]])
+    @pytest.mark.parametrize("theme", ["scrivener", "material"])
+    @pytest.mark.parametrize("shape", [[], ["--blog"]], ids=["plain", "blog"])
     def test_scaffold_has_no_findings_at_all(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: list[str]
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: list[str], theme: str
     ) -> None:
-        main(["new", "site", str(tmp_path / "site"), *shape, "--quiet"])
-        monkeypatch.chdir(tmp_path / "site")
+        site = tmp_path / "site"
+        main(["new", "site", str(site), *shape, "--quiet"])
+
+        # Name the theme and keep the feature list the scaffold ships.
+        config_path = site / "bartleby.yml"
+        theme_block = yaml.safe_load(config_path.read_text(encoding="utf-8"))["theme"]
+        theme_block["name"] = theme
+        replace_top_level_keys(config_path, yaml.safe_dump({"theme": theme_block}))
+        assert load_config(config_path).theme.name == theme
+
+        monkeypatch.chdir(site)
         assert _all_findings() == []
 
     def test_docs_site_has_no_findings_at_all(

@@ -452,6 +452,10 @@ Before, neither type-checked the tests, and the release build could start before
   Before, it named `uses_math` only.
 - `bartleby validate` reports the line of a front matter key or a link in the file, and `null` (no `:<line>` in text) where there is none; it always reported 0.
   Its `warnings` array holds markwright's render warnings under the code `W001`; it was always empty.
+- An invalid argument (an unknown flag, an invalid choice, a port out of range) with `--output json` prints one JSON object with the code `usage_error` and exits 2, where it printed usage text on stderr.
+  A command group with no command, such as `bartleby --output json theme`, prints a JSON error object too, with the help on stderr.
+- A failed build with `--output json` lists every page error under `errors`, each with `file` and `message`; it reported only the first.
+- `bartleby build --output json` lists every warning the build logged under `warnings`, `--quiet` included; the array was always empty.
 
 ### Dependencies
 

@@ -76,6 +76,8 @@ Two codes always print that traceback on stderr after the message, with `--outpu
 | `content_error` | `invalid YAML` | Fix the page's front matter between its two `---` lines. |
 
 The `build` command collects every page error before it stops, so one run lists them all.
+Text mode prints one line per error.
+With `--output json`, the one object holds the first error under `error` and `file`, and every error under `errors`, a list of objects with `file` and `message`.
 
 ## Render Warnings From markwright
 

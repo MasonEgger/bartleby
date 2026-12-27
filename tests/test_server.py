@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import re
 import shutil
 import socket
 import threading
@@ -903,6 +904,20 @@ def test_run_prints_rebuild_outcomes_in_text_mode(
         assert " ms" in stdout_seen
     finally:
         stop_running_server(server, worker)
+
+
+def test_rebuild_with_warnings_prints_one_summary_line(
+    project: Path, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    """A rebuild's warnings stay log lines; stdout holds the ``Rebuilt`` line alone."""
+    (project / "content" / "index.md").write_text("[x](gone.md)\n", encoding="utf-8")
+    server = DevServer(project / "bartleby.yml", host="127.0.0.1", port=0)
+    with caplog.at_level("WARNING", logger="bartleby"):
+        assert server._rebuild_for(["content/index.md"], events=False) == []
+    captured = capsys.readouterr()
+    assert re.fullmatch(r"Rebuilt \d+ pages in \d+ ms\n", captured.out)
+    assert captured.err == ""
+    assert "gone.md" in caplog.text
 
 
 def test_served_html_that_is_not_utf8_still_gets_the_snippet(project: Path) -> None:

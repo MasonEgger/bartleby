@@ -137,6 +137,25 @@
   A fixture in tests/conftest.py gives each test its own CLI log handler, because `validate` and `render` now log warnings and the handler kept a stream pytest had closed.
 - Impact: a link that a hook or a shortcode wrote has no line rather than a wrong one.
 
+### Section 5, Step 1
+
+- Plan said: `error(message)` raises `UsageError(message)`, and the scan looks for `--output json` and `--output=json`.
+- Deviated: it raises `ArgumentUsageError`, a `UsageError` that carries the parser, so text mode prints that parser's own usage block through argparse.
+  The scan also reads an abbreviation argparse accepts (`--out json`) and stops at `--`, and the last valid value wins.
+  `bartleby`, `new`, `content`, `theme`, and `config` with no command after them, under `--output json`, print an error object on stdout and the help on stderr.
+- Impact: those five used to print help text on stdout in JSON mode; they still print the top-level help and exit 1, as the spec sentence says.
+
+### Section 5, Step 3
+
+- Plan said: `BuildOutput.to_text` leaves out the absent `file` and `code` of each warning it prints.
+- Deviated: `to_text` prints no warnings, since `from_result` now fills them and each one is already a `WARNING:` line on stderr.
+  `collect_warnings` in src/bartleby/build.py is public, and `_cmd_build` also wraps the skill step of `ai.skills.regenerate_on_build` in it.
+- Impact: the text of `build` and `serve` is unchanged, and the JSON holds a warning about a draft that only the skill step reads.
+  A `--dry-run` result still has no `warnings` key, because the spec lists its keys without one.
+- Plan said: `except Exception` is allowed in four places only.
+- Deviated: `_WarningCollector.emit` in src/bartleby/build.py is one more, around `record.getMessage()` alone, and it only calls `handleError`, as `logging.StreamHandler.emit` does.
+- Impact: a hook's log call whose arguments fail to format in any way prints its traceback on stderr and does not end the build.
+
 ## Owner Items
 
 - src/bartleby/cli.py (simplify-dropped, decision): a path argument whose name is not valid UTF-8 (--config, export --file, theme eject --to) is refused with a labeled usage error. The last validator pass upheld it and notes one regression: --config under a non-UTF-8 directory built before; building from inside that directory still works.
@@ -144,3 +163,4 @@
 - src/bartleby/markdown_pipeline.py:234 (markdown-extensions.unknown-option, pre-existing-large): A misspelled option (`name: toc`, `config: {permalnk: true}`) still ends validate and build in a KeyError traceback, as at HEAD. No spec sentence or plan step covers it; the owner picks load-time or render-time checking.
 - src/bartleby/server.py (dev-server.swap-window-404, pre-existing-large): At HEAD too, a request during the output swap gets a 404, which explains the random path-theme rebuild test failure. The owner picks: hold requests during the swap, or accept the window and let the test poll through a 404.
 - src/bartleby/cli.py:1047 (validate.precheck-ignores-hooks, pre-existing-large): As at HEAD, validate checks metadata and template: before any hook runs, so a field on_files supplies or a template on_env adds is E001/E003 while build and render pass. Plan Step 2 keeps these checks as they are; the owner picks.
+- src/bartleby/plugins.py (json.hook-stdout, pre-existing-large): As at HEAD, a print() in a hook lands on stdout before the object under --output json, so stdout is not one JSON object. The owner picks: send hook stdout to stderr, or document that hooks must not print.

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 
+from bartleby.build import PageError
 from bartleby.output import (
     EXIT_ERROR,
     EXIT_SUCCESS,
@@ -40,6 +41,16 @@ def test_build_output_json_shape() -> None:
     assert payload["warnings"] == [
         {"file": "content/blog/posts/old.md", "message": "stale", "code": "W001"}
     ]
+
+
+def test_warning_leaves_out_an_absent_file_and_code() -> None:
+    """A build's logged warning has a message only; one with a file and a code keeps both."""
+    assert Warning(message="stale").to_dict() == {"message": "stale"}
+    assert Warning(message="stale", file="a.md", code="W001").to_dict() == {
+        "file": "a.md",
+        "message": "stale",
+        "code": "W001",
+    }
 
 
 def test_build_output_json_is_deterministic() -> None:
@@ -147,6 +158,19 @@ def test_error_output_omits_null_file() -> None:
     result = ErrorOutput(message="bad config", code="config_error")
     payload = json.loads(render(result, "json"))
     assert "file" not in payload
+
+
+def test_error_output_lists_page_errors_only_when_given() -> None:
+    """A failed build adds ``errors``; any other failure has no such key."""
+    page_errors = [PageError("a.md", "boom"), PageError("b.md", "bang")]
+    build = ErrorOutput(message="boom", code="build_error", file="a.md", errors=page_errors)
+    assert build.to_dict() == {
+        "error": "boom",
+        "code": "build_error",
+        "file": "a.md",
+        "errors": [{"file": "a.md", "message": "boom"}, {"file": "b.md", "message": "bang"}],
+    }
+    assert "errors" not in ErrorOutput(message="boom", code="config_error").to_dict()
 
 
 def test_error_output_exit_code_default_one() -> None:

@@ -37,9 +37,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 5: JSON Contract Holds
 
-- [ ] Step 1: An argparse error is a JSON object under `--output json`
-- [ ] Step 2: A failed build lists every page error in JSON
-- [ ] Step 3: The `build` JSON carries the warnings the build logged
+- [x] Step 1: An argparse error is a JSON object under `--output json`
+- [x] Step 2: A failed build lists every page error in JSON
+- [x] Step 3: The `build` JSON carries the warnings the build logged
 - [ ] Step 4: The agent commands refuse an unknown type and give hints
 - [ ] Step 5: The agent files honor the `ai` switches
 - [ ] Step 6: `serve` honors `--output json` and `--quiet`

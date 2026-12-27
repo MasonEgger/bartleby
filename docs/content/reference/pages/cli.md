@@ -133,7 +133,18 @@ bartleby build [--include-drafts] [--strict] [--dry-run] [--set KEY.PATH=VALUE] 
 Output goes to `site/` next to `bartleby.yml`, or to the directory named by `output_dir`.
 The new output replaces the old one only when the whole build succeeds.
 On success, the command prints a summary line such as `Built 62 pages (46 static files) into site/`.
+Each warning, such as an unresolved cross-reference without `--strict`, prints on stderr as `WARNING: <message>`.
 A dry run prints `dry run: A added, M modified, U unchanged, D deleted`, followed by one line per changed path.
+
+With `--output json`, a successful build prints one object:
+
+```
+{"duration_ms": 412, "errors": [], "output_dir": "site/", "pages": 62, "static_files": 46, "status": "success", "warnings": [{"message": "crossref: index.md -> gone.md: link target not found: gone.md"}]}
+```
+
+`warnings` holds every warning the build logged, in the order it logged them, `--quiet` included.
+`errors` is always empty here, because a build with an error fails with an [error object](#error-output) instead.
+A dry run's object has no `warnings` key; its warnings are on stderr only.
 
 ## `bartleby validate`
 
@@ -503,6 +514,17 @@ See [Themes](themes.md#bartleby-theme-inspect) for the fields of each file.
 
 With `--output text`, errors go to stderr in the form `error [code] message`.
 With `--output json`, an error is a JSON object on stdout with `error` and `code` keys, and a `file` key when one applies.
+An invalid argument follows the same rule: `--output json` anywhere on the command line prints the object with the code `usage_error` and no usage text, and text mode prints the command's usage block and then the message.
+`bartleby`, `new`, `content`, `theme`, and `config` with no command after them exit `1` and print the help; with `--output json` the help goes to stderr and the error object to stdout.
 The codes are `usage_error`, `build_error`, `config_error`, `author_error`, `content_error`, `theme_error`, `theme_compile_error`, `agent_surface_error`, `plugin_error`, and `internal_error`.
 `plugin_error` (an exception in a hook) and `internal_error` (any exception without a code of its own) print the message and then the full Python traceback on stderr in both formats.
 Each message follows one shape, described in [Error messages](errors.md).
+
+A `build_error` holds every page error the build collected, in the order text mode prints them:
+
+```
+{"code": "build_error", "error": "unknown shortcode ... (fix: ...)", "errors": [{"file": "a.md", "message": "unknown shortcode ... (fix: ...)"}, {"file": "b.md", "message": "..."}], "file": "a.md"}
+```
+
+`error` and `file` repeat the first entry of `errors`.
+No other code has an `errors` key.

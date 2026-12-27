@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from bartleby.build import BuildResult
+    from bartleby.build import BuildResult, PageError
     from bartleby.config_schema import ConfigField
 
 # Meaningful exit codes (spec.md "Global Flags"): 0 success, 1 error, 2 usage error.
@@ -36,14 +36,24 @@ class Result(Protocol):
 
 @dataclass(slots=True)
 class Warning:
-    """A non-fatal advisory tied to a content file."""
+    """A non-fatal advisory.
 
-    file: str
+    :ivar file: The content file it is tied to, or ``None`` for a logged message, which
+        names its own source. JSON leaves the key out then.
+    :ivar code: The kind of advisory, or ``None``, left out the same way.
+    """
+
     message: str
-    code: str
+    file: str | None = None
+    code: str | None = None
 
     def to_dict(self) -> dict[str, object]:
-        return {"file": self.file, "message": self.message, "code": self.code}
+        payload: dict[str, object] = {"message": self.message}
+        if self.file is not None:
+            payload["file"] = self.file
+        if self.code is not None:
+            payload["code"] = self.code
+        return payload
 
 
 @dataclass(slots=True)
@@ -75,7 +85,11 @@ class ValidationError:
 
 @dataclass(slots=True)
 class BuildOutput:
-    """Result of ``bartleby build`` (spec.md ``bartleby build`` JSON output)."""
+    """Result of ``bartleby build`` (spec.md ``bartleby build`` JSON output).
+
+    :ivar warnings: Every warning the build logged. Text mode leaves them out, since each
+        one is already a log line on stderr.
+    """
 
     pages: int
     static_files: int
@@ -92,6 +106,7 @@ class BuildOutput:
             static_files=result.static_file_count,
             duration_ms=round(result.duration_seconds * 1000),
             output_dir=result.output_dir,
+            warnings=[Warning(message=message) for message in result.warnings],
         )
 
     @property
@@ -110,11 +125,9 @@ class BuildOutput:
         }
 
     def to_text(self) -> str:
-        lines = [
+        return (
             f"Built {self.pages} pages ({self.static_files} static files) into {self.output_dir}"
-        ]
-        lines += [f"warning [{w.code}] {w.file}: {w.message}" for w in self.warnings]
-        return "\n".join(lines)
+        )
 
 
 @dataclass(slots=True)
@@ -380,12 +393,15 @@ class ErrorOutput:
     """A failure rendered to stderr (text) or stdout (json) per the error contract.
 
     :ivar usage: When ``True``, the failure is a usage error and exits 2.
+    :ivar errors: Every page error of a failed build, the first included, or ``None`` for
+        any other failure. JSON leaves the key out then.
     """
 
     message: str
     code: str
     file: str | None = None
     usage: bool = False
+    errors: list[PageError] | None = None
 
     @property
     def exit_code(self) -> int:
@@ -395,6 +411,10 @@ class ErrorOutput:
         payload: dict[str, object] = {"error": self.message, "code": self.code}
         if self.file is not None:
             payload["file"] = self.file
+        if self.errors is not None:
+            payload["errors"] = [
+                {"file": error.file_path, "message": error.message} for error in self.errors
+            ]
         return payload
 
     def to_text(self) -> str:

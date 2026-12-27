@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import os
@@ -16,7 +17,7 @@ import pytest
 
 from bartleby import cli
 from bartleby.build import LABELED_ERRORS
-from bartleby.cli import _discover_shortcode_names, main
+from bartleby.cli import _build_parser, _discover_shortcode_names, main
 from bartleby.config import load_config
 from bartleby.content import parse_front_matter
 from bartleby.linting_a11y import ACCESSIBILITY_RULES
@@ -1812,19 +1813,21 @@ def test_quiet_still_reports_errors(
 
 
 def test_quiet_raises_log_threshold_and_verbose_lowers_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``--quiet`` keeps only errors from the log; ``--verbose`` adds debug detail."""
-    import logging
-
+    """``--quiet`` keeps warnings off stderr; ``--verbose`` adds debug detail."""
     monkeypatch.delenv("BARTLEBY_DEBUG", raising=False)
-    _scaffold_and_enter(tmp_path, monkeypatch)
+    _enter_site(tmp_path, monkeypatch, {"content/index.md": "[x](gone.md)\n"})
+    capsys.readouterr()
     main(["build", "--quiet"])
-    assert logging.getLogger("bartleby").level == logging.ERROR
+    assert capsys.readouterr().err == ""
     main(["build", "--verbose"])
-    assert logging.getLogger("bartleby").level == logging.DEBUG
+    stderr = capsys.readouterr().err
+    assert "DEBUG: " in stderr
+    assert "WARNING: crossref: index.md -> gone.md" in stderr
     main(["build"])
-    assert logging.getLogger("bartleby").level == logging.INFO
+    assert "DEBUG: " not in (stderr := capsys.readouterr().err)
+    assert stderr.count("WARNING: ") == 1
 
 
 def test_verbose_build_logs_progress_detail(
@@ -2344,7 +2347,7 @@ def test_dateless_page_is_a_labeled_json_error(
         tmp_path, monkeypatch, {"bartleby.yml": _DATED_CONFIG, "content/blog/a.md": "A.\n"}
     )
     out, _err = _run_failing(capsys, *command, "--output", "json")
-    assert json.loads(out) == {"error": _DATELESS_MESSAGE, "code": code, "file": "blog/a.md"}
+    assert json.loads(out) == _page_error_object(code, "blog/a.md", _DATELESS_MESSAGE)
 
 
 def test_build_labels_a_jinja_error_inside_a_shortcode(
@@ -2460,16 +2463,21 @@ def test_rejected_date_in_a_dated_url_names_the_value(
         {"bartleby.yml": _DATED_CONFIG, "content/blog/a.md": "---\ndate: 12/24/2026\n---\n"},
     )
     out, _err = _run_failing(capsys, *command, "--quiet", "--output", "json")
-    assert json.loads(out) == {
-        "error": "date: '12/24/2026' is not a calendar date (fix: use YYYY-MM-DD)",
-        "code": code,
-        "file": "blog/a.md",
-    }
+    message = "date: '12/24/2026' is not a calendar date (fix: use YYYY-MM-DD)"
+    assert json.loads(out) == _page_error_object(code, "blog/a.md", message)
 
 
 _FAILING_HOOK = (
     "def on_page_content(html, page, config):\n    raise KeyError('x')  # the hook line\n"
 )
+
+
+def _page_error_object(code: str, file: str, message: str) -> dict[str, object]:
+    """The JSON object for one page's error; only a ``build_error`` lists its errors."""
+    payload: dict[str, object] = {"code": code, "error": message, "file": file}
+    if code == "build_error":
+        payload["errors"] = [{"file": file, "message": message}]
+    return payload
 
 
 def _run_code_failure(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[str, str]:
@@ -3157,3 +3165,278 @@ def test_cli_builds_no_markdown_renderer() -> None:
     source = Path(cli.__file__).read_text(encoding="utf-8")
     for name in ("create_markdown_renderer", "render_markdown", "process_shortcodes", "line=0"):
         assert name not in source
+
+
+# --- argument errors under --output json -------------------------------------
+
+
+def _usage_failure(capsys: pytest.CaptureFixture[str], *argv: str) -> dict[str, Any]:
+    """Run a command line argparse refuses; return the one JSON object it printed."""
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        main(list(argv))
+    captured = capsys.readouterr()
+    assert exc.value.code == 2
+    assert captured.err == ""
+    payload: dict[str, Any] = json.loads(captured.out)
+    assert payload["code"] == "usage_error"
+    return payload
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--output", "json", "build", "--bogus"],
+        ["build", "--bogus", "--output", "json"],
+        ["--output=json", "build", "--bogus"],
+        ["build", "--bogus", "--output=json"],
+        ["--out", "json", "build", "--bogus"],
+        ["--output", "text", "build", "--bogus", "--output", "json"],
+    ],
+)
+def test_unknown_flag_is_one_json_object(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The format is honored wherever argparse would have read it."""
+    assert _usage_failure(capsys, *argv) == {
+        "code": "usage_error",
+        "error": "unrecognized arguments: --bogus",
+    }
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["render", "x", "--format", "pdf"], "invalid choice: 'pdf'"),
+        (["serve", "--port", "99999"], "99999 is outside the port range"),
+        (["lint", "--rules", "no-such-rule"], "unknown lint rule no-such-rule"),
+        (["enable", "blog", "bad name"], "invalid content type name 'bad name'"),
+        (["build", "--quiet", "--verbose"], "not allowed with"),
+        (["nonsense"], "nonsense"),
+        (["render"], "required: path"),
+    ],
+)
+def test_refused_argument_is_one_json_object(
+    argv: list[str], expected: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every kind of argument error carries argparse's own message."""
+    assert expected in _usage_failure(capsys, "--output", "json", *argv)["error"]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["build", "--bogus"],
+        ["--output", "json", "build", "--bogus", "--output", "text"],
+        ["build", "--output", "xml"],
+        # After `--` nothing is a flag, so this asks for a page named "--output=json".
+        ["render", "--format", "pdf", "--", "--output=json"],
+    ],
+)
+def test_argument_error_in_text_mode_prints_usage(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Text mode keeps argparse's usage block, message, and exit code."""
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+    captured = capsys.readouterr()
+    assert exc.value.code == 2
+    assert captured.out == ""
+    assert captured.err.startswith("usage: bartleby")
+    assert ": error: " in captured.err
+
+
+def test_argument_error_in_text_mode_shows_the_subcommand_usage(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The usage block is the one of the command that refused the argument."""
+    with pytest.raises(SystemExit):
+        main(["serve", "--port", "99999"])
+    stderr = capsys.readouterr().err
+    assert stderr.startswith("usage: bartleby serve ")
+    assert "\nbartleby serve: error: argument --port: 99999 is outside" in stderr
+
+
+def test_help_under_json_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
+    """Asking for help is not an error, so the format does not apply."""
+    with pytest.raises(SystemExit) as exc:
+        main(["--output", "json", "build", "--help"])
+    captured = capsys.readouterr()
+    assert exc.value.code == 0
+    assert captured.out.startswith("usage: bartleby build")
+
+
+@pytest.mark.parametrize("group", [[], ["new"], ["content"], ["theme"], ["config"]])
+def test_missing_command_under_json_is_one_json_object(
+    group: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With no command to run, stdout holds the error object and the help goes to stderr."""
+    with pytest.raises(SystemExit) as exc:
+        main(["--output", "json", *group])
+    captured = capsys.readouterr()
+    assert exc.value.code == 1
+    payload = json.loads(captured.out)
+    assert payload["code"] == "usage_error"
+    assert f"`{' '.join(['bartleby', *group, '--help'])}`" in payload["error"]
+    assert captured.err.startswith("usage: bartleby")
+
+
+def test_missing_command_in_text_mode_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
+    """Without ``--output json`` the help goes to stdout."""
+    with pytest.raises(SystemExit) as exc:
+        main(["new"])
+    captured = capsys.readouterr()
+    assert exc.value.code == 1
+    assert captured.out.startswith("usage: bartleby")
+    assert captured.err == ""
+
+
+def _command_paths(
+    parser: argparse.ArgumentParser, prefix: tuple[str, ...] = ()
+) -> list[tuple[str, ...]]:
+    """Every command and command group in the parser tree, as argument lists."""
+    paths = [prefix]
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for name, child in action.choices.items():
+                paths += _command_paths(child, (*prefix, name))
+    return paths
+
+
+def test_every_command_reports_an_unknown_flag_as_json(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No subcommand keeps a parser that prints usage text in JSON mode."""
+    paths = _command_paths(_build_parser())
+    assert ("theme", "eject") in paths
+    for path in paths:
+        payload = _usage_failure(capsys, "--output", "json", *path, "--no-such-flag")
+        assert payload["error"], path
+
+
+# --- every page error of a failed build in JSON ------------------------------
+
+
+def _site_with_two_bad_pages(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enter a site where two pages each call a shortcode that does not exist."""
+    pages = {
+        f"content/{name}.md": f"---\ntitle: {name}\n---\n\n[% {name}_card %]\n"
+        for name in ("alpha", "beta")
+    }
+    _enter_site(tmp_path, monkeypatch, pages)
+
+
+@pytest.mark.parametrize("command", [["build"], ["render", "alpha.md"], ["lint"]])
+def test_failed_build_lists_every_page_error_in_json(
+    command: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``errors`` holds what text mode prints, in the same order, and the first is on top."""
+    _site_with_two_bad_pages(tmp_path, monkeypatch)
+    _stdout, stderr = _run_failing(capsys, *command)
+    stdout, _stderr = _run_failing(capsys, *command, "--output", "json")
+    payload = json.loads(stdout)
+
+    errors = payload["errors"]
+    assert [error["file"] for error in errors] == ["alpha.md", "beta.md"]
+    assert [f"error [build_error] {e['file']}: {e['message']}" for e in errors] == (
+        stderr.splitlines()
+    )
+    assert payload["code"] == "build_error"
+    assert {"file": payload["file"], "message": payload["error"]} == errors[0]
+
+    assert _run_failing(capsys, *command, "--output", "json")[0] == stdout
+
+
+def test_config_error_in_json_has_no_errors_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only a build collects several errors."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    _append_to_config("\nbogus_key: 1\n")
+    stdout, _stderr = _run_failing(capsys, "build", "--output", "json")
+    assert set(json.loads(stdout)) == {"error", "code"}
+
+
+# --- warnings in the build JSON ----------------------------------------------
+
+
+#: A page with a broken link and an unclosed directive.
+_WARNING_PAGE = "---\ntitle: Home\n---\n\n[x](gone.md)\n\n[tab One]\n\nBody.\n"
+
+
+def _enter_site_with_warnings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enter a site whose build logs three warnings from three different modules."""
+    _enter_site(tmp_path, monkeypatch, {"content/index.md": _WARNING_PAGE})
+    _append_to_config("\ntheme:\n  name: base\n  features: [nav.tabs]\n")
+
+
+@pytest.mark.parametrize("quiet", [(), ("--quiet",)], ids=["default", "quiet"])
+def test_build_json_carries_every_warning_the_build_logged(
+    quiet: tuple[str, ...],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``warnings`` holds each logged message in order, and ``--quiet`` hides stderr only."""
+    _enter_site_with_warnings(tmp_path, monkeypatch)
+    capsys.readouterr()
+    main(["build", "--output", "json", *quiet])
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+
+    messages = [warning["message"] for warning in payload["warnings"]]
+    theme, diagnostic, crossref = messages
+    assert theme == "theme 'base' does not implement the enabled feature 'nav.tabs'"
+    assert diagnostic.startswith("index.md:7: [tab] has no matching closer")
+    assert crossref.startswith("crossref: index.md -> gone.md: ")
+    assert payload["warnings"] == [{"message": message} for message in messages]
+    assert payload["errors"] == []
+    assert payload["status"] == "success"
+    logged = [] if quiet else [f"WARNING: {message}" for message in messages]
+    assert captured.err.splitlines() == logged
+
+    main(["build", "--output", "json", *quiet])
+    assert json.loads(capsys.readouterr().out)["warnings"] == payload["warnings"]
+
+
+def test_build_text_prints_each_warning_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In text mode a warning is a line on stderr, and stdout holds the summary alone."""
+    _enter_site_with_warnings(tmp_path, monkeypatch)
+    capsys.readouterr()
+    main(["build"])
+    captured = capsys.readouterr()
+    assert captured.err.count("gone.md: ") == 1
+    (summary,) = captured.out.splitlines()
+    assert summary.startswith("Built ")
+
+
+def test_clean_build_json_has_empty_warnings_and_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A build with nothing to report keeps both keys."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    main(["build", "--output", "json"])
+    payload = _last_json(capsys.readouterr().out)
+    assert payload["warnings"] == []
+    assert payload["errors"] == []
+
+
+def test_build_json_carries_the_warnings_of_the_skill_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A draft the build leaves out can still warn when the build rewrites the skills."""
+    _enter_site(
+        tmp_path, monkeypatch, {"content/wip.md": "---\ndraft: true\ndate: soon\n---\nWIP.\n"}
+    )
+    _append_to_config("\nai:\n  skills:\n    regenerate_on_build: true\n")
+    capsys.readouterr()
+    main(["build", "--output", "json"])
+    captured = capsys.readouterr()
+    (warning,) = json.loads(captured.out)["warnings"]
+    assert warning["message"].startswith("wip.md: date: 'soon'")
+    assert captured.err == f"WARNING: {warning['message']}\n"

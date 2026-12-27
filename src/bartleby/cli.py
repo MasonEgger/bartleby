@@ -18,7 +18,7 @@ import sys
 import traceback
 from pathlib import Path, PurePosixPath
 from string import Template
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 from jinja2 import TemplateError, TemplateNotFound
 from slugify import slugify
@@ -32,6 +32,7 @@ from bartleby.build import (
     async_build,
     build_dry_run,
     calculate_readtime,
+    collect_warnings,
     format_page_error,
     render_content,
 )
@@ -145,19 +146,81 @@ class UsageError(Exception):
         self.code = code
 
 
+class ArgumentUsageError(UsageError):
+    """A command line that argparse refused.
+
+    :ivar parser: The parser that refused it, whose usage block text mode prints.
+    """
+
+    def __init__(self, message: str, parser: argparse.ArgumentParser) -> None:
+        super().__init__(message)
+        self.parser = parser
+
+
+class _CommandParser(argparse.ArgumentParser):
+    """An argument parser that raises its errors, so ``main`` can print them as JSON.
+
+    argparse builds each subparser with its parent's class, so one top-level parser of
+    this class covers every subcommand.
+    """
+
+    def error(self, message: str) -> NoReturn:
+        """Raise ``message`` instead of printing it and exiting.
+
+        :raises ArgumentUsageError: Always.
+        """
+        raise ArgumentUsageError(message, self)
+
+
+def _requested_format(arguments: list[str]) -> str:
+    """Read ``--output`` from a command line that has not been parsed.
+
+    An argument error has no parsed namespace to read the format from. This follows
+    argparse: the last value wins, ``--output=json`` and an abbreviation such as ``--out``
+    count, and nothing after ``--`` is a flag.
+
+    :param arguments: The command line, without the program name.
+    :returns: ``"json"`` or ``"text"``; ``"text"`` when no valid format was given.
+    """
+    fmt = "text"
+    for index, argument in enumerate(arguments):
+        if argument == "--":
+            break
+        flag, separator, value = argument.partition("=")
+        if len(flag) <= len("--") or not "--output".startswith(flag):
+            continue
+        if not separator:
+            value = next(iter(arguments[index + 1 :]), "")
+        if value in ("text", "json"):
+            fmt = value
+    return fmt
+
+
 def main(argv: list[str] | None = None) -> None:
     """Top-level CLI entry point."""
     arguments = sys.argv[1:] if argv is None else argv
     parser = _build_parser()
-    args = parser.parse_args(arguments)
+    try:
+        args = parser.parse_args(arguments)
+    except ArgumentUsageError as exc:
+        if _requested_format(arguments) == "json":
+            _emit_error(ErrorOutput(message=str(exc), code=exc.code, usage=True), "json")
+        argparse.ArgumentParser.error(exc.parser, str(exc))
     _configure_logging(
         quiet=getattr(args, "quiet", False), verbose=getattr(args, "verbose", False)
     )
     handler = getattr(args, "_handler", None)
+    fmt: str = args.output
     if handler is None:
+        if fmt == "json":
+            parser.print_help(sys.stderr)
+            command = "bartleby" if args.command is None else f"bartleby {args.command}"
+            message = format_error(
+                f"{command} needs a command", hint=f"run `{command} --help` to list them"
+            )
+            _emit_error(ErrorOutput(message=message, code="usage_error"), fmt)
         parser.print_help()
         raise SystemExit(1)
-    fmt: str = getattr(args, "output", "text")
     try:
         # A byte that is not UTF-8 arrives as a lone surrogate, which no file written here
         # can hold. One check on the whole command line covers every command.
@@ -217,7 +280,7 @@ def _emit_result(result: Result, fmt: str, *, quiet: bool = False) -> None:
         raise SystemExit(result.exit_code)
 
 
-def _emit_error(error: ErrorOutput, fmt: str) -> None:
+def _emit_error(error: ErrorOutput, fmt: str) -> NoReturn:
     """Surface an error: JSON object on stdout, or clean text on stderr; then exit."""
     if fmt == "json":
         print(render(error, fmt))
@@ -226,7 +289,7 @@ def _emit_error(error: ErrorOutput, fmt: str) -> None:
     raise SystemExit(error.exit_code)
 
 
-def _emit_error_with_traceback(exc: Exception, error: ErrorOutput, fmt: str) -> None:
+def _emit_error_with_traceback(exc: Exception, error: ErrorOutput, fmt: str) -> NoReturn:
     """Surface a failure in code, a hook's or Bartleby's own, and exit.
 
     Stderr gets the labeled line and then the full traceback in both formats; JSON mode
@@ -239,29 +302,33 @@ def _emit_error_with_traceback(exc: Exception, error: ErrorOutput, fmt: str) -> 
     raise SystemExit(error.exit_code)
 
 
+# Names the CLI's own log handler, so a repeat ``main()`` call finds it again.
+_STDERR_HANDLER = "bartleby-cli-stderr"
+
+
 def _configure_logging(*, quiet: bool = False, verbose: bool = False) -> None:
     """Route the ``bartleby`` logger's non-essential output to stderr.
 
     Build results stay on stdout (printed directly); warnings such as broken
     cross-references go through ``logging`` to stderr. ``--verbose`` or
     ``BARTLEBY_DEBUG`` lowers the threshold to ``DEBUG``; ``--quiet`` raises it to
-    ``ERROR`` so only failures reach stderr.
+    ``ERROR`` so only failures reach stderr. The ``--quiet`` threshold sits on the stderr
+    handler and not on the logger, so a build still collects the warnings its JSON carries.
 
     The handler is attached once; repeat ``main()`` calls (e.g. in tests) do not
     stack duplicate handlers.
     """
     logger = logging.getLogger("bartleby")
-    if verbose or os.environ.get("BARTLEBY_DEBUG"):
-        level = logging.DEBUG
-    elif quiet:
-        level = logging.ERROR
-    else:
-        level = logging.INFO
-    logger.setLevel(level)
-    if not logger.handlers:
+    debug = verbose or bool(os.environ.get("BARTLEBY_DEBUG"))
+    logger.setLevel(logging.DEBUG if debug else logging.INFO)
+
+    handler = next((item for item in logger.handlers if item.name == _STDERR_HANDLER), None)
+    if handler is None:
         handler = logging.StreamHandler(sys.stderr)
+        handler.name = _STDERR_HANDLER
         handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
         logger.addHandler(handler)
+    handler.setLevel(logging.ERROR if quiet and not debug else logging.NOTSET)
 
 
 def _report_error(exc: Exception, fmt: str) -> None:
@@ -270,8 +337,8 @@ def _report_error(exc: Exception, fmt: str) -> None:
     Honors ``BARTLEBY_DEBUG``: when set to a truthy value, the exception is
     re-raised so Python prints the full traceback for development. In text mode
     each collected page error prints to stderr; in JSON mode a single error
-    object (carrying the first offending file) prints to stdout. A hook failure
-    also prints its traceback.
+    object (carrying the first page error, and every one under ``errors``) prints
+    to stdout. A hook failure also prints its traceback.
 
     :param exc: The failure to surface, one of :data:`bartleby.build.LABELED_ERRORS`.
     :param fmt: ``"text"`` or ``"json"``.
@@ -284,23 +351,24 @@ def _report_error(exc: Exception, fmt: str) -> None:
     if isinstance(exc, BuildError):
         if fmt == "json":
             first = exc.errors[0]
-            error = ErrorOutput(message=first.message, code=code, file=first.file_path)
-            print(render(error, fmt))
-        else:
-            for page_error in exc.errors:
-                print(f"error [{code}] {format_page_error(page_error)}", file=sys.stderr)
+            _emit_error(
+                ErrorOutput(
+                    message=first.message, code=code, file=first.file_path, errors=exc.errors
+                ),
+                fmt,
+            )
+        for page_error in exc.errors:
+            print(f"error [{code}] {format_page_error(page_error)}", file=sys.stderr)
     elif isinstance(exc, ContentError):
         _emit_error(ErrorOutput(message=str(exc), code=code, file=exc.source_path), fmt)
-        return
     elif isinstance(exc, PluginError):
         _emit_error_with_traceback(exc, ErrorOutput(message=str(exc), code=code), fmt)
     else:
         _emit_error(ErrorOutput(message=str(exc), code=code), fmt)
-        return
     raise SystemExit(1)
 
 
-def _global_flags(*, on_subcommand: bool = False) -> argparse.ArgumentParser:
+def _global_flags(*, on_subcommand: bool = False) -> _CommandParser:
     """A parent parser carrying the global flags shared by every subcommand.
 
     The top-level parser attaches the copy that holds the real defaults. Each
@@ -317,7 +385,7 @@ def _global_flags(*, on_subcommand: bool = False) -> argparse.ArgumentParser:
     }
     if on_subcommand:
         defaults = dict.fromkeys(defaults, argparse.SUPPRESS)
-    parent = argparse.ArgumentParser(add_help=False)
+    parent = _CommandParser(add_help=False)
     parent.add_argument(
         "--output",
         choices=("text", "json"),
@@ -379,7 +447,7 @@ def _config_overrides(args: argparse.Namespace) -> list[str]:
 
 def _build_parser() -> argparse.ArgumentParser:
     """Construct the argparse tree for every ``bartleby`` subcommand."""
-    parser = argparse.ArgumentParser(
+    parser = _CommandParser(
         prog="bartleby",
         description="Bartleby static site generator",
         parents=[_global_flags()],
@@ -1024,7 +1092,9 @@ def _cmd_build(args: argparse.Namespace) -> BuildOutput | DryRunOutput:
         )
     )
     if result.config.ai.skills.regenerate_on_build:
-        _write_skills(config_path, result.config)
+        with collect_warnings() as skill_warnings:
+            _write_skills(config_path, result.config)
+        result.warnings += skill_warnings
     return BuildOutput.from_result(result)
 
 

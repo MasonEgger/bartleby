@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 from pathlib import Path
 
@@ -1445,3 +1446,80 @@ def test_template_prints_a_float_custom_field(project: Path) -> None:
     build(project / "bartleby.yml")
     rendered = (project / "site" / "release" / "index.html").read_text(encoding="utf-8")
     assert "<p>v1.2</p>" in rendered
+
+
+# --- warnings on BuildResult -------------------------------------------------
+
+
+def test_build_result_carries_the_warnings_in_logged_order(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``BuildResult.warnings`` is what the build logged, a hook's own warnings included."""
+    (project / "content" / "tabs.md").write_text(
+        _UNCLOSED_TAB_PAGE + "\n[x](gone.md)\n", encoding="utf-8"
+    )
+    (project / "hooks").mkdir(exist_ok=True)
+    (project / "hooks" / "late.py").write_text(
+        "import logging\n"
+        "def on_shutdown():\n"
+        "    logging.getLogger('bartleby.late').warning('done after %d', 2)\n",
+        encoding="utf-8",
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        result = build(project / "bartleby.yml")
+
+    assert result.warnings == [
+        record.getMessage() for record in caplog.records if record.levelname == "WARNING"
+    ]
+    assert any("[tab]" in message for message in result.warnings)
+    assert any("gone.md" in message for message in result.warnings)
+    assert result.warnings[-1] == "done after 2"
+
+    # Each build starts from none.
+    (project / "content" / "tabs.md").unlink()
+    (project / "hooks" / "late.py").unlink()
+    assert build(project / "bartleby.yml").warnings == []
+
+
+def test_no_handler_is_left_after_a_build(project: Path) -> None:
+    """The collector is attached for one build only, whether the build finishes or fails."""
+    logger = logging.getLogger("bartleby")
+    before = list(logger.handlers)
+    build(project / "bartleby.yml")
+    assert logger.handlers == before
+
+    (project / "content" / "bad.md").write_text("[% no_such_card %]\n", encoding="utf-8")
+    with pytest.raises(BuildError):
+        build(project / "bartleby.yml")
+    assert logger.handlers == before
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    ["'%d pages', 'many'", "'%c', 99999999", "'%s', Unprintable()"],
+    ids=["type", "overflow", "str-raises"],
+)
+def test_malformed_log_call_in_a_hook_does_not_end_the_build(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    arguments: str,
+) -> None:
+    """A message that cannot be formatted is reported the way ``logging`` reports it."""
+    # pytest's own handler on the root logger raises for such a message.
+    monkeypatch.setattr(logging.getLogger("bartleby"), "propagate", False)
+    (project / "hooks").mkdir(exist_ok=True)
+    (project / "hooks" / "bad_log.py").write_text(
+        "import logging\n"
+        "class Unprintable:\n"
+        "    def __str__(self):\n"
+        "        raise AttributeError('no name')\n"
+        "def on_startup(command):\n"
+        f"    logging.getLogger('bartleby').warning({arguments})\n",
+        encoding="utf-8",
+    )
+    result = build(project / "bartleby.yml")
+    assert result.warnings == []
+    stderr = capsys.readouterr().err
+    assert "--- Logging error ---" in stderr
+    assert "Traceback (most recent call last):" in stderr

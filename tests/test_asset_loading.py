@@ -642,7 +642,7 @@ def _build_collecting_warnings(config: Path) -> list[str]:
     """Build a site and return every warning it logged or raised.
 
     The ``bartleby`` logger is held at WARNING for the build whatever an earlier command
-    set (``--quiet`` sets it to ERROR), then put back.
+    set, then put back.
     """
     handler = _Collected()
     logger = logging.getLogger("bartleby")

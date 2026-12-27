@@ -161,6 +161,7 @@ class BuildResult:
         tree-shaken icon SVGs).
     :ivar output_dir: The directory the finished site was written to.
     :ivar config: The configuration the build ran with, after ``on_config`` plugins.
+    :ivar warnings: Every warning the build logged, as its message, in the order logged.
     """
 
     page_count: int
@@ -168,6 +169,7 @@ class BuildResult:
     config: BartlebyConfig
     static_file_count: int = 0
     output_dir: str = "site"
+    warnings: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -243,6 +245,41 @@ _WORDS_PER_MINUTE = 265
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 
+class _WarningCollector(logging.Handler):
+    """Keeps the message of every record at ``WARNING`` or above, in order."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Keep one record's message; one that cannot be formatted is reported on stderr."""
+        try:
+            self.messages.append(record.getMessage())
+        except Exception:
+            # A hook's malformed log call must not end the build, whatever its arguments
+            # raise. As in logging's own handlers, stderr gets the failure's traceback.
+            self.handleError(record)
+
+
+@contextmanager
+def collect_warnings() -> Iterator[list[str]]:
+    """Collect the warnings logged under ``bartleby`` while the block runs.
+
+    One handler on the package's logger sees every module's warnings and a plugin's
+    ``bartleby.*`` loggers too, so no warning site has to report twice. It is removed on
+    every exit from the block.
+
+    :returns: The list the messages are added to, in the order they are logged.
+    """
+    collector = _WarningCollector()
+    _LOGGER.addHandler(collector)
+    try:
+        yield collector.messages
+    finally:
+        _LOGGER.removeHandler(collector)
+
+
 def format_page_error(error: PageError) -> str:
     """Render a :class:`PageError` as a single stable ``path: message`` line.
 
@@ -315,8 +352,8 @@ def build(
         default theme until config selects one.
     :param overrides: ``key.path=value`` config overrides from ``--set``; see
         :func:`bartleby.config.load_config`.
-    :returns: A :class:`BuildResult` for a normal build, or a
-        :class:`DryRunResult` when ``dry_run`` is set.
+    :returns: A :class:`BuildResult` for a normal build, carrying the warnings logged on
+        the way, or a :class:`DryRunResult` when ``dry_run`` is set.
     :raises BuildError: When metadata validation fails, or when ``strict``
         is on and any cross-reference cannot be resolved.
     :raises PluginError: When a hook fails.
@@ -327,27 +364,31 @@ def build(
     """
     started = time.perf_counter()
 
-    state = _load_inputs(config_path, theme, overrides=overrides)
-    _LOGGER.debug("loaded %s with theme %r", config_path, state.theme.chain[0].name)
-    try:
-        with _pair_failure_hooks(state.plugins):
-            _filter_and_validate(state, include_drafts=include_drafts)
-            _create_staging_dir(state)
-            rendered_html = _render_all_pages(state, strict=strict)
-            _emit_outputs(state, rendered_html)
-            result = _finish_build(state, started=started, dry_run=dry_run)
+    with collect_warnings() as logged_warnings:
+        state = _load_inputs(config_path, theme, overrides=overrides)
+        _LOGGER.debug("loaded %s with theme %r", config_path, state.theme.chain[0].name)
+        try:
+            with _pair_failure_hooks(state.plugins):
+                _filter_and_validate(state, include_drafts=include_drafts)
+                _create_staging_dir(state)
+                rendered_html = _render_all_pages(state, strict=strict)
+                _emit_outputs(state, rendered_html)
+                result = _finish_build(state, started=started, dry_run=dry_run)
 
-        # Outside the block: a failure in on_shutdown must not fire the hooks again.
-        state.plugins.run_lifecycle("on_shutdown")
-        return result
-    finally:
-        # Backstop for every exit path that did not swap or discard the temp
-        # dir itself (a raised BuildError, or any other exception out of the
-        # pipeline). On the success and dry-run paths the temp dir is already
-        # gone by this point (renamed away or explicitly removed), so this is
-        # a no-op; the existence check makes the double-removal safe.
-        if state.output_dir is not None and state.output_dir.exists():
-            shutil.rmtree(state.output_dir, ignore_errors=True)
+            # Outside the block: a failure in on_shutdown must not fire the hooks again.
+            state.plugins.run_lifecycle("on_shutdown")
+        finally:
+            # Backstop for every exit path that did not swap or discard the temp
+            # dir itself (a raised BuildError, or any other exception out of the
+            # pipeline). On the success and dry-run paths the temp dir is already
+            # gone by this point (renamed away or explicitly removed), so this is
+            # a no-op; the existence check makes the double-removal safe.
+            if state.output_dir is not None and state.output_dir.exists():
+                shutil.rmtree(state.output_dir, ignore_errors=True)
+
+    if isinstance(result, BuildResult):
+        result.warnings = logged_warnings
+    return result
 
 
 @dataclass(slots=True)

@@ -223,6 +223,15 @@ def test_schema_json_advertises_aggregate_atom_feed() -> None:
     assert "https://example.com/feed.xml" not in feed_urls
 
 
+def test_schema_json_omits_aggregate_feed_when_no_type_has_feeds() -> None:
+    """With no feed-bearing type, the build writes no aggregate feed and none is advertised."""
+    config = _config()
+    config.content_types["blog"].feeds = []
+    schema = build_schema_json(_pages(), config, _authors(), _theme())
+    feeds = schema["resources"]["feeds"]  # type: ignore[index]
+    assert [feed for feed in feeds if feed["content_type"] is None] == []
+
+
 def test_schema_json_omits_aggregate_feed_when_disabled() -> None:
     """With the aggregate feed disabled, neither aggregate URL is advertised."""
     config = _config()

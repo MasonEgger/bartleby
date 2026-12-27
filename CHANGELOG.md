@@ -381,6 +381,13 @@ The docs site builds on the Scrivener theme, with a corrected listing, excerpt, 
 - `bartleby lint` no longer reports a post as orphaned when its content type's listing is in `nav` or linked from a page, since the generated listing links to every post.
   A post whose listing nothing reaches is still reported, and the finding names the listing to add.
   The `--blog` scaffold lints clean.
+- `bartleby new post` writes its title as a quoted YAML scalar, so a title with a double quote or a backslash reads back as typed and the post builds.
+- `bartleby new site`, `new post`, and `new page` escape the control and line-separator characters that YAML does not take raw, such as a mis-decoded apostrophe (U+0092), so a pasted title or name no longer breaks the build.
+- A command-line argument that is not valid UTF-8 text is a usage error on every command, and nothing is written.
+  Before, `new` printed a traceback and left an empty page behind, and `config set` and `new page --dir` wrote a value that failed every later build.
+- A site where no enabled content type has `feeds`, the plain scaffold included, writes no combined `feed.xml` or `atom.xml`, links none from its pages, and lists none in `schema.json`.
+  Before, it wrote and linked both files with zero entries.
+- The `build --strict` help and the generated `bartleby-ops` skill say that the flag fails the build on unresolved cross-references, which is all it checks.
 
 ### Dependencies
 

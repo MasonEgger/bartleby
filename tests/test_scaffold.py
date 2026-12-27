@@ -113,6 +113,17 @@ def _unresolved_links(site: Path, html: str) -> list[str]:
     return unresolved
 
 
+def _feed_link_hrefs(html: str) -> list[str]:
+    """The href of every RSS or Atom ``rel="alternate"`` link in a page, in document order."""
+    alternates = re.findall(r'<link rel="alternate"[^>]*>', html)
+    return [
+        href
+        for link in alternates
+        if "application/rss+xml" in link or "application/atom+xml" in link
+        for href in re.findall(r'href="([^"]+)"', link)
+    ]
+
+
 @pytest.fixture
 def scaffold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Scaffold `mysite` in a temp dir and make it the working directory."""
@@ -188,6 +199,16 @@ def test_scaffold_loads_without_warnings_and_builds_clean(
     assert (site / "index.html").is_file()
     assert (site / "tour" / "index.html").is_file()
     assert not (site / "blog").exists()
+
+
+def test_scaffold_writes_and_links_no_site_feed(scaffold: Path) -> None:
+    """The docs shape has no content type with feeds, so no feed file or head link exists."""
+    main(["build"])
+    site = scaffold / "site"
+    assert not (site / "feed.xml").exists()
+    assert not (site / "atom.xml").exists()
+    home = (site / "index.html").read_text(encoding="utf-8")
+    assert _feed_link_hrefs(home) == []
 
 
 def test_scaffold_passes_lint(scaffold: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -352,6 +373,8 @@ def test_blog_flag_site_builds_with_the_post_in_listing_and_feeds(
         assert atom_entries((site / feed).read_text(encoding="utf-8")) == welcome, feed
     tour = (site / "tour" / "index.html").read_text(encoding="utf-8")
     assert 'href="/blog/"' in tour
+    home = (site / "index.html").read_text(encoding="utf-8")
+    assert _feed_link_hrefs(home) == ["/feed.xml", "/atom.xml"]
 
 
 def test_blog_flag_matches_what_enable_writes(

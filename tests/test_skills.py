@@ -164,6 +164,13 @@ def test_ops_skill_includes_cli_invocations() -> None:
     assert "bartleby export" in ops.content
 
 
+def test_ops_skill_says_strict_fails_on_unresolved_cross_references() -> None:
+    """The ops skill names the one thing ``--strict`` checks."""
+    ops = _skill(generate_skills(_pages(), _config(), _authors(), _theme()), "bartleby-ops")
+    assert "`--strict` fails the build on unresolved cross-references." in ops
+    assert "validation errors" not in ops
+
+
 def test_skills_are_byte_identical_for_identical_inputs() -> None:
     """Determinism: same config/schema inputs produce byte-identical skill files."""
     first = generate_skills(_pages(), _config(), _authors(), _theme())

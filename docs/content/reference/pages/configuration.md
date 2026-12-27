@@ -44,6 +44,7 @@ Override it for one run with `--base-url` or `--set site.url=...`.
 A string key left null in the file (`description:` with nothing after it) reads as its default.
 
 The `site.feed` block controls the aggregate feed that merges items across content types.
+The build writes that feed, and links it from page heads, only when at least one enabled content type has `feeds`.
 A type listed in `site.feed.include` must define `feeds`.
 Leave `include` empty to merge every type that has its own `feeds`.
 
@@ -369,7 +370,7 @@ A path segment in angle brackets, such as `<name>`, stands for a name that you c
 | `site.default_image` | string | none | any | no | A fallback social image path or URL. |
 | `site.twitter` | string | none | any | no | The site Twitter handle for social cards. |
 | `site.language` | string | `en` | any | no | The BCP 47 language tag of the site's pages, written to the html lang attribute. |
-| `site.feed.enabled` | boolean | `true` | any | no | Generate the site-wide aggregate feed. |
+| `site.feed.enabled` | boolean | `true` | any | no | Generate the site-wide aggregate feed; written only when an enabled type has feeds. |
 | `site.feed.formats` | list | `["rss", "atom"]` | `rss`, `atom` | no | Feed formats to emit at the site root. |
 | `site.feed.include` | list | `[]` | any | no | Content types to aggregate; empty means every type with feeds. |
 | `site.feed.limit` | integer | `50` | any | no | Maximum items in the aggregate feed. |

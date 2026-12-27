@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import shutil
 import socket
@@ -13,6 +14,7 @@ import pytest
 from bartleby import cli
 from bartleby.cli import _discover_shortcode_names, main
 from bartleby.config import load_config
+from bartleby.content import parse_front_matter
 from bartleby.plugins import KNOWN_EVENTS
 from bartleby.theme_loader import ResolvedTheme, ThemeLayer, ThemeManifest
 from tests.config_helpers import replace_top_level_keys
@@ -90,6 +92,50 @@ def test_new_post_front_matter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     body = (tmp_path / "mysite" / "content" / "blog" / "posts" / "hello-world.md").read_text()
     assert "title:" in body
     assert "date:" in body
+
+
+def test_new_post_plain_title_content(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A plain title is written between double quotes, above the date and the draft flag."""
+    monkeypatch.chdir(tmp_path)
+    main(["new", "site", "mysite", "--blog"])
+    monkeypatch.chdir(tmp_path / "mysite")
+    main(["new", "post", "Hello World", "--type", "blog"])
+    post = tmp_path / "mysite" / "content" / "blog" / "posts" / "hello-world.md"
+    today = datetime.date.today().isoformat()
+    assert post.read_text(encoding="utf-8") == (
+        f'---\ntitle: "Hello World"\ndate: {today}\ndraft: true\n---\n\nWrite something here.\n'
+    )
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        'She said "hi"',
+        r"Paths like C:\new\table",
+        "Part 1: the start",
+        "# is a comment marker",
+        "Caf\u00e9 notes",
+    ],
+)
+def test_new_post_title_round_trips_and_builds(
+    title: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The title reads back from the front matter exactly as typed, and the post builds."""
+    monkeypatch.chdir(tmp_path)
+    main(["new", "site", "mysite", "--blog"])
+    monkeypatch.chdir(tmp_path / "mysite")
+    posts_dir = tmp_path / "mysite" / "content" / "blog" / "posts"
+    scaffolded = set(posts_dir.iterdir())
+    main(["new", "post", title, "--type", "blog"])
+    (post,) = set(posts_dir.iterdir()) - scaffolded
+    text = post.read_text(encoding="utf-8")
+    metadata, _body = parse_front_matter(text)
+    assert metadata["title"] == title
+
+    post.write_text(text.replace("draft: true\n", ""), encoding="utf-8")
+    main(["build"])
+    built = tmp_path / "mysite" / "site" / "blog" / "posts" / post.stem / "index.html"
+    assert built.is_file()
 
 
 def test_build_command_invokes_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -173,6 +219,18 @@ def test_parse_args_help_exits_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--help"])
     assert exc.value.code == 0
+
+
+def test_build_help_says_strict_fails_on_unresolved_cross_references(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The ``--strict`` help names the one thing the flag checks."""
+    monkeypatch.setenv("COLUMNS", "200")  # Wide enough that argparse does not wrap the line.
+    with pytest.raises(SystemExit):
+        main(["build", "--help"])
+    help_text = capsys.readouterr().out
+    assert "unresolved cross-references" in help_text
+    assert "validation errors" not in help_text
 
 
 def test_theme_compile_command_emits_json_shape(
@@ -1889,6 +1947,110 @@ def test_new_site_quotes_a_name_with_a_double_quote_and_a_backslash(
     main(["build"])
     html = (tmp_path / name / "site" / "index.html").read_text(encoding="utf-8")
     assert "q&#34;uo\\te" in html or 'q"uo\\te' in html
+
+
+# Characters YAML rejects, or folds to a space, when they sit raw inside double quotes.
+_YAML_UNSAFE_NAMES = [
+    pytest.param("Don\x92t panic", id="c1-control"),
+    pytest.param("one\x85two", id="next-line"),
+    pytest.param("one\x7ftwo", id="delete"),
+    pytest.param("one\u2028two", id="line-separator"),
+    pytest.param("one\u2029two", id="paragraph-separator"),
+    pytest.param("one\ufffftwo", id="noncharacter"),
+]
+
+
+@pytest.mark.parametrize("name", _YAML_UNSAFE_NAMES)
+@pytest.mark.parametrize("flags", [[], ["--blog", "--full-config"]])
+def test_new_site_name_with_yaml_unsafe_characters_round_trips(
+    name: str, flags: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The name reaches ``site.title`` as typed, and the scaffolded site builds."""
+    monkeypatch.chdir(tmp_path)
+    main(["new", "site", name, *flags])
+    config_path = tmp_path / name / "bartleby.yml"
+    assert load_config(config_path).site.title == name
+    main(["build", "--config", str(config_path)])
+
+
+@pytest.mark.parametrize("title", _YAML_UNSAFE_NAMES)
+def test_new_post_and_page_titles_with_yaml_unsafe_characters_round_trip(
+    title: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both commands write a title that reads back as typed, and the site builds."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    content = tmp_path / "mysite" / "content"
+    before = set(content.rglob("*.md"))
+    main(["new", "post", title, "--type", "blog"])
+    main(["new", "page", title])
+    written = set(content.rglob("*.md")) - before
+    assert len(written) == 2
+    for path in written:
+        text = path.read_text(encoding="utf-8")
+        assert parse_front_matter(text)[0]["title"] == title
+        path.write_text(text.replace("draft: true\n", ""), encoding="utf-8")
+    main(["build"])
+
+
+@pytest.mark.parametrize(
+    ("arguments", "refused"),
+    [
+        pytest.param(["new", "site", "Don\udc92t"], "Don\udc92t", id="new-site"),
+        pytest.param(
+            ["new", "post", "Don\udc92t", "--type", "notes"], "Don\udc92t", id="new-post"
+        ),
+        pytest.param(["new", "page", "Don\udc92t"], "Don\udc92t", id="new-page"),
+        pytest.param(["new", "page", "Hello", "--dir", "Don\udc92t"], "Don\udc92t", id="page-dir"),
+        pytest.param(["config", "set", "site.title", "Don\udc92t"], "Don\udc92t", id="config-set"),
+        pytest.param(
+            ["build", "--set", "site.title=Don\udc92t"], "site.title=Don\udc92t", id="set-override"
+        ),
+        pytest.param(
+            ["build", "--base-url", "https://x.dev/\udc92"], "https://x.dev/\udc92", id="base-url"
+        ),
+        pytest.param(["build", "--config", "Don\udc92t.yml"], "Don\udc92t.yml", id="config-path"),
+    ],
+)
+@pytest.mark.parametrize("output", ["text", "json"])
+def test_argument_that_is_not_utf8_is_a_usage_error_and_changes_nothing(
+    arguments: list[str],
+    refused: str,
+    output: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A raw cp1252 byte arrives as a lone surrogate, which no file Bartleby writes can hold."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    # A content type with no directory yet, so a directory made before the check shows too.
+    main(["enable", "blog", "notes"])
+    before = {path: path.is_file() and path.read_bytes() for path in tmp_path.rglob("*")}
+    capsys.readouterr()
+
+    with pytest.raises(SystemExit) as exc:
+        main([*arguments, "--output", output])
+
+    assert exc.value.code == 2
+    captured = capsys.readouterr()
+    message = f"{refused!r} is not valid UTF-8 text (fix: "
+    if output == "json":
+        payload = _last_json(captured.out)
+        assert payload["code"] == "usage_error"
+        assert message in payload["error"]
+    else:
+        assert message in captured.err
+    after = {path: path.is_file() and path.read_bytes() for path in tmp_path.rglob("*")}
+    assert after == before
+
+
+def test_new_page_title_keeps_printable_unicode_readable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Accents and emoji are written as typed, not as escapes."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    main(["new", "page", "Caf\u00e9 launch \U0001f680"])
+    page = tmp_path / "mysite" / "content" / "cafe-launch.md"
+    assert '\ntitle: "Caf\u00e9 launch \U0001f680"\n' in page.read_text(encoding="utf-8")
 
 
 def test_new_site_removes_its_directory_when_scaffolding_fails(

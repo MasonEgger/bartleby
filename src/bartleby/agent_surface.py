@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING
 
 from bartleby.content_query import select_published
 from bartleby.errors import format_error
-from bartleby.feeds import aggregate_feed_path, feed_path
+from bartleby.feeds import aggregate_feed_path, feed_path, writes_aggregate_feed
 from bartleby.llm import markdown_variant_url
 from bartleby.schema_introspection import (
     derive_authors_schema,
@@ -250,7 +250,7 @@ def _resource_locations(config: BartlebyConfig) -> dict[str, object]:
                 }
             )
     aggregate = config.site.feed
-    if aggregate.enabled:
+    if writes_aggregate_feed(config):
         if "rss" in aggregate.formats:
             feeds.append(
                 {

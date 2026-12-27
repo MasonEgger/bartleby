@@ -215,7 +215,7 @@ def _ops_skill(pages: list[Page], config: BartlebyConfig, theme: ResolvedTheme) 
         "bartleby serve",
         "```",
         "",
-        "`--strict` fails the build on cross-reference and validation errors.",
+        "`--strict` fails the build on unresolved cross-references.",
         "`serve` runs until stopped, and `serve --events` prints one JSON event per line.",
         "`--quiet` and `--verbose` work on every command.",
         "",

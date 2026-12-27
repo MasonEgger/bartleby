@@ -24,6 +24,9 @@ Commands run from the directory that holds `bartleby.yml`, or take `--config` wi
 Commands do not take a site directory as an argument.
 To act on the docs site from the repository root, run `bartleby build --config docs/bartleby.yml`.
 
+Every argument must be valid UTF-8 text, a path included.
+One that is not is a usage error, and the command does nothing.
+
 ## `bartleby new`
 
 ### `bartleby new site`
@@ -72,6 +75,7 @@ bartleby new post TITLE [--type TYPE]
 `--type` defaults to `blog`.
 The command slugifies the title to name the file, and writes it to the content type's `path` under `content/`.
 The front matter stub holds `title`, `date` (today, in ISO format), and `draft: true`.
+Any title round-trips through the front matter, including one with quotes, a backslash, a colon, or a leading `#`.
 Fails if the content type is not declared in `bartleby.yml`, or if the file already exists.
 A disabled content type is a usage error whose fix line reads `run bartleby enable blog <name>`, because nothing would build the post.
 

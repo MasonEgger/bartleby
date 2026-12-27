@@ -353,13 +353,22 @@ def test_static_file_count_excludes_generated_artifacts(project: Path) -> None:
     ``css/custom.css``), plus the two co-located assets that survive draft
     filtering (``published-with-asset/photo.png`` and the orphaned
     ``media/diagram.png``).
-    The default config also emits a search index, feeds, a sitemap, a
+    The build also emits a search index, feeds, a sitemap, a
     ``robots.txt``, ``llms.txt`` files, markdown variants, and agent-surface
     JSON; those generated artifacts must not inflate the count. This test
     asserts each of those artifacts actually exists in the tree, so it proves
     they are excluded rather than merely absent.
     """
-    result = build(project / "bartleby.yml")
+    # The combined feed needs a content type with feeds, and the fixture declares none.
+    config_path = project / "bartleby.yml"
+    config_text = config_path.read_text(encoding="utf-8")
+    config_path.write_text(
+        config_text.replace(
+            "    path: blog/posts\n", "    path: blog/posts\n    feeds: [rss, atom]\n"
+        ),
+        encoding="utf-8",
+    )
+    result = build(config_path)
     site_dir = project / "site"
 
     # Prove the generated artifacts are present, so their exclusion is real.

@@ -71,6 +71,16 @@ def compute_aggregate_types(config: BartlebyConfig) -> list[str]:
     return [name for name, content_type in enabled.items() if content_type.feeds]
 
 
+def writes_aggregate_feed(config: BartlebyConfig) -> bool:
+    """Whether the build writes the site-wide aggregate feed.
+
+    True when ``site.feed.enabled`` is on and at least one content type feeds the
+    aggregate. The feed files, the page head links, and the ``schema.json`` entries
+    all read this, so none of them can name a feed the build does not write.
+    """
+    return config.site.feed.enabled and bool(compute_aggregate_types(config))
+
+
 def generate_aggregate_rss(pages: list[Page], config: BartlebyConfig) -> str:
     """Render the site-wide aggregate RSS 2.0 feed from ``pages``."""
     feed = config.site.feed
@@ -95,6 +105,7 @@ def feed_links_for_page(page: Page, config: BartlebyConfig) -> list[dict[str, st
 
     A content-type page advertises that type's feed first, then the aggregate.
     Any other page (homepage, taxonomy, static) advertises only the aggregate.
+    The aggregate is advertised only when the build writes it.
     Each link is a dict with ``href``, ``type``, and ``title`` keys suitable for
     direct rendering in the template.
     """
@@ -113,7 +124,7 @@ def feed_links_for_page(page: Page, config: BartlebyConfig) -> list[dict[str, st
         if "atom" in content_type.feeds:
             links.append(_feed_link(feed_path(name, "atom"), _ATOM_MIME, f"{name.title()} Atom"))
 
-    if feed.enabled:
+    if writes_aggregate_feed(config):
         aggregate_title = feed.title or config.site.title
         if "rss" in feed.formats:
             links.append(
@@ -131,8 +142,8 @@ def generate_feeds(pages: list[Page], config: BartlebyConfig, output_dir: Path) 
     """Write all configured feeds to ``output_dir``.
 
     Per-content-type feeds land under ``{type}/feed.xml`` and ``{type}/atom.xml``.
-    The site-wide aggregate, when enabled, lands at the output root as
-    ``feed.xml`` and ``atom.xml`` per ``site.feed.formats``.
+    The site-wide aggregate lands at the output root as ``feed.xml`` and
+    ``atom.xml`` per ``site.feed.formats``, when ``writes_aggregate_feed`` says so.
 
     Only enabled content types publish feeds, and only published (non-draft)
     pages become entries. An enabled type whose ``feeds`` is empty (the
@@ -163,7 +174,7 @@ def generate_feeds(pages: list[Page], config: BartlebyConfig, output_dir: Path) 
             )
 
     feed = config.site.feed
-    if feed.enabled:
+    if writes_aggregate_feed(config):
         output_dir.mkdir(parents=True, exist_ok=True)
         if "rss" in feed.formats:
             (output_dir / "feed.xml").write_text(

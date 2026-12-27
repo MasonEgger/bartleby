@@ -94,7 +94,8 @@ class FeedConfig:
     The aggregate is the homepage firehose: one feed merging items across
     content types. See spec.md "Feed Generation > Site-wide aggregate feed".
 
-    :ivar enabled: Whether the aggregate feed is generated at all.
+    :ivar enabled: Whether the aggregate feed is generated. It also needs at least
+        one enabled content type with ``feeds``.
     :ivar formats: Which feed formats to emit at the site root (``rss``, ``atom``).
     :ivar include: Content types to aggregate. Empty means every content type
         that has its own ``feeds`` enabled; a non-empty list restricts to exactly

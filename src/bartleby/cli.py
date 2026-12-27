@@ -9,6 +9,7 @@ import datetime
 import json
 import logging
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -136,8 +137,9 @@ class UsageError(Exception):
 
 def main(argv: list[str] | None = None) -> None:
     """Top-level CLI entry point."""
+    arguments = sys.argv[1:] if argv is None else argv
     parser = _build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
     _configure_logging(
         quiet=getattr(args, "quiet", False), verbose=getattr(args, "verbose", False)
     )
@@ -147,6 +149,16 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(1)
     fmt: str = getattr(args, "output", "text")
     try:
+        # A byte that is not UTF-8 arrives as a lone surrogate, which no file written here
+        # can hold. One check on the whole command line covers every command.
+        for argument in arguments:
+            if argument.encode("utf-8", errors="replace").decode("utf-8") != argument:
+                raise UsageError(
+                    format_error(
+                        f"{argument!r} is not valid UTF-8 text",
+                        hint="retype it as UTF-8, or rename the file or directory it names",
+                    )
+                )
         result = handler(args)
     except UsageError as exc:
         _emit_error(ErrorOutput(message=str(exc), code=exc.code, usage=True), fmt)
@@ -376,7 +388,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     build_parser = subparsers.add_parser("build", help="Render the site", parents=[flags])
     build_parser.add_argument(
-        "--strict", action="store_true", help="Fail on cross-reference and validation errors"
+        "--strict", action="store_true", help="Fail the build on unresolved cross-references"
     )
     build_parser.add_argument("--include-drafts", action="store_true", help="Include drafts")
     build_parser.add_argument(
@@ -727,6 +739,23 @@ def _nav_links_to(entries: Sequence[object], target: str) -> bool:
     return False
 
 
+# What JSON leaves raw in a string but YAML rejects (DEL, C1 controls, U+FFFE, U+FFFF) or
+# folds to a space as a line break (U+0085, U+2028, U+2029).
+_YAML_UNSAFE = re.compile(r"[\x7f-\x9f\u2028\u2029\ufffe\uffff]")
+
+
+def _yaml_quoted(text: str) -> str:
+    """Return ``text`` as a double-quoted YAML scalar that reads back as the same text.
+
+    A JSON string is a valid double-quoted YAML scalar once the characters YAML does
+    not take raw are escaped. Accents and emoji stay readable.
+
+    :param text: The title or site name to quote.
+    """
+    quoted = json.dumps(text, ensure_ascii=False)
+    return _YAML_UNSAFE.sub(lambda match: f"\\u{ord(match[0]):04x}", quoted)
+
+
 def _cmd_new_site(args: argparse.Namespace) -> NewSiteOutput:
     """Scaffold a docs-shaped project under ``./{args.name}/`` from the files in ``scaffold/``.
 
@@ -744,12 +773,11 @@ def _cmd_new_site(args: argparse.Namespace) -> NewSiteOutput:
         )
 
     target.mkdir(parents=True)
-    # A JSON string is a valid double-quoted YAML scalar, so a quote or a backslash in
-    # the name reaches site.title intact. A failure past this point removes the
-    # directory, so a retry does not stop at "already exists".
+    # The quoted title carries any name to site.title intact. A failure past this point
+    # removes the directory, so a retry does not stop at "already exists".
     values = {
         "name": name,
-        "title": json.dumps(name, ensure_ascii=False),
+        "title": _yaml_quoted(name),
         "today": datetime.date.today().isoformat(),
     }
     try:
@@ -817,8 +845,9 @@ def _cmd_new_post(args: argparse.Namespace) -> NewPostOutput:
             )
         )
     today = datetime.date.today().isoformat()
+    title = _yaml_quoted(args.title)
     front_matter = (
-        f'---\ntitle: "{args.title}"\ndate: {today}\ndraft: true\n---\n\nWrite something here.\n'
+        f"---\ntitle: {title}\ndate: {today}\ndraft: true\n---\n\nWrite something here.\n"
     )
     destination.write_text(front_matter, encoding="utf-8")
     return NewPostOutput(path=str(destination))
@@ -901,8 +930,7 @@ def _cmd_new_page(args: argparse.Namespace) -> NewPageOutput:
         validate_config_text(edited, config_path)
 
     if created:
-        # A JSON string is a valid double-quoted YAML scalar, so any title round-trips.
-        title = json.dumps(args.title, ensure_ascii=False)
+        title = _yaml_quoted(args.title)
         try:
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(f"---\ntitle: {title}\n---\n\nWrite something here.\n", "utf-8")

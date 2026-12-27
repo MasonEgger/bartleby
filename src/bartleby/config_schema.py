@@ -127,7 +127,7 @@ def _site_fields() -> tuple[ConfigField, ...]:
         _field(
             "site.feed.enabled",
             "boolean",
-            "Generate the site-wide aggregate feed.",
+            "Generate the site-wide aggregate feed; written only when an enabled type has feeds.",
             default=_default(feed, "enabled"),
         ),
         _field(

@@ -79,7 +79,7 @@ def test_discover_content_finds_markdown_files(
     source_paths = {str(page.source_path) for page in pages}
     assert "index.md" in source_paths
     assert "about.md" in source_paths
-    assert "blog/index.md" in source_paths
+    assert "blog/index.md" not in source_paths  # the /blog/ listing's intro, not a page
     assert "blog/posts/first-post.md" in source_paths
     assert "blog/posts/second-post.md" in source_paths
 

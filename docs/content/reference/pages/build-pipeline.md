@@ -25,6 +25,7 @@ The numbered steps below group into five stages.
 4. **Load authors.** Parse `.authors.yml`.
 5. **Resolve the theme.** Select the theme by `name`, `path`, or `package`, follow `extends` to build the chain, and warn about any enabled feature that no manifest in the chain declares.
 6. **Discover content.** Walk `content/`, parse front matter, and classify pages by content type.
+   A listing's intro file, `content/<type>/index.md`, is not a page.
 
 ### Prepare Pages
 
@@ -38,6 +39,7 @@ The numbered steps below group into five stages.
 12. **Generate taxonomy pages.** Create a virtual page for each taxonomy index and term at both scopes.
 13. **Create the Markdown renderer.** Load the default extensions and your overrides.
 14. **Generate listing pages.** Create one listing per content type, with its pagination pages, and add the intro content.
+    Two pages with one output URL, generated pages included, fail the build here.
 15. **Build navigation.** Use the explicit `nav` or generate one, link previous and next pages, then dispatch `on_nav`.
 16. **Create the Jinja2 environment.** Put `overrides/`, `templates/`, the project root, and the theme chain on the search path, then dispatch `on_env`.
 17. **Load data files.** Read every YAML and TOML file under `data/`.

@@ -5,10 +5,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING
 
+from bartleby.content import listing_intro_source
+
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
     from bartleby.content import Page
 
 
@@ -52,7 +56,11 @@ def resolve_page_crossrefs(
 
 
 def resolve_all_crossrefs(
-    pages: list[Page], content_dir: Path, *, draft_sources: frozenset[Path] = frozenset()
+    pages: list[Page],
+    content_dir: Path,
+    *,
+    draft_sources: frozenset[Path] = frozenset(),
+    intros: Sequence[Page] = (),
 ) -> list[CrossRefError]:
     """Run the cross-reference rewrite across every page, updating each page in place.
 
@@ -65,10 +73,13 @@ def resolve_all_crossrefs(
     :param content_dir: The site's ``content/`` directory.
     :param draft_sources: The source paths of pages that only a draft may link to, because a
         normal build leaves them out. Empty when every page is in the build.
+    :param intros: The listing intro files. A link to one goes to its listing, and each one's
+        ``rendered_content`` becomes the rewritten intro.
     """
     del content_dir  # path resolution works in terms of source_path; kept for parity
-    all_by_source = {page.source_path.as_posix(): page for page in pages}
-    built_by_source = {
+    intros_by_source = {intro.source_path.as_posix(): intro for intro in intros}
+    all_by_source = intros_by_source | {page.source_path.as_posix(): page for page in pages}
+    built_by_source = intros_by_source | {
         page.source_path.as_posix(): page
         for page in pages
         if page.source_path not in draft_sources
@@ -89,10 +100,12 @@ def resolve_all_crossrefs(
         if isinstance(intro_content, str) and intro_content and page.content_type_name:
             # A listing page's own source path is a generated sentinel; the intro's
             # links are relative to the real file, content/{type}/index.md.
-            intro_source = Path(page.content_type_name) / "index.md"
-            page.custom_metadata["intro_content"], intro_errors = _rewrite_hrefs(
-                intro_content, intro_source, pages_by_source
-            )
+            intro_source = listing_intro_source(page.content_type_name)
+            rewritten, intro_errors = _rewrite_hrefs(intro_content, intro_source, pages_by_source)
+            page.custom_metadata["intro_content"] = rewritten
+            intro = intros_by_source.get(intro_source.as_posix())
+            if intro is not None:
+                intro.rendered_content = rewritten
             errors.extend(intro_errors)
     return errors
 

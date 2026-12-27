@@ -18,9 +18,13 @@ from bartleby.build import (
     build_dry_run,
     calculate_readtime,
     extract_excerpt,
+    format_page_error,
+    render_content,
 )
+from bartleby.cli import main
 from bartleby.config import ConfigError
 from bartleby.theme_loader import DEFAULT_THEME_NAME, resolve_theme
+from bartleby.urls import slugify
 from tests.config_helpers import replace_top_level_keys
 from tests.theme_helpers import material_theme
 
@@ -1523,3 +1527,232 @@ def test_malformed_log_call_in_a_hook_does_not_end_the_build(
     stderr = capsys.readouterr().err
     assert "--- Logging error ---" in stderr
     assert "Traceback (most recent call last):" in stderr
+
+
+_COLLISION_SITE = (
+    "site: {title: T, url: https://example.com}\n"
+    "content_types: {blog: {path: blog/posts, url_base: blog, taxonomies: [tags]}}\n"
+    "taxonomies: {tags: {}}\n"
+)
+
+
+def _colliding_site(root: Path, files: dict[str, str]) -> Path:
+    """Write a small site with a ``blog`` type, plus ``files``; return its config path."""
+    for name, text in {"bartleby.yml": _COLLISION_SITE, **files}.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root / "bartleby.yml"
+
+
+def _collision_lines(config_path: Path, *, include_drafts: bool = False) -> list[str]:
+    """Build a site that must fail and return its page errors as printed."""
+    with pytest.raises(BuildError) as exc:
+        build(config_path, include_drafts=include_drafts)
+    return [format_page_error(error) for error in exc.value.errors]
+
+
+_SAME = "---\nurl: /same/\n---\nText.\n"
+
+
+def test_two_pages_on_one_url_fail_and_keep_the_previous_output(tmp_path: Path) -> None:
+    """One error names both files and the fix, and the last good site stays as it was."""
+    config_path = _colliding_site(tmp_path, {"content/a.md": "A.\n"})
+    build(config_path)
+    before = {path: path.read_bytes() for path in (tmp_path / "site").rglob("*") if path.is_file()}
+
+    _colliding_site(tmp_path, {"content/a.md": _SAME, "content/b.md": _SAME})
+    assert _collision_lines(config_path) == [
+        "a.md: a.md and b.md have the same output URL, /same/ "
+        "(fix: set a different `url` in the front matter of one of them)"
+    ]
+    after = {path: path.read_bytes() for path in (tmp_path / "site").rglob("*") if path.is_file()}
+    assert after == before
+    assert not list(tmp_path.glob(".bartleby-*"))
+
+
+def test_three_pages_on_one_url_are_one_error(tmp_path: Path) -> None:
+    """The error names all three, however each one spells the URL."""
+    same = {f"content/{name}.md": _SAME for name in "ab"}
+    config_path = _colliding_site(tmp_path, {**same, "content/same.md": "Text.\n"})
+    assert _collision_lines(config_path) == [
+        "a.md: a.md, b.md, and same.md have the same output URL, /same/ "
+        "(fix: set a different `url` in the front matter of all but one of them)"
+    ]
+
+
+def test_collision_hint_offers_slug_only_where_a_slug_moves_the_page(tmp_path: Path) -> None:
+    """Two posts with one file name can set ``slug``, and following the hint fixes the build."""
+    config_path = _colliding_site(
+        tmp_path,
+        {
+            "content/blog/posts/2025/trip.md": "One.\n",
+            "content/blog/posts/2026/trip.md": "Two.\n",
+        },
+    )
+    assert _collision_lines(config_path) == [
+        "blog/posts/2025/trip.md: blog/posts/2025/trip.md and blog/posts/2026/trip.md have the "
+        "same output URL, /blog/trip/ "
+        "(fix: set a different `slug` or `url` in the front matter of one of them)"
+    ]
+    _colliding_site(tmp_path, {"content/blog/posts/2026/trip.md": "---\nslug: rome\n---\nTwo.\n"})
+    build(config_path)
+    assert (tmp_path / "site" / "blog" / "rome" / "index.html").is_file()
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        (
+            {"content/tags/index.md": "My tags.\n"},
+            "tags/index.md: tags/index.md and the generated taxonomy page 'Tags' have the same "
+            "output URL, /tags/ (fix: set a different `url` in the front matter of tags/index.md)",
+        ),
+        (
+            {"content/a.md": "---\nurl: /blog/\n---\n"},
+            "a.md: a.md and the generated listing 'Blog' have the same output URL, /blog/ "
+            "(fix: set a different `url` in the front matter of a.md)",
+        ),
+        (
+            {"bartleby.yml": _COLLISION_SITE.replace("blog: {path", "tags: {path")},
+            "bartleby.yml: the generated taxonomy page 'Tags' and the generated listing 'Tags' "
+            "have the same output URL, /tags/ "
+            "(fix: rename the content type `tags` or the taxonomy of that name)",
+        ),
+        (
+            {"content/blog/posts/a.md": "---\ntags: ['!!!']\n---\n"},
+            "bartleby.yml: the generated taxonomy page 'Tags' and the generated taxonomy page "
+            "'Tags: !!!' have the same output URL, /tags/ "
+            "(fix: rename the term '!!!' in the pages that use it)",
+        ),
+        (
+            {
+                "bartleby.yml": _COLLISION_SITE.replace("tags: {}", "tags: {slug_format: x}"),
+                "content/blog/posts/a.md": "---\ntags: [a, b]\n---\n",
+            },
+            "bartleby.yml: the generated taxonomy page 'Tags: a' and the generated taxonomy page "
+            "'Tags: b' have the same output URL, /tags/x/ "
+            "(fix: put `{slug}` in `taxonomies.tags.slug_format`)",
+        ),
+        (
+            {
+                "bartleby.yml": _COLLISION_SITE.replace(
+                    "url_base: blog",
+                    "url_base: blog, pagination: {enabled: true, per_page: 1, url_format: more}",
+                ),
+                **{f"content/blog/posts/{name}.md": "Text.\n" for name in "abc"},
+            },
+            "bartleby.yml: the generated listing 'Blog' (page 2) and the generated listing 'Blog' "
+            "(page 3) have the same output URL, /blog/more/ "
+            "(fix: put `{page}` in `content_types.blog.pagination.url_format`)",
+        ),
+    ],
+    ids=["taxonomy-index", "listing", "type-and-taxonomy", "empty-slug", "slug-format", "page"],
+)
+def test_collision_with_a_generated_page_names_it(
+    tmp_path: Path, files: dict[str, str], expected: str
+) -> None:
+    """A page Bartleby generates counts, and the fix is one the author can make."""
+    lines = _collision_lines(_colliding_site(tmp_path, {"content/index.md": "Home.\n", **files}))
+    assert lines[0] == expected
+
+
+def test_colliding_draft_counts_only_when_drafts_are_built(tmp_path: Path) -> None:
+    """A draft may hold a published page's URL until it is built beside it."""
+    draft = "---\nurl: /a/\ndraft: true\n---\nB.\n"
+    config_path = _colliding_site(tmp_path, {"content/a.md": "A.\n", "content/b.md": draft})
+    build(config_path)
+    assert _collision_lines(config_path, include_drafts=True) == [
+        "a.md: a.md and b.md have the same output URL, /a/ "
+        "(fix: set a different `url` in the front matter of one of them)"
+    ]
+
+
+@pytest.mark.parametrize("shape", ["blog", "docs"])
+def test_shipped_sites_build_with_no_warning_and_no_collision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str
+) -> None:
+    """Paginated listings, scoped and global terms, and ``404.html`` each have their own URL."""
+    if shape == "docs":
+        source = Path(__file__).parent.parent / "docs"
+        shutil.copytree(source, tmp_path / shape, ignore=shutil.ignore_patterns("site"))
+    else:
+        monkeypatch.chdir(tmp_path)
+        main(["new", "site", shape, "--blog"])
+        (tmp_path / shape / "content" / "blog" / "index.md").write_text("Hello.\n", "utf-8")
+        replace_top_level_keys(
+            tmp_path / shape / "bartleby.yml",
+            "content_types:\n  blog:\n    path: blog/posts\n    taxonomies: [tags]\n"
+            "    pagination: {enabled: true, per_page: 1}\n",
+        )
+        for name in ("one", "two"):
+            post = f"---\ntitle: {name}\ndate: 2026-01-01\ntags: [{name}]\n---\nText.\n"
+            (tmp_path / shape / "content" / "blog" / "posts" / f"{name}.md").write_text(post)
+    config_path = tmp_path / shape / "bartleby.yml"
+    result = build(config_path)
+    assert result.warnings == []
+
+    pages = render_content(config_path).pages
+    slugs = {
+        slugify(value)
+        for page in pages
+        if page.content_type_name
+        for value in page.taxonomy_values.get("tags", [])
+    }
+    term_pages = {
+        path.parent.name for path in (config_path.parent / "site" / "tags").glob("*/index.html")
+    }
+    assert term_pages == slugs
+
+
+@pytest.mark.parametrize("url", ["/x/../about/", "/./about/", "/../about/", "../../about"])
+def test_dot_segments_in_a_url_do_not_hide_a_collision(tmp_path: Path, url: str) -> None:
+    """``.`` and ``..`` resolve as a browser resolves them, so the pages share ``/about/``."""
+    config_path = _colliding_site(
+        tmp_path,
+        {"content/about.md": "About.\n", "content/b.md": f"---\nurl: {url}\n---\nOther.\n"},
+    )
+    assert _collision_lines(config_path) == [
+        "about.md: about.md and b.md have the same output URL, /about/ "
+        "(fix: set a different `url` in the front matter of one of them)"
+    ]
+
+
+@pytest.mark.parametrize(
+    "front_matter",
+    [
+        "url: ../../escaped",
+        "url: /../../escaped/",
+        "slug: ../../escaped",
+        "url_base: ../../escaped",
+    ],
+)
+def test_no_front_matter_field_writes_outside_the_output(
+    tmp_path: Path, front_matter: str
+) -> None:
+    """A leading ``..`` stops at the site root: the page, its variant, and its image stay in."""
+    project = tmp_path / "outer" / "project"
+    post = "content/blog/posts/trip/index.md"
+    config_path = _colliding_site(
+        project,
+        {post: f"---\n{front_matter}\n---\nText.\n", "content/blog/posts/trip/map.svg": ""},
+    )
+    before = {path for path in tmp_path.rglob("*") if path.is_file()}
+    build(config_path)
+    written = {path for path in tmp_path.rglob("*") if path.is_file()} - before
+    assert all(path.is_relative_to(project / "site") for path in written)
+    (image,) = (project / "site").rglob("map.svg")
+    assert "escaped" in image.as_posix()
+    assert (image.parent / "index.html").is_file()
+    assert (image.parent / "index.md").is_file()
+
+
+def test_slug_format_that_climbs_out_of_its_taxonomy_is_a_collision(tmp_path: Path) -> None:
+    """Both scopes' term pages stop at the site root, and nothing is written."""
+    project = tmp_path / "outer" / "project"
+    config = _COLLISION_SITE.replace("tags: {}", "tags: {slug_format: '../../../../{slug}'}")
+    post = "---\ntags: [escaped]\n---\nText.\n"
+    files = {"bartleby.yml": config, "content/blog/posts/a.md": post}
+    (line,) = _collision_lines(_colliding_site(project, files))
+    assert line.endswith("(fix: remove the `..` from `taxonomies.tags.slug_format`)")
+    assert not list(tmp_path.rglob("escaped"))

@@ -92,6 +92,7 @@ The front matter stub holds `title`.
 When `bartleby.yml` has a `nav` list, the command appends `- TITLE: <path>` to it and keeps the file's comments.
 An entry that already links the page, or a directory entry such as `- Guides: guides/` that holds it, means nothing is appended.
 A directory that is or holds a content type's `path` is a plain listing link, so a page under it still gets its own entry.
+A page that is a listing's intro file, such as `content/blog/index.md`, gets an entry for the listing, `- TITLE: blog/`.
 Without `nav`, the navigation comes from the content tree, so the config is left alone.
 
 ```
@@ -160,6 +161,7 @@ The checks run in this order:
 2. Metadata matches each content type's schema and names known authors (`E001`), each page can be given a URL (`E002`), and each `template:` override in front matter loads (`E003`).
 3. When there is no `E001` or `E002` error, every page body, drafts included, renders the way `build` renders it, [plugin hooks](plugin-hooks.md#hooks-outside-a-build) included.
    A page that fails to render is an `E005` error, such as one that calls an unknown shortcode.
+   Two pages with the same output URL are an `E002` error, found just before the bodies render.
    Anything else that stops a build before it writes a page, such as a missing `content/` directory, is an `E005` error too.
 4. When every page renders, each link to a `.md` file that is not a page is an `E004` error.
    A published page's link to a draft is one too, as in `build --strict`; a draft may link to another draft.

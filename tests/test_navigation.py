@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from bartleby.build import render_content
 from bartleby.config import (
     AIConfig,
     BartlebyConfig,
@@ -465,3 +466,61 @@ def test_external_item_is_outside_the_previous_and_next_chain() -> None:
     assert nav.pages_flat == pages
     assert pages[0].next is pages[1]
     assert pages[1].previous is pages[0]
+
+
+def _intro_site(root: Path, *, nav: str = "", path: str = "blog/posts", post: bool = True) -> Path:
+    """Write a site whose ``blog`` listing has an intro file; return its config path."""
+    config = (
+        "site: {title: T, url: https://example.com}\n"
+        f"content_types: {{blog: {{path: {path}}}}}\n{nav}"
+    )
+    (root / "bartleby.yml").write_text(config, encoding="utf-8")
+    sources = ["index.md", "blog/index.md"] + ([f"{path}/a.md"] if post else [])
+    _write_content(root, *sources)
+    return root / "bartleby.yml"
+
+
+@pytest.mark.parametrize("path", ["blog/posts", "articles"])
+def test_directory_target_with_an_intro_file_links_the_listing(tmp_path: Path, path: str) -> None:
+    """``blog/`` opens ``/blog/`` wherever the type keeps its pages."""
+    config_path = _intro_site(tmp_path, nav="nav: [{Blog: blog/}]\n", path=path)
+    (item,) = render_content(config_path).nav.items
+    assert (item.title, item.url) == ("Blog", "/blog/")
+
+
+def test_intro_file_target_is_dropped_with_a_warning_naming_the_directory(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``blog/index.md`` is not a page, and the warning says to write ``blog/``."""
+    config_path = _intro_site(tmp_path, nav="nav: [{Home: index.md}, {Blog: blog/index.md}]\n")
+    assert [item.title for item in render_content(config_path).nav.items] == ["Home"]
+    assert caplog.messages == [
+        "nav entry 'Blog' is left out: content/blog/index.md is the intro of the /blog/ "
+        "listing, not a page; write the target as 'blog/'"
+    ]
+
+
+@pytest.mark.parametrize("path", ["blog/posts", "articles"])
+def test_auto_nav_keeps_a_listing_that_has_only_an_intro(tmp_path: Path, path: str) -> None:
+    """A listing with an intro is in the automatic nav before its first post is published."""
+    nav = render_content(_intro_site(tmp_path, path=path, post=False)).nav
+    assert "/blog/" in [item.url for item in nav.items]
+
+
+@pytest.mark.parametrize("nav", ["nav: [{Docs: docs/}]\n", ""], ids=["directory", "automatic"])
+def test_listing_of_a_type_named_with_a_slash_stays_in_its_section(
+    tmp_path: Path, nav: str
+) -> None:
+    """A ``docs/blog`` listing with an intro is the Blog entry inside the Docs section."""
+    (tmp_path / "bartleby.yml").write_text(
+        "site: {title: T, url: https://example.com}\n"
+        f"content_types: {{docs/blog: {{path: articles}}}}\n{nav}",
+        encoding="utf-8",
+    )
+    _write_content(tmp_path, "docs/blog/index.md", "docs/setup.md", "articles/a.md")
+    items = render_content(tmp_path / "bartleby.yml").nav.items
+    (docs,) = [item for item in items if item.title.startswith("Docs")]
+    assert [(child.title, child.url) for child in docs.children] == [
+        ("Blog", "/docs/blog/"),
+        ("setup", "/docs/setup/"),
+    ]

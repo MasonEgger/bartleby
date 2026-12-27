@@ -463,6 +463,19 @@ Before, neither type-checked the tests, and the release build could start before
   Before, they pointed at files the build had not written.
 - `bartleby serve` honors the global flags: `--output json` prints the `--events` lines, and `--quiet` drops the startup and `Rebuilt` lines while errors still print.
   A rebuild that fails in a hook or in Bartleby's own code prints its error line on stderr before the traceback under `--events` too.
+- A page bundle's `index.md` takes its directory name as the slug under `url_base` or `url_format`, so `blog/posts/my-trip/index.md` lands at `/blog/my-trip/`.
+  Before, its slug was `index`, and every bundle in a content type landed on the same URL.
+- `content/<name>/index.md` for an enabled content type `<name>` is only the intro of the listing at `/<name>/`.
+  Before, it was also built as a static page there, so the URL was in the sitemap twice and in search, `llms.txt`, and the Markdown variants.
+  A Markdown link to the file still opens the listing; a `nav` entry for `<name>/index.md` is left out with a warning that says to write `<name>/`.
+  `content get` and `render` no longer take the path, since it is not a page.
+- Taxonomy values that slugify alike, such as `Python` and `python`, are one term that holds the pages of both and takes the first spelling in source-path order.
+  Before, they were two terms at one URL, and the later term page replaced the earlier one.
+  `TaxonomyData.terms` is now keyed by the slugified value, so a template that looks a term up by name must use its slug.
+- Two pages with the same output URL fail the build with one error that names every page on it and what to change, generated listing and taxonomy pages included; `validate` reports it as `E002`.
+  Before, the page written later replaced the earlier one in silence.
+- A `..` in a page's `url` or `url_base` resolves inside the site, so `url: ../../x` is `/x/`.
+  Before, the page was written outside the output directory.
 
 ### Dependencies
 

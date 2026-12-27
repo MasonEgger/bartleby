@@ -213,6 +213,11 @@ _FAILURES: dict[str, tuple[str, dict[str, str], tuple[str, ...]]] = {
     "data-toml": ("config_error", {"data/x.toml": "a = [\n"}, ("build",)),
     "data-encoding": ("config_error", {"data/x.yml": "a: caf\xe9\n"}, ("build",)),
     "strict-crossref": ("build_error", {_PAGE: "[x](nope.md)\n"}, ("build", "--strict")),
+    "shared-url": (
+        "build_error",
+        {"content/a.md": "---\nurl: /b/\n---\n", "content/b.md": "B.\n"},
+        ("build",),
+    ),
     "shared-asset": (
         "build_error",
         {"content/s/a.md": "A.\n", "content/s/b.md": "B.\n", "content/s/c.png": ""},

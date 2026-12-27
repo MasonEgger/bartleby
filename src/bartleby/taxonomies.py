@@ -43,7 +43,11 @@ class TaxonomyTerm:
 
 @dataclass(slots=True)
 class TaxonomyData:
-    """A taxonomy's collected terms, optionally scoped to a content type."""
+    """A taxonomy's collected terms, optionally scoped to a content type.
+
+    :ivar terms: The terms by slugified value, before ``slug_format`` is applied, so values
+        that slugify alike (``Python`` and ``python``) are one term.
+    """
 
     name: str
     terms: dict[str, TaxonomyTerm] = field(default_factory=dict)
@@ -103,21 +107,17 @@ def generate_taxonomy_pages(taxonomy_data: AllTaxonomies, config: BartlebyConfig
 
     for taxonomy_name, data in taxonomy_data.global_taxonomies.items():
         pages.append(_make_taxonomy_index_page(taxonomy_name, data, content_type=None))
-        for term_name, term in data.terms.items():
-            pages.append(
-                _make_taxonomy_term_page(taxonomy_name, term_name, term, content_type=None)
-            )
+        for term in data.terms.values():
+            pages.append(_make_taxonomy_term_page(taxonomy_name, term, content_type=None))
 
     for content_type_name, taxonomies in taxonomy_data.content_type_taxonomies.items():
         for taxonomy_name, data in taxonomies.items():
             pages.append(
                 _make_taxonomy_index_page(taxonomy_name, data, content_type=content_type_name)
             )
-            for term_name, term in data.terms.items():
+            for term in data.terms.values():
                 pages.append(
-                    _make_taxonomy_term_page(
-                        taxonomy_name, term_name, term, content_type=content_type_name
-                    )
+                    _make_taxonomy_term_page(taxonomy_name, term, content_type=content_type_name)
                 )
     return pages
 
@@ -159,7 +159,8 @@ def taxonomy_links_for(
         content_type_taxonomies: Scoped taxonomy data keyed by content type, then taxonomy name.
 
     Returns:
-        Taxonomy name to the page's terms, in front matter order.
+        Taxonomy name to the page's terms, in front matter order. A link carries the term's
+        name, and values that share a term give one link.
     """
     scoped = content_type_taxonomies.get(page.content_type_name or "", {})
     links: dict[str, list[TermLink]] = {}
@@ -167,16 +168,21 @@ def taxonomy_links_for(
         data = scoped.get(taxonomy_name) if page.content_type_name else None
         if data is None:
             data = global_taxonomies.get(taxonomy_name)
-        links[taxonomy_name] = [_link_for(value, data) for value in values]
+        term_links: list[TermLink] = []
+        for value in values:
+            link = _link_for(value, data)
+            if link not in term_links:
+                term_links.append(link)
+        links[taxonomy_name] = term_links
     return links
 
 
 def _link_for(value: str, data: TaxonomyData | None) -> TermLink:
     """Link ``value`` to its term page in ``data``, or leave the URL empty."""
-    term = data.terms.get(value) if data is not None else None
+    term = data.terms.get(slugify(value)) if data is not None else None
     if data is None or term is None:
         return TermLink(term=value, url=None)
-    return TermLink(term=value, url=term_url(data.name, term.slug, data.content_type))
+    return TermLink(term=term.name, url=term_url(data.name, term.slug, data.content_type))
 
 
 def _add_term(
@@ -185,12 +191,13 @@ def _add_term(
     page: Page,
     taxonomy_config: object,
 ) -> None:
-    """Add ``page`` to ``value`` under ``taxonomy_data``, computing the term slug once."""
-    if value not in taxonomy_data.terms:
+    """Add ``page`` to the term for ``value``, which the first value with its slug names."""
+    value_slug = slugify(value)
+    if value_slug not in taxonomy_data.terms:
         slug_format = getattr(taxonomy_config, "slug_format", "{slug}")
-        slug = slug_format.replace("{slug}", slugify(value))
-        taxonomy_data.terms[value] = TaxonomyTerm(name=value, slug=slug)
-    term = taxonomy_data.terms[value]
+        slug = slug_format.replace("{slug}", value_slug)
+        taxonomy_data.terms[value_slug] = TaxonomyTerm(name=value, slug=slug)
+    term = taxonomy_data.terms[value_slug]
     if page not in term.pages:
         term.pages.append(page)
         term.count = len(term.pages)
@@ -259,7 +266,6 @@ def _make_taxonomy_index_page(
 
 def _make_taxonomy_term_page(
     taxonomy_name: str,
-    term_name: str,
     term: TaxonomyTerm,
     *,
     content_type: str | None,
@@ -276,12 +282,12 @@ def _make_taxonomy_term_page(
         / (content_type or "_global")
         / taxonomy_name
         / term.slug,
-        title=f"{_scoped_title(taxonomy_name, content_type)}: {term_name}",
+        title=f"{_scoped_title(taxonomy_name, content_type)}: {term.name}",
         content_type_name=content_type,
         custom_metadata={
             "taxonomy_name": taxonomy_name,
             TAXONOMY_KIND_KEY: TaxonomyKind.TERM,
-            "taxonomy_term": term_name,
+            "taxonomy_term": term.name,
             "posts": term.pages,
         },
     )

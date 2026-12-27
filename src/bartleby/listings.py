@@ -3,16 +3,18 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from bartleby.content import Page, read_page_file
-from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
+from bartleby.content import Page, listing_intro_source, read_page_file
+from bartleby.markdown_pipeline import render_markdown
 from bartleby.pagination import paginate
 
 if TYPE_CHECKING:
     import markdown
+    from markwright import Diagnostic
 
     from bartleby.config import BartlebyConfig
 
@@ -31,27 +33,63 @@ class ListingKind(StrEnum):
     CONTENT_TYPE = "content_type"
 
 
+@dataclass(slots=True)
+class ListingIntro:
+    """The rendered intro file of one content type's listing.
+
+    :ivar page: The file as a :class:`Page` with ``rendered_content`` set and the listing's
+        URL as ``output_url``, so links to the file reach the listing and a finding in it can
+        name its line. It is never written, listed, or indexed as a page.
+    :ivar diagnostics: What markwright could not render in it.
+    """
+
+    page: Page
+    diagnostics: list[Diagnostic]
+
+
+def read_listing_intros(
+    config: BartlebyConfig, content_dir: Path, renderer: markdown.Markdown
+) -> dict[str, ListingIntro]:
+    """Read and render the intro file of each enabled content type that has one.
+
+    :param config: Parsed Bartleby config.
+    :param content_dir: The site's ``content/`` directory.
+    :param renderer: The build's shared markdown renderer.
+    :returns: The intros by content type name.
+    :raises ContentError: When an intro file is not UTF-8 or its front matter is malformed.
+    """
+    intros: dict[str, ListingIntro] = {}
+    for content_type_name in config.enabled_content_types():
+        source = listing_intro_source(content_type_name)
+        intro_path = content_dir / source
+        if not intro_path.exists():
+            continue
+        _metadata, body = read_page_file(intro_path, source)
+        rendered = render_markdown(body, renderer)
+        page = Page(
+            source_path=source,
+            abs_source_path=intro_path,
+            title=content_type_name.title(),
+            raw_content=body,
+            content_type_name=content_type_name,
+            output_url=_listing_url(content_type_name),
+            rendered_content=rendered.html,
+        )
+        intros[content_type_name] = ListingIntro(page=page, diagnostics=rendered.diagnostics)
+    return intros
+
+
 def generate_listing_pages(
-    pages: list[Page],
-    config: BartlebyConfig,
-    content_dir: Path,
-    renderer: markdown.Markdown | None = None,
+    pages: list[Page], config: BartlebyConfig, intros: dict[str, ListingIntro]
 ) -> list[Page]:
     """Produce listing :class:`Page` objects for each content type.
 
     :param pages: All discovered content pages.
     :param config: Parsed Bartleby config.
-    :param content_dir: The site's ``content/`` directory (used to read
-        each content type's optional ``index.md`` intro file).
-    :param renderer: The build's shared markdown renderer, used to render
-        each content type's ``index.md`` intro content to HTML. When not
-        given (standalone calls, tests), one renderer is built here and
-        reused across every content type, so a single call to this
-        function never creates more than one renderer.
+    :param intros: Each content type's rendered intro, from :func:`read_listing_intros`.
     :returns: List of virtual listing pages, one per listing URL (multiple
         when pagination is enabled).
     """
-    active_renderer = renderer if renderer is not None else create_markdown_renderer(config)
     listings: list[Page] = []
     pages_by_content_type: dict[str, list[Page]] = {}
     for page in pages:
@@ -63,8 +101,9 @@ def generate_listing_pages(
 
     for content_type_name, content_type in config.enabled_content_types().items():
         ordered = _sort_posts_newest_first(pages_by_content_type.get(content_type_name, []))
-        intro_content = _read_intro_content(content_dir, content_type_name, active_renderer)
-        base_url = "/" + content_type_name + "/"
+        intro = intros.get(content_type_name)
+        intro_content = intro.page.rendered_content if intro is not None else ""
+        base_url = _listing_url(content_type_name)
 
         if content_type.pagination.enabled:
             paginated_pages = paginate(
@@ -110,15 +149,9 @@ def _sort_posts_newest_first(posts: list[Page]) -> list[Page]:
     return dated + undated
 
 
-def _read_intro_content(
-    content_dir: Path, content_type_name: str, renderer: markdown.Markdown
-) -> str:
-    """Read and render ``content/{type}/index.md`` body if present, otherwise empty string."""
-    intro_path = content_dir / content_type_name / "index.md"
-    if not intro_path.exists():
-        return ""
-    _metadata, body = read_page_file(intro_path, intro_path.relative_to(content_dir))
-    return render_markdown(body, renderer).html
+def _listing_url(content_type_name: str) -> str:
+    """The URL of a content type's listing, page 1 when it is paginated."""
+    return f"/{content_type_name}/"
 
 
 def _build_listing_page(

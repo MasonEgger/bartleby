@@ -3609,3 +3609,66 @@ def test_build_json_carries_the_warnings_of_the_skill_step(
     (warning,) = json.loads(captured.out)["warnings"]
     assert warning["message"].startswith("wip.md: date: 'soon'")
     assert captured.err == f"WARNING: {warning['message']}\n"
+
+
+def test_validate_names_the_line_of_a_broken_link_in_a_listing_intro(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The intro is not a page, and its broken link is still one ``E004`` at its own line."""
+    intro = "---\ntitle: Blog\n---\nWelcome.\n\n[x](gone.md)\n"
+    _enter_site(tmp_path, monkeypatch, {"content/blog/index.md": intro})
+    out, _err = _run_failing(capsys, "validate")
+    assert [line for line in out.splitlines() if "[E0" in line] == [
+        "blog/index.md:6 [E004] : link target not found: gone.md (fix: correct the path in the "
+        "link, or create the page content/blog/gone.md (a draft does not count))"
+    ]
+
+
+_SHARED_URL = {
+    "content/a.md": "---\nurl: /same/\n---\nA.\n",
+    "content/b.md": "---\nurl: /same/\n---\nB.\n",
+}
+
+
+def test_validate_reports_pages_that_share_a_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A collision is one ``E002`` naming both files, worded as the build words it."""
+    _enter_site(tmp_path, monkeypatch, _SHARED_URL)
+    out, _err = _run_failing(capsys, "validate")
+    assert [line for line in out.splitlines()[1:] if line] == [
+        "a.md [E002] url: a.md and b.md have the same output URL, /same/ "
+        "(fix: set a different `url` in the front matter of one of them)",
+        "note: page bodies and cross-references are checked once metadata and URLs are valid",
+    ]
+
+
+def test_draft_that_shares_a_url_fails_validate_and_leaves_render_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``validate`` checks drafts; ``render`` prints the body a normal build embeds."""
+    draft = "---\nurl: /same/\ndraft: true\ntags: [x]\n---\n[gone](gone.md)\n"
+    config = (
+        "site: {title: T, url: https://example.com}\n"
+        "content_types: {blog: {path: blog, taxonomies: [tags]}}\ntaxonomies: {tags: {}}\n"
+    )
+    files = {
+        **_SHARED_URL,
+        "bartleby.yml": config,
+        "content/b.md": "B.\n",
+        "content/blog/c.md": draft,
+        # Only the draft carries the term, so a normal build generates no page here.
+        "content/tags/x.md": "X.\n",
+    }
+    _enter_site(tmp_path, monkeypatch, files)
+    main(["build"])
+    main(["render", "a.md"])
+    assert "<p>A.</p>" in capsys.readouterr().out
+    out, _err = _run_failing(capsys, "--output", "json", "validate")
+    errors = json.loads(out)["errors"]
+    assert [(error["code"], error["file"]) for error in errors] == [
+        ("E002", "a.md"),
+        ("E002", "tags/x.md"),
+        ("E004", "blog/c.md"),
+    ]
+    assert "a.md and blog/c.md have the same output URL, /same/" in errors[0]["message"]

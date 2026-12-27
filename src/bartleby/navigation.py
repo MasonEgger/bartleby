@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from bartleby.config import ConfigError
+from bartleby.content import listing_intro_source
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -55,7 +56,7 @@ def build_navigation(config: BartlebyConfig, pages: list[Page]) -> Navigation:
         pages_by_source = {page.source_path.as_posix(): page for page in pages}
         items = _build_explicit_nav(config.nav, pages_by_source, config)
     else:
-        items = _auto_generate_nav(pages, content_type_dirs(config))
+        items = _auto_generate_nav(pages, config)
 
     # A disabled type has no listing page, so a nav link to it would be dead.
     stack = list(items)
@@ -213,6 +214,17 @@ def _build_explicit_item(
                     "or remove the entry"
                 ),
             )
+        for name in config.enabled_content_types():
+            if target == listing_intro_source(name).as_posix():
+                _LOGGER.warning(
+                    "nav entry %r is left out: content/%s is the intro of the /%s/ listing, "
+                    "not a page; write the target as %r",
+                    title,
+                    target,
+                    name,
+                    f"{name}/",
+                )
+                return None
         _LOGGER.warning(
             "nav entry %r is left out: content/%s is not in this build "
             "(it is a draft or excluded); publish the page or remove the entry",
@@ -223,14 +235,18 @@ def _build_explicit_item(
     listing_paths = content_type_dirs(config)
     if target.endswith("/") and not _is_listing_dir(target, listing_paths):
         pages = list(pages_by_source.values())
-        return _directory_section(title, target.strip("/"), pages, listing_paths)
+        return _directory_section(title, target.strip("/"), pages, config)
     return NavItem(title=title, url=_target_to_url(target))
 
 
-def _auto_generate_nav(pages: list[Page], listing_paths: tuple[str, ...]) -> list[NavItem]:
-    """Synthesize a nav from the page set, expanding each top-level directory."""
+def _auto_generate_nav(pages: list[Page], config: BartlebyConfig) -> list[NavItem]:
+    """Synthesize a nav from the page set, expanding each top-level directory.
+
+    A listing with an intro file has its entry even when no page is published under it.
+    """
+    listing_paths = content_type_dirs(config)
     items: list[NavItem] = []
-    section_dirs: set[str] = set()
+    section_dirs = {name.split("/")[0] for name in _listings_with_intro(config)}
     for page in pages:
         parts = page.source_path.parts
         if len(parts) == 1:
@@ -242,9 +258,22 @@ def _auto_generate_nav(pages: list[Page], listing_paths: tuple[str, ...]) -> lis
         if _is_listing_dir(name, listing_paths):
             items.append(NavItem(title=title, url=_target_to_url(name + "/")))
         else:
-            items.append(_directory_section(title, name, pages, listing_paths))
+            items.append(_directory_section(title, name, pages, config))
     items.sort(key=lambda item: item.title.lower())
     return items
+
+
+def _listings_with_intro(config: BartlebyConfig) -> list[str]:
+    """The enabled content types whose listing has an intro file, by name.
+
+    The file is not a page, so nothing in the page set puts its directory in the nav.
+    """
+    content_dir = config.config_dir / "content"
+    return [
+        name
+        for name in config.enabled_content_types()
+        if (content_dir / listing_intro_source(name)).is_file()
+    ]
 
 
 def _is_listing_dir(directory: str, listing_paths: tuple[str, ...]) -> bool:
@@ -261,13 +290,24 @@ def _directory_section(
     title: str,
     directory: str,
     pages: list[Page],
-    listing_paths: tuple[str, ...],
+    config: BartlebyConfig,
 ) -> NavItem:
-    """Expand ``directory`` into a section: its index, its pages, and nested sections."""
+    """Expand ``directory`` into a section: its index, its pages, and nested sections.
+
+    The index is the directory's ``index.md`` page, or the listing when the directory has the
+    name of an enabled content type that keeps its pages elsewhere.
+    """
+    listing_paths = content_type_dirs(config)
     prefix = directory + "/"
-    index_page: Page | None = None
+    index_item: NavItem | None = None
+    if directory in config.enabled_content_types():
+        index_item = NavItem(title=title, url=_target_to_url(prefix))
     children: list[NavItem] = []
-    subdirectories: set[str] = set()
+    subdirectories = {
+        name.removeprefix(prefix).split("/")[0]
+        for name in _listings_with_intro(config)
+        if name.startswith(prefix)
+    }
     for page in pages:
         source = page.source_path.as_posix()
         if not source.startswith(prefix):
@@ -276,7 +316,7 @@ def _directory_section(
         if len(relative_parts) > 1:
             subdirectories.add(relative_parts[0])
         elif relative_parts[0] == "index.md":
-            index_page = page
+            index_item = NavItem(title=page.title, url=page.output_url, page=page)
         else:
             children.append(NavItem(title=page.title, url=page.output_url, page=page))
     for name in subdirectories:
@@ -285,17 +325,16 @@ def _directory_section(
         if _is_listing_dir(nested, listing_paths):
             children.append(NavItem(title=nested_title, url=_target_to_url(nested + "/")))
         else:
-            children.append(_directory_section(nested_title, nested, pages, listing_paths))
+            children.append(_directory_section(nested_title, nested, pages, config))
     children.sort(key=lambda item: item.title.lower())
-    if index_page is None:
+    if index_item is None:
         return NavItem(title=title, children=children, is_section=True)
-    index_item = NavItem(title=index_page.title, url=index_page.output_url, page=index_page)
     return NavItem(
         title=title,
-        url=index_page.output_url,
+        url=index_item.url,
         children=[index_item, *children],
         is_section=True,
-        index_url=index_page.output_url,
+        index_url=index_item.url,
     )
 
 

@@ -19,6 +19,7 @@ from bartleby.config import (
     ThemeConfig,
 )
 from bartleby.content import Page
+from bartleby.schema_introspection import derive_taxonomies_schema
 from bartleby.taxonomies import (
     AllTaxonomies,
     TaxonomyData,
@@ -156,7 +157,8 @@ def test_slug_format_applied() -> None:
     config.taxonomies["tags"] = TaxonomyConfig(name="tags", slug_format="tag:{slug}")
     pages = [_page(source="blog/posts/a.md", title="A", tags=["Temporal Workflows"])]
     result = build_taxonomies(pages, config)
-    term = result.global_taxonomies["tags"].terms["Temporal Workflows"]
+    term = result.global_taxonomies["tags"].terms["temporal-workflows"]
+    assert term.name == "Temporal Workflows"
     assert term.slug == "tag:temporal-workflows"
 
 
@@ -356,3 +358,60 @@ def test_taxonomy_opted_in_only_by_a_disabled_type_is_not_collected() -> None:
     assert set(result.global_taxonomies) == {"tags"}
     urls = {page.output_url for page in generate_taxonomy_pages(result, config)}
     assert not any(url.startswith("/categories/") for url in urls)
+
+
+def _two_spellings() -> list[Page]:
+    """Two posts whose tags differ in spelling and share a slug, in source-path order."""
+    return [
+        _page(source="blog/posts/a.md", title="A", tags=["Python", "C++"]),
+        _page(source="blog/posts/b.md", title="B", tags=["python", "C"]),
+    ]
+
+
+def test_values_that_share_a_slug_are_one_term_at_both_scopes() -> None:
+    """The first spelling names the term, which holds both pages; other values stay apart."""
+    pages = _two_spellings()
+    pages[1].taxonomy_values["tags"] = ["python", "devops"]
+    result = build_taxonomies(pages, _config(blog_taxonomies=["tags"]))
+    for data in (
+        result.global_taxonomies["tags"],
+        result.content_type_taxonomies["blog"]["tags"],
+    ):
+        assert [(term.name, term.slug, term.count) for term in data.terms.values()] == [
+            ("Python", "python", 2),
+            ("C++", "c", 1),
+            ("devops", "devops", 1),
+        ]
+        assert data.terms["python"].pages == pages
+
+
+def test_merged_term_has_one_page_that_lists_every_post() -> None:
+    """One generated page per scope, titled with the first spelling."""
+    config = _config(blog_taxonomies=["tags"])
+    pages = _two_spellings()
+    generated = generate_taxonomy_pages(build_taxonomies(pages, config), config)
+    (term_page,) = [page for page in generated if page.output_url == "/tags/python/"]
+    assert term_page.title == "Tags: Python"
+    assert term_page.custom_metadata["taxonomy_term"] == "Python"
+    assert term_page.custom_metadata["posts"] == pages
+    urls = [page.output_url for page in generated]
+    assert len(urls) == len(set(urls))
+
+
+def test_links_of_a_merged_term_use_its_name_once() -> None:
+    """A page links to the shared term under the term's name, once however often it is spelled."""
+    config = _config_with_slug_format("t-{slug}")
+    pages = _two_spellings()
+    pages[1].taxonomy_values["tags"] = ["python", "PYTHON"]
+    result = build_taxonomies(pages, config)
+    links = taxonomy_links_for(pages[1], result.global_taxonomies, result.content_type_taxonomies)
+    assert [(link.term, link.url) for link in links["tags"]] == [
+        ("Python", "/blog/tags/t-python/")
+    ]
+
+
+def test_schema_reports_a_merged_term_once() -> None:
+    """``schema.json`` and ``schema taxonomies`` count the merged term's pages together."""
+    config = _config(blog_taxonomies=["tags"])
+    (tags,) = derive_taxonomies_schema(_two_spellings(), config).taxonomies
+    assert tags["terms"] == [{"term": "Python", "count": 2}, {"term": "C++", "count": 2}]

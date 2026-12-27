@@ -55,6 +55,7 @@ Two codes always print that traceback on stderr after the message, with `--outpu
 | `build_error` | `is not a calendar date` | Write the page's `date` as `YYYY-MM-DD`, with a day the month has. |
 | `build_error` | `is not a boolean` | Write the page's `draft` as `true` or `false`, without quotes. |
 | `build_error` | `but this page has no date` | Add a `date` to the page, or remove `{date}` from the content type's `url_format`. `content list`, `content get`, and `export` without `--include-html` report it as a `content_error`. |
+| `build_error` | `have the same output URL` | Set a different `url`, or the `slug` when the hint offers it, on one of the pages the message names. When it names only generated pages, make the config or term change in the hint. |
 | `build_error` | `content directory does not exist` | Run from the directory that holds `bartleby.yml`, or create `content/`. |
 | `build_error` | `unknown shortcode` | Create `shortcodes/<name>.html` under `templates/`, or fix the name. |
 | `build_error` | `shortcode '<name>' failed` | Fix the Jinja2 error in `shortcodes/<name>.html`. For a syntax error, the hint names the line. |

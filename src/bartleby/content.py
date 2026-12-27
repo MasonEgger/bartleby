@@ -7,6 +7,7 @@ import datetime
 import fnmatch
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -14,8 +15,6 @@ import yaml
 from bartleby.errors import VALUE_ERRORS, describe_value_error, format_error
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from bartleby.authors import Author
     from bartleby.config import BartlebyConfig
 
@@ -179,7 +178,11 @@ def front_matter_key_line(page: Page, key: str) -> int | None:
 
 @dataclass(slots=True)
 class ColocatedAsset:
-    """A non-markdown file living next to content; copied as-is at build time."""
+    """A non-markdown file living next to content; copied as-is at build time.
+
+    :ivar associated_page_source: The listing intro beside the file, when there is one. The
+        intro is not a page, so nothing else ties the file to the listing that shows it.
+    """
 
     source_path: Path
     abs_source_path: Path
@@ -321,6 +324,15 @@ def _pattern_matches(path: str, parts: list[str], pattern: str) -> bool:
     return fnmatch.fnmatchcase(path, pattern)
 
 
+def listing_intro_source(content_type_name: str) -> Path:
+    """The path under ``content/`` of the file that holds a content type's listing intro.
+
+    For an enabled content type the file is only an intro, shown on the generated listing at
+    ``/<name>/``. It is never a page of its own.
+    """
+    return Path(content_type_name) / "index.md"
+
+
 def discover_content(
     config: BartlebyConfig, content_dir: Path
 ) -> tuple[list[Page], list[ColocatedAsset]]:
@@ -330,7 +342,8 @@ def discover_content(
         taxonomies, and exclude patterns).
     :param content_dir: The site's ``content/`` directory.
     :returns: ``(pages, assets)``: every discovered markdown file becomes a
-        :class:`Page`; every other file becomes a :class:`ColocatedAsset`.
+        :class:`Page`, except a listing intro (:func:`listing_intro_source`); every other
+        file becomes a :class:`ColocatedAsset`.
     """
     pages: list[Page] = []
     assets: list[ColocatedAsset] = []
@@ -346,12 +359,14 @@ def discover_content(
         ),
     ]
 
+    intro_sources = {listing_intro_source(name) for name in config.enabled_content_types()}
+
     for abs_path in sorted(content_dir.rglob("*")):
         if not abs_path.is_file():
             continue
         relative = abs_path.relative_to(content_dir)
         rel_posix = relative.as_posix()
-        if should_exclude(rel_posix, excluded):
+        if should_exclude(rel_posix, excluded) or relative in intro_sources:
             continue
 
         if abs_path.suffix == ".md":
@@ -364,11 +379,13 @@ def discover_content(
                 )
             )
         else:
+            beside = relative.parent / "index.md"
+            is_beside_intro = beside in intro_sources and (content_dir / beside).is_file()
             assets.append(
                 ColocatedAsset(
                     source_path=relative,
                     abs_source_path=abs_path,
-                    associated_page_source=None,
+                    associated_page_source=beside if is_beside_intro else None,
                 )
             )
 

@@ -82,6 +82,7 @@ The target decides what the entry becomes:
 A `.md` target must exist under `content/`.
 A missing file is a `config_error` that names the entry and suggests the closest file.
 A target whose file exists but whose page is not in the build, such as a draft or an excluded file, is left out of the navigation with a warning.
+So is a listing's intro file, such as `blog/index.md`: write `blog/` to link the listing.
 An entry with no title, such as a bare `- index.md`, is left out with a warning too.
 
 ## `content_types`

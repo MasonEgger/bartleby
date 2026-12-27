@@ -379,3 +379,18 @@ def test_new_page_then_build_shows_the_page_in_the_nav(project: Path) -> None:
     assert "Getting Started" in page_html
     home_html = (project / "site" / "index.html").read_text(encoding="utf-8")
     assert 'href="/guides/getting-started/"' in home_html
+
+
+def test_new_listing_intro_adds_the_listing_to_nav_once(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``blog/index.md`` is the ``/blog/`` intro, so the entry the build keeps is ``blog/``."""
+    config_path = project / "bartleby.yml"
+    text = config_path.read_text(encoding="utf-8")
+    config_path.write_text(text + "content_types:\n  blog:\n    path: blog/posts\n", "utf-8")
+    for _run in range(2):
+        main(["new", "page", "Index", "--dir", "blog"])
+    assert (project / "content" / "blog" / "index.md").is_file()
+    assert _nav(project) == [{"Home": "index.md"}, {"Index": "blog/"}]
+    build(config_path)
+    assert caplog.messages == []

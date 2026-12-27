@@ -46,10 +46,10 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 6: No Silent Overwrites
 
-- [ ] Step 1: A page bundle's `index.md` takes its directory name as slug
-- [ ] Step 2: The listing intro file is never also a static page
-- [ ] Step 3: Terms that share a slug are one term
-- [ ] Step 4: Two pages on one URL fail the build
+- [x] Step 1: A page bundle's `index.md` takes its directory name as slug
+- [x] Step 2: The listing intro file is never also a static page
+- [x] Step 3: Terms that share a slug are one term
+- [x] Step 4: Two pages on one URL fail the build
 
 ## Section 7: Watch List and Final Gate
 

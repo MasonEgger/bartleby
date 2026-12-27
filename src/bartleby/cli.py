@@ -28,6 +28,8 @@ from bartleby.authors import AuthorError, load_authors
 from bartleby.build import (
     LABELED_ERRORS,
     BuildError,
+    PageError,
+    UrlCollisionError,
     assign_urls,
     async_build,
     build_dry_run,
@@ -49,6 +51,7 @@ from bartleby.content import (
     ContentError,
     discover_content,
     front_matter_key_line,
+    listing_intro_source,
     parse_front_matter,
     source_line,
 )
@@ -1002,7 +1005,8 @@ def _cmd_new_page(args: argparse.Namespace) -> NewPageOutput:
     ``nav`` lost the entry, the rerun appends it again. A directory target in ``nav``
     (``guides/``) that navigation expands into a section already lists a page under it,
     so no entry is appended for one; a directory that is or holds a content-type path
-    is a plain listing link, so a page under it gets its own entry. The entry is
+    is a plain listing link, so a page under it gets its own entry. A page that is a
+    listing's intro file gets an entry for the listing (``blog/``). The entry is
     appended through the comment-preserving ``config_edit`` writer, and only when the
     site has an explicit ``nav``; without one the navigation is built from the content
     tree, which picks the page up.
@@ -1048,14 +1052,20 @@ def _cmd_new_page(args: argparse.Namespace) -> NewPageOutput:
                 )
             )
 
+    # A listing's intro file is not a page, so the entry links the listing it belongs to.
+    nav_target = target
+    for content_type_name in config.enabled_content_types():
+        if target == listing_intro_source(content_type_name).as_posix():
+            nav_target = f"{content_type_name}/"
+
     if config.nav is None:
         nav_status = "automatic"
-    elif nav_lists_source(config.nav, target, content_type_dirs(config)):
+    elif nav_lists_source(config.nav, nav_target, content_type_dirs(config)):
         nav_status = "present"
     else:
         nav_status = "appended"
         edited = append_to_list(
-            read_config_text(config_path), "nav", {args.title: target}, source=config_path
+            read_config_text(config_path), "nav", {args.title: nav_target}, source=config_path
         )
         validate_config_text(edited, config_path)
 
@@ -1081,7 +1091,7 @@ def _cmd_new_page(args: argparse.Namespace) -> NewPageOutput:
         created=created,
         config=config_path.name,
         nav_title=args.title,
-        nav_target=target,
+        nav_target=nav_target,
         nav_status=nav_status,
     )
 
@@ -1150,22 +1160,21 @@ def _cmd_validate(args: argparse.Namespace) -> ValidateOutput:
         )
         for error in metadata_errors
     ]
-    errors += [
-        ValidationError(
-            file=error.file_path, line=None, field="url", message=error.message, code="E002"
-        )
-        for error in assign_urls(pages, config, metadata_errors)
-    ]
+    errors += _url_errors(assign_urls(pages, config, metadata_errors))
     renderable = not errors
     errors += _validate_template_overrides(pages, config, project_dir)
 
     warnings: list[ValidationError] = []
     note: str | None = None
+    unplaced_note = "page bodies and cross-references are checked once metadata and URLs are valid"
     if renderable:
         try:
             rendered = render_content(
                 config_path, command="validate", include_drafts=True, overrides=overrides
             )
+        except UrlCollisionError as exc:
+            note = unplaced_note
+            errors += _url_errors(exc.errors)
         except BuildError as exc:
             note = "cross-references are checked once every page renders"
             errors += [
@@ -1175,6 +1184,8 @@ def _cmd_validate(args: argparse.Namespace) -> ValidateOutput:
                 for error in exc.errors
             ]
         else:
+            errors += _url_errors(rendered.draft_collisions)
+            pages_by_path |= {intro.source_path: intro for intro in rendered.intros}
             errors += [
                 ValidationError(
                     file=error.source_path,
@@ -1196,11 +1207,21 @@ def _cmd_validate(args: argparse.Namespace) -> ValidateOutput:
                 for diagnostic in rendered.diagnostics
             ]
     else:
-        note = "page bodies and cross-references are checked once metadata and URLs are valid"
+        note = unplaced_note
 
     return ValidateOutput(
         valid=not errors, files_checked=len(pages), errors=errors, warnings=warnings, note=note
     )
+
+
+def _url_errors(errors: list[PageError]) -> list[ValidationError]:
+    """The ``E002`` form of each problem with a page's output URL."""
+    return [
+        ValidationError(
+            file=error.file_path, line=None, field="url", message=error.message, code="E002"
+        )
+        for error in errors
+    ]
 
 
 #: What sits before a link's target, most telling first: an inline link or a reference
@@ -1388,6 +1409,7 @@ def _cmd_lint(args: argparse.Namespace) -> LintOutput | LintRulesOutput:
         config,
         config_path.parent / "content",
         nav=rendered.nav,
+        intros=rendered.intros,
         check_external=args.check_external,
         rules=args.rules,
         skip=args.skip,

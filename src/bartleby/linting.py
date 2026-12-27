@@ -14,7 +14,7 @@ from bartleby.linting_a11y import ACCESSIBILITY_RULES, lint_accessibility
 from bartleby.navigation import build_navigation
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection
+    from collections.abc import Callable, Collection, Sequence
     from pathlib import Path
 
     from bartleby.config import BartlebyConfig
@@ -78,6 +78,7 @@ def lint_site(
     content_dir: Path,
     *,
     nav: Navigation | None = None,
+    intros: Sequence[Page] = (),
     check_external: bool = False,
     external_checker: Callable[[str], bool] | None = None,
     rules: Collection[str] | None = None,
@@ -95,6 +96,9 @@ def lint_site(
     :param config: The loaded site configuration (used to resolve navigation).
     :param content_dir: The site's ``content/`` directory.
     :param nav: The navigation the build resolved; ``None`` builds it from ``config``.
+    :param intros: The listing intro files, rendered. Their links and accessibility are
+        checked, and a link in one reaches its target; a rule about a page of its own
+        (a description, a place in the navigation) does not apply to them.
     :param check_external: When ``True``, external links are verified.
     :param external_checker: Predicate returning ``True`` for a reachable URL;
         defaults to :func:`check_external_url`. Only consulted when
@@ -104,14 +108,17 @@ def lint_site(
     :returns: Every :class:`Finding` of a selected rule, content rules first.
     """
     selected = (set(RULES_BY_ID) if rules is None else set(rules)) - set(skip)
+    bodies = [*pages, *intros]
     findings: list[Finding] = []
-    findings.extend(_lint_crossrefs(pages, content_dir))
+    findings.extend(_lint_crossrefs(bodies, content_dir))
     findings.extend(_lint_descriptions(pages))
-    findings.extend(_lint_orphans(pages, nav or build_navigation(config, pages)))
+    findings.extend(
+        _lint_orphans(pages, nav or build_navigation(config, pages), _inbound_urls(bodies))
+    )
     if check_external and "broken-external" in selected:
         checker = external_checker if external_checker is not None else check_external_url
-        findings.extend(_lint_external(pages, checker))
-    findings.extend(lint_accessibility(pages, config))
+        findings.extend(_lint_external(bodies, checker))
+    findings.extend(lint_accessibility(bodies, config))
     return [finding for finding in findings if finding.rule in selected]
 
 
@@ -152,15 +159,15 @@ def _lint_descriptions(pages: list[Page]) -> list[Finding]:
     return findings
 
 
-def _lint_orphans(pages: list[Page], nav: Navigation) -> list[Finding]:
+def _lint_orphans(pages: list[Page], nav: Navigation, linked: set[str]) -> list[Finding]:
     """Report pages that nothing reaches.
 
-    A page is reachable when the navigation holds it, another page links to it, or
+    A page is reachable when the navigation holds it, another page links to it (``linked``), or
     it belongs to a content type whose generated listing (``/<name>/``) is itself in
     the navigation or linked from a page. The listing pages are generated after the
     lint page set is built, so they are reasoned about by URL rather than searched.
     """
-    reachable = _nav_urls(nav.items) | _inbound_urls(pages)
+    reachable = _nav_urls(nav.items) | linked
     findings: list[Finding] = []
     for page in pages:
         if page.output_url in reachable:

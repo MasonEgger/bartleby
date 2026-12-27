@@ -222,3 +222,21 @@ def test_shared_asset_directory_error_puts_its_advice_in_the_hint(tmp_path: Path
         )
         for page in ("shared/a.md", "shared/b.md")
     }
+
+
+def test_bundle_asset_lands_beside_the_page_at_its_directory_url(tmp_path: Path) -> None:
+    """A bundle under ``url_base`` keeps its image beside the page at ``/<base>/<directory>/``."""
+    bundle = tmp_path / "content" / "blog" / "posts" / "my-trip"
+    bundle.mkdir(parents=True)
+    (tmp_path / "bartleby.yml").write_text(
+        "site: {title: T, url: https://example.com}\n"
+        "content_types: {blog: {path: blog/posts, url_base: blog}}\n",
+        encoding="utf-8",
+    )
+    (bundle / "index.md").write_text("---\ntitle: Trip\n---\n![Map](map.png)\n", encoding="utf-8")
+    (bundle / "map.png").write_bytes(b"png")
+
+    build(tmp_path / "bartleby.yml")
+    page_dir = tmp_path / "site" / "blog" / "my-trip"
+    assert (page_dir / "index.html").is_file()
+    assert (page_dir / "map.png").read_bytes() == b"png"

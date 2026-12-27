@@ -14,8 +14,8 @@ Without any URL config, output URLs mirror the source path under `content/`:
 |--------|------------|
 | `content/index.md` | `/` |
 | `content/about.md` | `/about/` |
-| `content/blog/index.md` | `/blog/` |
-| `content/blog/posts/my-post.md` | `/blog/posts/my-post/` |
+| `content/guide/index.md` | `/guide/` |
+| `content/guide/setup.md` | `/guide/setup/` |
 
 URLs always end with a `/`.
 Each non-index page lives in its own directory with an `index.html`.
@@ -62,8 +62,33 @@ With `url_format`, the formatted template follows the base:
 Front matter can override URL behavior for a single page.
 The `url`, `url_base`, and `slug` fields each change a different part of the result.
 The [front matter fields reference](../reference/pages/front-matter-fields.md) describes them.
+A `.` or `..` in a URL resolves as it does in a browser, so `/x/../about/` is `/about/`, and no page is written outside the output directory.
+
+## Two Pages on One URL
+
+Each page needs an `output_url` of its own.
+When two or more pages share one, the build fails with one error per URL that names every page on it, and the previous output stays as it was:
+
+```text
+error [build_error] about.md: about.md and team.md have the same output URL, /about/ (fix: set a different `url` in the front matter of one of them)
+```
+
+The hint offers `slug` too when the pages' URLs are built from their slugs.
+The listings, taxonomy indexes, and term pages Bartleby generates count, so `content/tags/index.md` fails on a site with a `tags` taxonomy.
+A draft counts only when drafts are built.
+`validate` reports the same error as `E002`, drafts included.
 
 ## Slug Rules
+
+The slug is the `slug` in a page's front matter, or the file name without `.md`.
+A page bundle is an `index.md` in a directory of its own, and it takes the directory's name:
+
+| Config | Source | Output URL |
+|--------|--------|------------|
+| `url_base: blog` | `blog/posts/my-trip/index.md` | `/blog/my-trip/` |
+| `url_base: blog`, `url_format: "{date:%Y}/{slug}"` | `blog/posts/my-trip/index.md` (2026-03-01) | `/blog/2026/my-trip/` |
+
+An `index.md` directly in the content type's `path` has no directory of its own, so its slug is `index`.
 
 `python-slugify` produces slugs, with one Bartleby-specific change: `&` becomes `and`.
 This matches Hugo and Jekyll, where "Tools & Tips" slugifies to `tools-and-tips` and not `tools-tips`.

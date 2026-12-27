@@ -13,7 +13,7 @@ import time
 import tomllib
 import warnings
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, overload
 
@@ -37,7 +37,13 @@ from bartleby.crossrefs import resolve_all_crossrefs
 from bartleby.errors import format_error
 from bartleby.feeds import generate_feeds
 from bartleby.icons import enabled_packs, tree_shake_icons
-from bartleby.listings import LISTING_KIND_KEY, ListingKind, generate_listing_pages
+from bartleby.listings import (
+    LISTING_KIND_KEY,
+    ListingIntro,
+    ListingKind,
+    generate_listing_pages,
+    read_listing_intros,
+)
 from bartleby.llm import (
     generate_llms_full_txt,
     generate_llms_txt,
@@ -51,6 +57,7 @@ from bartleby.markdown_pipeline import (
 )
 from bartleby.metadata import ValidationError, validate_all_metadata
 from bartleby.navigation import Navigation, build_navigation, link_pages
+from bartleby.pagination import PaginatorPage
 from bartleby.plugins import PluginCollection, PluginError, discover_hooks, discover_plugins
 from bartleby.search import build_search_index, write_search_index
 from bartleby.shortcodes import ShortcodeError, process_shortcodes
@@ -74,7 +81,7 @@ from bartleby.templates import (
 )
 from bartleby.theme_compile import ThemeCompileError, active_theme_css
 from bartleby.theme_loader import ThemeError, select_theme
-from bartleby.urls import URLGenerationError, generate_all_urls
+from bartleby.urls import URLGenerationError, generate_all_urls, generate_url, normalise_url
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -130,6 +137,8 @@ class _BuildState:
     #: Output URLs that have a Markdown variant; the alternate link renders only for these.
     markdown_variant_urls: frozenset[str] = frozenset()
     taxonomy_data: AllTaxonomies | None = None
+    #: The intro file of each listing that has one, by content type name.
+    intros: dict[str, ListingIntro] = field(default_factory=dict)
     nav: Any = None
     env: Environment | None = None
     md_renderer: Any = None
@@ -146,6 +155,7 @@ class _BuildState:
     page_markdown: dict[Path, str] = field(default_factory=dict)
     diagnostics: list[PageDiagnostic] = field(default_factory=list)
     crossref_errors: list[CrossRefError] = field(default_factory=list)
+    draft_collisions: list[PageError] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -223,6 +233,10 @@ class BuildError(Exception):
         self.errors = errors
         summary = "; ".join(format_page_error(error) for error in errors)
         super().__init__(f"build failed with {len(errors)} error(s): {summary}")
+
+
+class UrlCollisionError(BuildError):
+    """Raised before any page body renders when two or more pages have one output URL."""
 
 
 #: The author-facing error types, each reported as one labeled line. The CLI maps each to
@@ -398,19 +412,25 @@ class RenderedContent:
     :ivar config: The configuration after ``on_config`` plugins ran.
     :ivar pages: The content pages, each with ``rendered_content`` filled: the published
         ones, and the drafts too when they were asked for.
+    :ivar intros: The listing intro files, rendered as the listings show them. They are not
+        pages, so ``pages`` leaves them out.
     :ivar nav: The navigation the build resolved, after ``on_nav`` plugins ran.
     :ivar markdown: Each page's Markdown as the renderer received it, after shortcodes and
         ``on_page_markdown`` plugins, by the page's ``source_path``.
     :ivar diagnostics: Every markwright problem, empty under ``markwright.warn: false``.
     :ivar crossref_errors: Every unresolved cross-reference, once per file and target.
+    :ivar draft_collisions: Each output URL that pages share only because drafts were read
+        too, so a normal build passes and one with drafts fails.
     """
 
     config: BartlebyConfig
     pages: list[Page]
+    intros: list[Page]
     nav: Navigation
     markdown: dict[Path, str]
     diagnostics: list[PageDiagnostic]
     crossref_errors: list[CrossRefError]
+    draft_collisions: list[PageError]
 
 
 def render_content(
@@ -439,6 +459,7 @@ def render_content(
         :func:`bartleby.config.load_config`.
     :returns: The final config, the pages with ``rendered_content`` set, and what the render
         found.
+    :raises UrlCollisionError: When published or generated pages share an output URL.
     :raises BuildError: When metadata validation or a page's render fails.
     :raises PluginError: When a hook fails.
     """
@@ -451,7 +472,7 @@ def render_content(
     # a failure in on_shutdown must not fire them again.
     state.plugins.run_lifecycle("on_shutdown")
 
-    # A listing intro that is also a page reports its links from both.
+    # A page may hold the same broken link more than once.
     crossref_errors: list[CrossRefError] = []
     for error in state.crossref_errors:
         if error not in crossref_errors:
@@ -459,10 +480,12 @@ def render_content(
     return RenderedContent(
         config=state.config,
         pages=state.pages if include_drafts else state.published,
+        intros=[intro.page for intro in state.intros.values()],
         nav=state.nav,
         markdown=state.page_markdown,
         diagnostics=state.diagnostics,
         crossref_errors=crossref_errors,
+        draft_collisions=state.draft_collisions,
     )
 
 
@@ -612,6 +635,97 @@ def assign_urls(
     return []
 
 
+def find_url_collisions(
+    pages: list[Page], config: BartlebyConfig, config_name: str
+) -> list[PageError]:
+    """Report each output URL that more than one page would be written to.
+
+    Pages are compared by the file they are written to, so ``/tags//`` and ``/tags/`` are one
+    URL.
+
+    :param pages: Every page of the build, generated ones included, each with its URL.
+    :param config: The parsed Bartleby config.
+    :param config_name: The config file's name, which an error between two generated pages
+        carries as its file.
+    :returns: One error per shared URL, naming every page on it.
+    """
+    pages_by_file: dict[Path, list[Page]] = {}
+    for page in pages:
+        pages_by_file.setdefault(_page_file(page.output_url), []).append(page)
+
+    errors: list[PageError] = []
+    for sharing in pages_by_file.values():
+        if len(sharing) == 1:
+            continue
+        names = [_page_label(page) for page in sharing]
+        listed = " and ".join(names)
+        if len(names) > 2:
+            listed = f"{', '.join(names[:-1])}, and {names[-1]}"
+        content = [page for page in sharing if not page.generated]
+        errors.append(
+            PageError(
+                file_path=str(content[0].source_path) if content else config_name,
+                message=format_error(
+                    f"{listed} have the same output URL, {sharing[0].output_url}",
+                    hint=_collision_hint(sharing, content, config),
+                ),
+            )
+        )
+    return errors
+
+
+def _page_label(page: Page) -> str:
+    """Name a page in an error: its source path, or what Bartleby generated it for."""
+    if not page.generated:
+        return page.source_path.as_posix()
+    if LISTING_KIND_KEY not in page.custom_metadata:
+        return f"the generated taxonomy page {page.title!r}"
+    paginator = page.custom_metadata.get("paginator")
+    number = paginator.page_number if isinstance(paginator, PaginatorPage) else 1
+    return f"the generated listing {page.title!r}" + (f" (page {number})" if number > 1 else "")
+
+
+def _collision_hint(sharing: list[Page], content: list[Page], config: BartlebyConfig) -> str:
+    """The change that gives each page on one URL a URL of its own.
+
+    :param sharing: Every page on the URL.
+    :param content: The ones read from ``content/``. The fix is in their front matter; with
+        none, it is in a term or in the config.
+    :param config: The parsed Bartleby config.
+    """
+    if content:
+        fields = "`url`"
+        if all(_slug_moves_page(page, config) for page in content):
+            fields = "`slug` or `url`"
+        if len(content) < len(sharing):
+            # The generated page keeps the URL, so every page the author wrote has to move.
+            which = " and ".join(page.source_path.as_posix() for page in content)
+        else:
+            which = "one of them" if len(content) == 2 else "all but one of them"
+        return f"set a different {fields} in the front matter of {which}"
+
+    terms = [page.custom_metadata for page in sharing if "taxonomy_term" in page.custom_metadata]
+    if terms:
+        taxonomy_name = str(terms[-1]["taxonomy_name"])
+        slug_format = config.taxonomies[taxonomy_name].slug_format
+        if ".." in slug_format:
+            return f"remove the `..` from `taxonomies.{taxonomy_name}.slug_format`"
+        if "{slug}" not in slug_format:
+            return f"put `{{slug}}` in `taxonomies.{taxonomy_name}.slug_format`"
+        return f"rename the term {terms[-1]['taxonomy_term']!r} in the pages that use it"
+    content_type_name = sharing[-1].content_type_name
+    if len([page for page in sharing if LISTING_KIND_KEY in page.custom_metadata]) > 1:
+        return f"put `{{page}}` in `content_types.{content_type_name}.pagination.url_format`"
+    return f"rename the content type `{content_type_name}` or the taxonomy of that name"
+
+
+def _slug_moves_page(page: Page, config: BartlebyConfig) -> bool:
+    """Whether a different front matter ``slug`` would give the page a different URL."""
+    content_type = config.content_types.get(page.content_type_name or "")
+    renamed = replace(page, slug_override=f"{page.slug_override or page.source_path.stem}-2")
+    return generate_url(renamed, content_type) != page.output_url
+
+
 def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     """Phase 2: drop drafts, validate metadata, and build the page/nav graph.
 
@@ -620,6 +734,7 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     files, and build info.
 
     :raises BuildError: When metadata validation fails, or a page cannot be given a URL.
+    :raises UrlCollisionError: When two or more pages share an output URL.
     """
     config = state.config
     plugins = state.plugins
@@ -645,11 +760,13 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
 
     state.taxonomy_data = build_taxonomies(pages, config)
     taxonomy_pages = generate_taxonomy_pages(state.taxonomy_data, config)
-    # Built before listing generation so listing intro content (content/{type}/index.md)
-    # renders through the same renderer instance the page render loop uses below.
+    # Built before the listing intros are read so they render through the same renderer
+    # instance the page render loop uses below.
     state.md_renderer = create_markdown_renderer(config, state.theme.icons_dirs())
-    listing_pages = generate_listing_pages(pages, config, state.content_dir, state.md_renderer)
+    state.intros = read_listing_intros(config, state.content_dir, state.md_renderer)
+    listing_pages = generate_listing_pages(pages, config, state.intros)
     state.all_pages = pages + taxonomy_pages + listing_pages
+    _check_url_collisions(state, listing_pages)
     state.published = select_published(pages)
     if config.ai.markdown_variants:
         state.markdown_variant_urls = frozenset(page.output_url for page in state.published)
@@ -663,6 +780,28 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
 
     state.data = load_data_files(state.project_dir)
     state.build_info = BuildInfo(date=datetime.date.today(), bartleby_version=bartleby.__version__)
+
+
+def _check_url_collisions(state: _BuildState, listing_pages: list[Page]) -> None:
+    """Fail when pages share an output URL, and keep apart what only a draft causes.
+
+    A command that reads drafts to report on them must still pass a site a normal build
+    passes, so a URL shared only because of ``state.draft_sources`` goes to
+    ``state.draft_collisions``. Their terms are left out of that check too, since a term only
+    a draft carries has no page in a normal build.
+
+    :raises UrlCollisionError: When pages of the build being made share a URL.
+    """
+    config = state.config
+    config_name = state.config_path.name
+    collisions = find_url_collisions(state.all_pages, config, config_name)
+    if collisions and state.draft_sources:
+        built = [page for page in state.pages if page.source_path not in state.draft_sources]
+        built_terms = generate_taxonomy_pages(build_taxonomies(built, config), config)
+        state.draft_collisions = collisions
+        collisions = find_url_collisions(built + built_terms + listing_pages, config, config_name)
+    if collisions:
+        raise UrlCollisionError(collisions)
 
 
 def _create_staging_dir(state: _BuildState) -> None:
@@ -815,6 +954,12 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
         warnings.simplefilter("ignore", ConfigWarning)
         report_diagnostics = markwright_config(config.markwright).warn
 
+    if report_diagnostics:
+        for intro in state.intros.values():
+            state.diagnostics += _log_diagnostics(
+                intro.page, intro.diagnostics, offset=front_matter_lines(intro.page)
+            )
+
     page_errors: list[PageError] = []
     for page in state.all_pages:
         plugins.run_event("on_pre_page", page, config=config)
@@ -862,7 +1007,10 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
     # Cross-reference resolution needs every page rendered before any rewriting,
     # so it lives between the markdown loop above and the template loop below.
     crossref_errors = resolve_all_crossrefs(
-        state.all_pages, state.content_dir, draft_sources=state.draft_sources
+        state.all_pages,
+        state.content_dir,
+        draft_sources=state.draft_sources,
+        intros=[intro.page for intro in state.intros.values()],
     )
     state.crossref_errors = crossref_errors
     if crossref_errors:
@@ -1431,9 +1579,13 @@ def _unwritable_output(path: Path, action: str, hint: str, exc: PermissionError)
     return BuildError([PageError(file_path=str(path), message=message)])
 
 
+def _page_file(output_url: str) -> Path:
+    """The file a page at ``output_url`` is written to, relative to the output directory."""
+    return Path(normalise_url(output_url).strip("/")) / "index.html"
+
+
 def _write_page(output_dir: Path, page: Page, html: str) -> None:
     """Write the rendered HTML for ``page`` to its output URL location."""
-    url = page.output_url.strip("/")
-    destination = output_dir / "index.html" if not url else output_dir / url / "index.html"
+    destination = output_dir / _page_file(page.output_url)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(html, encoding="utf-8")

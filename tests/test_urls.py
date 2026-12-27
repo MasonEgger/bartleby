@@ -146,6 +146,60 @@ def test_slug_from_filename() -> None:
     assert generate_url(page, ctype) == "/my-cool-post/"
 
 
+@pytest.mark.parametrize(
+    ("url_format", "expected"),
+    [(None, "/blog/my-trip/"), ("{date:%Y}/{slug}", "/blog/2026/my-trip/")],
+    ids=["url-base", "url-format"],
+)
+def test_bundle_index_takes_its_directory_name_as_slug(
+    url_format: str | None, expected: str
+) -> None:
+    """A page bundle's ``index.md`` is named by its directory, not by the word ``index``."""
+    content_type = _content_type(url_base="blog", url_format=url_format)
+    page = _page(
+        source="blog/posts/my-trip/index.md",
+        date=datetime.date(2026, 5, 1),
+        content_type_name="blog",
+    )
+    assert generate_url(page, content_type) == expected
+
+
+def test_bundle_slug_without_a_url_base() -> None:
+    """``url_format`` alone places the bundle at the site root under its directory name."""
+    content_type = _content_type(url_format="{date:%Y}/{slug}")
+    page = _page(
+        source="blog/posts/my-trip/index.md",
+        date=datetime.date(2026, 5, 1),
+        content_type_name="blog",
+    )
+    assert generate_url(page, content_type) == "/2026/my-trip/"
+
+
+def test_two_bundles_get_two_urls() -> None:
+    """Each bundle in a type has its own URL, however deep it sits."""
+    content_type = _content_type(url_base="blog")
+    sources = ("blog/posts/rome/index.md", "blog/posts/2026/oslo/index.md")
+    urls = [generate_url(_page(source=source), content_type) for source in sources]
+    assert urls == ["/blog/rome/", "/blog/oslo/"]
+
+
+@pytest.mark.parametrize(
+    ("source", "slug_override", "expected"),
+    [
+        ("blog/posts/my-trip/index.md", "rome", "/blog/rome/"),
+        ("blog/posts/my-trip/notes.md", None, "/blog/notes/"),
+        ("blog/posts/index.md", None, "/blog/index/"),
+    ],
+    ids=["front-matter-slug", "other-file", "not-a-bundle"],
+)
+def test_bundle_rule_leaves_other_slugs_alone(
+    source: str, slug_override: str | None, expected: str
+) -> None:
+    """A set ``slug`` wins, and only an ``index.md`` below the type's ``path`` is a bundle."""
+    page = _page(source=source, slug_override=slug_override, content_type_name="blog")
+    assert generate_url(page, _content_type(url_base="blog", path="blog/posts/")) == expected
+
+
 def test_slug_from_front_matter() -> None:
     """Front-matter ``slug`` overrides the filename-derived slug."""
     page = _page(

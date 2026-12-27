@@ -115,8 +115,8 @@ A mapping with two scopes:
 }
 ```
 
-Each `TaxonomyData` has `name`, `terms` (a dict keyed by term name), and `content_type` (`None` for the global scope).
-Each term is a `TaxonomyTerm` with `name`, `slug`, `pages` (the pages that carry the term), and `count`.
+Each `TaxonomyData` has `name`, `terms` (a dict keyed by the slugified term, before `slug_format` is applied), and `content_type` (`None` for the global scope).
+Each term is a `TaxonomyTerm` with `name` (the first spelling in source-path order), `slug`, `pages` (the pages that carry the term), and `count`.
 
 ### `config`
 

@@ -163,6 +163,38 @@
   Events mode used to print the traceback alone there, and D-0025 wants the labeled line and the traceback on stderr every time.
 - Impact: `serve --quiet` also drops the `Output directory changed` line, which the plan does not name, since it only confirms progress.
 
+### Section 6, Step 1
+
+- Plan said: when the stem is `index`, `_slug_for` uses the parent directory's name.
+- Deviated: `_slug_for` and the `URL_PLACEHOLDERS` functions also take the page's content type, because an `index.md` directly in the type's `path` keeps the slug `index`, and only the type knows its `path`.
+- Impact: none outside src/bartleby/urls.py; config reads the placeholder names only.
+
+### Section 6, Step 2
+
+- Plan said: discovery skips the intro file, and `_read_intro_content` reads it from one shared path rule.
+- Deviated: the rule is `listing_intro_source` in src/bartleby/content.py, since listings.py imports content.py.
+  `read_listing_intros` in src/bartleby/listings.py replaces `_read_intro_content` and returns each intro as a `Page` that is in no page list, and `generate_listing_pages` takes those.
+  Skipping the file alone would have broken every `[x](blog/index.md)` link, dropped the intro's render warnings and lint findings, lost the line of its broken links in `validate`, and made a page linked only from an intro an orphan.
+  A `blog/` nav target and the automatic nav keep the listing when the type's `path` is elsewhere or it has no published post.
+  A file beside the intro names it in `ColocatedAsset.associated_page_source`, so a draft or a post in the same directory does not take it.
+- Impact: `RenderedContent.intros` is new, and `lint_site` takes it.
+  `render` and `content get` no longer accept the intro's path.
+
+### Section 6, Step 3
+
+- Plan said: key terms by slug.
+- Deviated: the key is the slugified value before `slug_format`, as the spec sentence words it, so a `slug_format` without `{slug}` is a URL collision and does not merge every term.
+  A page that spells one term twice gets one link to it.
+- Impact: `C` and `C++` share the slug `c`, so they are one term; docs/content/concepts/taxonomies.md says so.
+
+### Section 6, Step 4
+
+- Plan said: the hint names `slug` or `url`, and pages group by `output_url`.
+- Deviated: the hint offers `slug` only when a new slug moves the page, and a collision between generated pages gets a config or term change instead.
+  Pages group by the file they are written to, so `/tags//`, the URL of a term with no letters or digits, collides with `/tags/`.
+  The build raises `UrlCollisionError`, a `BuildError`, which `validate` catches as `E002`.
+- Impact: a URL shared only because of a draft fails `build --include-drafts` and `validate`, while `render` still prints the page, as a normal build does.
+
 ## Owner Items
 
 - src/bartleby/cli.py (simplify-dropped, decision): a path argument whose name is not valid UTF-8 (--config, export --file, theme eject --to) is refused with a labeled usage error. The last validator pass upheld it and notes one regression: --config under a non-UTF-8 directory built before; building from inside that directory still works.
@@ -171,3 +203,4 @@
 - src/bartleby/server.py (dev-server.swap-window-404, pre-existing-large): At HEAD too, a request during the output swap gets a 404, which explains the random path-theme rebuild test failure. The owner picks: hold requests during the swap, or accept the window and let the test poll through a 404.
 - src/bartleby/cli.py:1047 (validate.precheck-ignores-hooks, pre-existing-large): As at HEAD, validate checks metadata and template: before any hook runs, so a field on_files supplies or a template on_env adds is E001/E003 while build and render pass. Plan Step 2 keeps these checks as they are; the owner picks.
 - src/bartleby/plugins.py (json.hook-stdout, pre-existing-large): As at HEAD, a print() in a hook lands on stdout before the object under --output json, so stdout is not one JSON object. The owner picks: send hook stdout to stderr, or document that hooks must not print.
+- src/bartleby/listings.py:66 (listings.draft-intro, decision): spec.md does not say what `draft: true` on a listing intro means. Its text is published anyway, as at HEAD, and a post plus an image beside it now fails the build. Owner picks: draft hides the intro, or has no effect and the docs say so.

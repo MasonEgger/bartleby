@@ -14,7 +14,8 @@ paths that change; one worker thread drains the queue after a short quiet
 window and runs a single rebuild per burst (an editor's save is several
 events), then hands the reload broadcast to the server's event loop. The
 event filter is unchanged: :func:`is_watched` and :func:`classify_change`
-decide what matters, and the resolved theme's directories count too.
+decide what matters, and the paths the config names (the authors file, the
+theme's directories, the site's icon packs) count too.
 
 HTML is served through a small :class:`~starlette.staticfiles.StaticFiles`
 subclass that rewrites each ``.html`` response with the reload snippet. That
@@ -33,7 +34,7 @@ import socket
 import sys
 import threading
 import traceback
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 import uvicorn
@@ -64,6 +65,7 @@ from bartleby.build import (
 )
 from bartleby.config import ConfigError, load_config
 from bartleby.content import ContentError
+from bartleby.errors import format_error
 from bartleby.output import BuildOutput, ServeStartOutput, render
 from bartleby.plugins import PluginError
 from bartleby.theme_loader import ThemeError, select_theme
@@ -76,7 +78,7 @@ if TYPE_CHECKING:
     from starlette.responses import Response
     from starlette.types import Scope
     from watchdog.events import FileSystemEvent
-    from watchdog.observers.api import BaseObserver
+    from watchdog.observers.api import BaseObserver, ObservedWatch
 
     from bartleby.build import BuildResult
     from bartleby.config import BartlebyConfig
@@ -107,12 +109,12 @@ class ServeBindError(OSError):
 _CONTENT_PREFIXES: tuple[str, ...] = ("content/",)
 _TEMPLATE_PREFIXES: tuple[str, ...] = ("templates/", "overrides/")
 _STATIC_PREFIXES: tuple[str, ...] = ("static/",)
-_CONFIG_FILES: tuple[str, ...] = ("bartleby.yml", ".authors.yml")
+_CONFIG_FILES: tuple[str, ...] = ("bartleby.yml",)
 
-# Every root or file the dev server watches, per spec's Development Server
-# section. Entries ending in ``/`` are directory roots; the rest are exact files.
-# The resolved theme's directories are watched as well; they come from config,
-# so :class:`DevServer` adds them per project.
+# Every root or file the dev server watches in any project, per spec's Development
+# Server section. Entries ending in ``/`` are directory roots; the rest are exact files.
+# The authors file, the resolved theme's directories, and the site's icon packs are
+# watched as well; they come from config, so :class:`DevServer` adds them per project.
 WATCHED_PATHS: tuple[str, ...] = (
     "content/",
     "templates/",
@@ -122,7 +124,6 @@ WATCHED_PATHS: tuple[str, ...] = (
     "data/",
     "shortcodes/",
     "partials/",
-    ".authors.yml",
     "bartleby.yml",
 )
 
@@ -155,39 +156,45 @@ def reload_snippet() -> str:
     )
 
 
-def is_watched(rel_path: str, theme_dirs: Sequence[str] = ()) -> bool:
-    """Return whether ``rel_path`` falls under any watched root, file, or theme directory.
+def is_watched(rel_path: str, config_entries: Sequence[str] = ()) -> bool:
+    """Return whether ``rel_path`` is watched, or holds a path the config names.
+
+    A directory that is moved or deleted is reported alone, so the directory above a
+    path the config names counts too.
 
     :param rel_path: A project-relative path (POSIX or Windows separators), or
-        an absolute POSIX path for a theme directory outside the project.
-    :param theme_dirs: The resolved theme's directories as ``/``-terminated
-        prefixes in the same form (see :meth:`DevServer.watch_theme`).
+        an absolute POSIX path for a file outside the project.
+    :param config_entries: The paths the config names, in the form of
+        :data:`WATCHED_PATHS` (see :meth:`DevServer.watch_config_paths`).
     :returns: ``True`` when a change to the path should trigger a rebuild.
     """
     normalised = rel_path.replace("\\", "/")
-    for entry in (*WATCHED_PATHS, *theme_dirs):
+    for entry in (*WATCHED_PATHS, *config_entries):
         if entry.endswith("/"):
             if normalised == entry.rstrip("/") or normalised.startswith(entry):
                 return True
         elif normalised == entry:
             return True
-    return False
+    return any(entry.startswith(f"{normalised}/") for entry in config_entries)
 
 
-def classify_change(rel_path: str, theme_dirs: Sequence[str] = ()) -> str:
+def classify_change(rel_path: str, config_entries: Sequence[str] = ()) -> str:
     """Classify a changed path as ``content``, ``template``, ``static``, ``config``, or ``other``.
 
-    A theme file is a ``static`` change under the theme's ``static/`` tree and a
-    ``template`` change anywhere else in the theme (its manifest included).
+    The authors file is a ``config`` change. A theme file is a ``static`` change under
+    the theme's ``static/`` tree and a ``template`` change anywhere else in the theme
+    (its manifest included); so is a site icon, which a page inlines.
 
     :param rel_path: The changed path, in the form :func:`is_watched` takes.
-    :param theme_dirs: The resolved theme's directories as ``/``-terminated prefixes.
+    :param config_entries: The paths the config names, as :func:`is_watched` takes them.
     """
     normalised = rel_path.replace("\\", "/")
-    for theme_dir in theme_dirs:
-        if normalised.startswith(theme_dir):
-            inside_theme = normalised.removeprefix(theme_dir)
-            return "static" if inside_theme.startswith(_STATIC_PREFIXES) else "template"
+    if normalised in config_entries:
+        return "config"
+    for entry in config_entries:
+        if entry.endswith("/") and normalised.startswith(entry):
+            inside_directory = normalised.removeprefix(entry)
+            return "static" if inside_directory.startswith(_STATIC_PREFIXES) else "template"
     if normalised in _CONFIG_FILES or normalised.startswith(_CONFIG_FILES):
         return "config"
     if normalised.startswith(_TEMPLATE_PREFIXES):
@@ -224,14 +231,60 @@ def theme_watch_roots(theme: ResolvedTheme) -> list[Path]:
     """The directories of a resolved theme chain worth watching: every non-bundled layer.
 
     :param theme: The resolved chain.
-    :returns: The resolved roots of the path and package layers, leaf-first.
+    :returns: The roots of the path and package layers as the chain names them, leaf-first.
     """
     bundled = bundled_theme_root("base").parent.resolve()
     return [
-        layer.root.resolve()
-        for layer in theme.chain
-        if not layer.root.resolve().is_relative_to(bundled)
+        layer.root for layer in theme.chain if not layer.root.resolve().is_relative_to(bundled)
     ]
+
+
+def site_icon_pack_roots(config: BartlebyConfig) -> list[Path]:
+    """The directories the site names under ``markwright.icons.packs``.
+
+    :param config: The config the latest build ran with.
+    :returns: The directories as the config names them, in config order.
+    """
+    icons = config.markwright.get("icons")
+    packs = icons.get("packs") if isinstance(icons, dict) else None
+    return [Path(directory) for directory in packs.values()] if packs else []
+
+
+def _spellings(path: Path) -> list[Path]:
+    """``path`` as written and with its symlinks resolved, without a repeat.
+
+    A path behind a symlink changes when the link is replaced and when its target is edited.
+    """
+    return list(dict.fromkeys((Path(os.path.normpath(path)), path.resolve())))
+
+
+def _outside_directories(entries: Sequence[str], project_dir: Path) -> set[tuple[Path, bool]]:
+    """The directories to watch so that every entry outside the project is followed.
+
+    Each entry needs its own directory, plus each directory above that up to the one that
+    also holds the project: a watch follows the directory it was set on, so only the one
+    above reports that another directory took its place.
+
+    :param entries: Watch entries in the form of :data:`WATCHED_PATHS`; the absolute ones
+        are outside the project.
+    :param project_dir: The resolved project directory.
+    :returns: Each directory with whether to watch its subdirectories.
+    """
+    wanted: set[tuple[Path, bool]] = set()
+    for entry in entries:
+        path = Path(entry)
+        if not path.is_absolute():
+            continue
+        is_directory = entry.endswith("/")
+        directory = path if is_directory else path.parent
+        # What a symlink points at has an entry of its own.
+        if directory == directory.resolve():
+            wanted.add((directory, is_directory))
+        for ancestor in directory.parents[:-1]:
+            wanted.add((ancestor, False))
+            if project_dir.is_relative_to(ancestor):
+                break
+    return wanted
 
 
 # Watchdog event types that mean a file's contents or existence changed.
@@ -249,7 +302,9 @@ class _ProjectChangeHandler(FileSystemEventHandler):
     Every file create, modify, move, or delete under the root is forwarded to
     ``on_change``, and so is a directory delete or move; a move forwards both
     of its paths. Opens and closes are dropped, since a rebuild reads every
-    file and would otherwise trigger the next rebuild. This handler makes no
+    file and would otherwise trigger the next rebuild. Outside the project a
+    directory that appears is forwarded too, since it may replace a watched
+    one whose contents this handler never saw. This handler makes no
     decision about whether a path matters; :meth:`DevServer.dispatch_change`
     (via :func:`is_watched`) is the single place that decides.
     """
@@ -260,8 +315,8 @@ class _ProjectChangeHandler(FileSystemEventHandler):
         :param root: The directory the observer watches with this handler.
         :param on_change: Receives each changed path as ``prefix`` plus the
             root-relative POSIX path.
-        :param prefix: Empty for the project root; a theme directory outside
-            the project passes its own ``/``-terminated POSIX path.
+        :param prefix: Empty for the project root; a directory outside the
+            project passes its own ``/``-terminated POSIX path.
         """
         super().__init__()
         self._root = root
@@ -271,7 +326,8 @@ class _ProjectChangeHandler(FileSystemEventHandler):
     def on_any_event(self, event: FileSystemEvent) -> None:
         """Forward the paths of one content-changing event."""
         relevant = _DIRECTORY_EVENT_TYPES if event.is_directory else _CHANGE_EVENT_TYPES
-        if event.event_type not in relevant:
+        appeared_outside = self._prefix and event.event_type == EVENT_TYPE_CREATED
+        if event.event_type not in relevant and not appeared_outside:
             return
         for raw_path in (event.src_path, event.dest_path):
             if not raw_path:
@@ -281,7 +337,7 @@ class _ProjectChangeHandler(FileSystemEventHandler):
                 rel_path = changed_path.relative_to(self._root).as_posix()
             except ValueError:
                 continue
-            self._on_change(self._prefix + rel_path)
+            self._on_change((PurePosixPath(self._prefix) / rel_path).as_posix())
 
 
 def _start_watcher(project_dir: Path, on_change: Callable[[str], None]) -> BaseObserver:
@@ -431,6 +487,7 @@ class DevServer:
     :ivar quiet_window: Seconds the change queue must stay quiet before the
         worker runs one rebuild for everything queued.
     :ivar last_result: The most recent successful build's summary.
+    :ivar config_entries: The watched paths the config names (see :meth:`watch_config_paths`).
     """
 
     def __init__(
@@ -466,9 +523,13 @@ class DevServer:
         self._pending_lock = threading.Lock()
         self._wake = threading.Event()
         self._stop_worker = threading.Event()
-        # The resolved theme's directories as watched prefixes (see :meth:`watch_theme`).
-        self._theme_dirs: tuple[str, ...] = ()
-        self._outside_theme_roots: set[Path] = set()
+        self.config_entries: tuple[str, ...] = ()
+        # The directories outside the project with a watch of their own, each with whether
+        # the watch covers its subdirectories, and the ones the system refused to watch.
+        self._outside_watches: dict[tuple[Path, bool], ObservedWatch] = {}
+        self._refused_directories: set[Path] = set()
+        # The outside paths that changed since the watches were last brought up to date.
+        self._changed_outside: set[Path] = set()
 
     def build_once(self) -> BuildResult:
         """Run a full build with drafts included.
@@ -492,10 +553,15 @@ class DevServer:
         same way, and so is any other exception (a content file missing mid-save),
         reported with its type and message.
 
+        The paths the config on disk names are watched before the build runs, so when one
+        of them is what fails the build, fixing it starts the next rebuild.
+
         :returns: The collected page errors, or an empty list on success.
         """
         self._code_failure = None
         try:
+            config = load_config(self.config_path, self.overrides)
+            self.watch_config_paths(config, keep_current=True)
             self.build_once()
         except BuildError as exc:
             return list(exc.errors)
@@ -580,7 +646,7 @@ class DevServer:
         :param rel_path: The project-relative path that changed.
         :param rebuild: Callback fired once for a watched change.
         """
-        if is_watched(rel_path, self._theme_dirs):
+        if is_watched(rel_path, self.config_entries):
             rebuild()
 
     def dispatch_on_serve(self, server: object, *, config: BartlebyConfig | None = None) -> None:
@@ -600,7 +666,7 @@ class DevServer:
 
     def handle_change(self, rel_path: str) -> None:
         """React to a single file change by re-running the appropriate build."""
-        kind = classify_change(rel_path, self._theme_dirs)
+        kind = classify_change(rel_path, self.config_entries)
         if kind == "other":
             return
         # Every watched change runs a full build; incremental builds are a non-goal.
@@ -655,7 +721,7 @@ class DevServer:
         # A rebuild that collected no errors stored its result; narrow for the type checker.
         if (result := self.last_result) is not None:
             self._follow_output_dir(result, events=events)
-            self.watch_theme(result.config)
+            self.watch_config_paths(result.config)
             if events:
                 self.emit_event(
                     {"type": "rebuild", "status": "ok", "output_dir": result.output_dir}
@@ -677,34 +743,109 @@ class DevServer:
         if self._files.serve_from(site_dir) and not events and not self.quiet:
             print(f"Output directory changed to {result.output_dir}", flush=True)
 
-    def watch_theme(self, config: BartlebyConfig) -> None:
-        """Watch the directories of the theme ``config`` selects.
+    def watch_config_paths(self, config: BartlebyConfig, *, keep_current: bool = False) -> None:
+        """Watch the authors file, theme directories, and site icon packs ``config`` names.
 
-        A theme directory under the project is covered by the project observer
-        and only needs its prefix recorded; one outside the project gets its
-        own scheduled watch. Bundled themes are not watched.
+        A path under the project is covered by the project observer and only needs its
+        entry recorded; the directories of one outside it get watches of their own. Bundled
+        themes and icon packs are not watched, and neither is a path inside the output or a
+        directory that holds the project or the output, since each build would start the
+        next one there.
 
-        :param config: The config the latest build ran with.
+        :param config: The config to read the paths from.
+        :param keep_current: Whether to keep watching the paths recorded before, for a
+            config whose build has not succeeded yet.
         """
         project_dir = self.config_path.parent.resolve()
-        prefixes: list[str] = []
-        for root in theme_watch_roots(select_theme(config.theme, self.config_path.parent)):
-            if root.is_relative_to(project_dir):
-                prefixes.append(f"{root.relative_to(project_dir).as_posix()}/")
+        output_dirs = _spellings(project_dir / config.output_dir)
+        directories = [*self._theme_roots(config), *site_icon_pack_roots(config)]
+        named = [(project_dir / config.authors_file, ""), *((root, "/") for root in directories)]
+
+        entries = list(self.config_entries) if keep_current else []
+        for named_path, suffix in named:
+            spellings = _spellings(named_path)
+            holds_a_build = any(
+                built.is_relative_to(path)
+                for built in (project_dir, *output_dirs)
+                for path in spellings
+            )
+            in_the_output = any(
+                path.is_relative_to(built) for path in spellings for built in output_dirs
+            )
+            if holds_a_build or in_the_output:
                 continue
-            prefix = f"{root.as_posix()}/"
-            prefixes.append(prefix)
-            if self._observer is not None and root not in self._outside_theme_roots:
-                handler = _ProjectChangeHandler(root, self._on_watched_change, prefix)
-                self._observer.schedule(handler, str(root), recursive=True)
-                self._outside_theme_roots.add(root)
-        self._theme_dirs = tuple(prefixes)
+            for path in spellings:
+                inside = path.is_relative_to(project_dir)
+                shown = path.relative_to(project_dir) if inside else path
+                entries.append(f"{shown.as_posix()}{suffix}")
+
+        self.config_entries = tuple(dict.fromkeys(entries))
+        self._update_outside_watches(project_dir)
+
+    def _theme_roots(self, config: BartlebyConfig) -> list[Path]:
+        """The theme directories to watch, for a theme that does not resolve included.
+
+        :param config: The config that selects the theme.
+        :returns: Every non-bundled layer of the chain. When the chain cannot be resolved,
+            the directory ``theme.path`` names and the one the error is about, so fixing
+            either is seen.
+        """
+        project_dir = self.config_path.parent
+        try:
+            return theme_watch_roots(select_theme(config.theme, project_dir))
+        except ThemeError as exc:
+            roots = [project_dir / config.theme.path] if config.theme.path else []
+            if isinstance(exc.source, Path):
+                roots.append(exc.source if exc.source.is_dir() else exc.source.parent)
+            return roots
+
+    def _update_outside_watches(self, project_dir: Path) -> None:
+        """Bring the watches outside the project in line with :attr:`config_entries`.
+
+        A directory that changed itself, or one above it did, is watched afresh, since the
+        old watch stays with the directory that was moved or deleted. One that does not
+        exist is left out; the watch above it reports when it appears. A watch the system
+        refuses is logged as a warning, once.
+
+        :param project_dir: The resolved project directory.
+        """
+        if self._observer is None:
+            return
+        with self._pending_lock:
+            changed, self._changed_outside = self._changed_outside, set()
+
+        wanted = _outside_directories(self.config_entries, project_dir)
+        for watched in list(self._outside_watches):
+            directory = watched[0]
+            was_replaced = not changed.isdisjoint((directory, *directory.parents))
+            if watched not in wanted or was_replaced:
+                self._observer.unschedule(self._outside_watches.pop(watched))
+
+        for directory, recursive in sorted(wanted - self._outside_watches.keys()):
+            if not directory.is_dir():
+                continue
+            prefix = f"{directory.as_posix()}/"
+            handler = _ProjectChangeHandler(directory, self._on_watched_change, prefix)
+            try:
+                watch = self._observer.schedule(handler, str(directory), recursive=recursive)
+            except OSError as exc:
+                if directory not in self._refused_directories:
+                    self._refused_directories.add(directory)
+                    problem = format_error(
+                        f"cannot watch this directory, so its changes start no rebuild ({exc})",
+                        source=directory,
+                        hint="make it readable, or raise the system's limit on file watches;"
+                        " the next rebuild tries again",
+                    )
+                    logger.warning("%s", problem)
+            else:
+                self._outside_watches[directory, recursive] = watch
 
     def _on_watched_change(self, rel_path: str) -> None:
         """Queue one filesystem change when :meth:`dispatch_change` says it is watched.
 
         :param rel_path: The project-relative POSIX path that changed, or the
-            absolute path of a file in a theme directory outside the project.
+            absolute path of a file outside the project.
         """
         self.dispatch_change(rel_path, rebuild=lambda: self._enqueue(rel_path))
 
@@ -713,6 +854,8 @@ class DevServer:
         with self._pending_lock:
             if rel_path not in self._pending:
                 self._pending.append(rel_path)
+            if (path := Path(rel_path)).is_absolute():
+                self._changed_outside.add(path)
         self._wake.set()
 
     def _drain_changes(self) -> None:
@@ -744,7 +887,7 @@ class DevServer:
 
         A watchdog Observer watches the whole project tree; every change is
         routed through :meth:`dispatch_change`, so only paths under
-        :data:`WATCHED_PATHS` or the theme's directories reach the rebuild
+        :data:`WATCHED_PATHS` or :attr:`config_entries` reach the rebuild
         queue (see :meth:`_on_watched_change`). :meth:`rebuild` retains the
         last good build on a failed rebuild, so a watcher-triggered failure
         keeps serving the previous good output.
@@ -799,7 +942,7 @@ class DevServer:
         channel.loop = asyncio.get_running_loop()
         self._stop_worker.clear()
         self._observer = _start_watcher(self.config_path.parent, self._on_watched_change)
-        self.watch_theme(built.config)
+        self.watch_config_paths(built.config)
         worker = threading.Thread(target=self._drain_changes, name="bartleby-rebuild", daemon=True)
         worker.start()
         try:
@@ -816,12 +959,14 @@ class DevServer:
                 ready(port)
             await uvicorn_server.serve(sockets=[listener])
         finally:
-            self._observer.stop()
             self._stop_worker.set()
             self._wake.set()
-            # Join off the loop: a rebuild in flight may still broadcast to it.
-            await asyncio.to_thread(self._observer.join)
+            # Join off the loop: a rebuild in flight may still broadcast to it. The observer
+            # stops last, because that rebuild may still change its watches.
             await asyncio.to_thread(worker.join)
+            self._observer.stop()
+            await asyncio.to_thread(self._observer.join)
             self._observer = None
-            self._outside_theme_roots.clear()
+            self._outside_watches.clear()
+            self._refused_directories.clear()
             channel.loop = None

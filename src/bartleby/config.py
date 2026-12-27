@@ -693,7 +693,8 @@ def _parse_markwright(raw: Any, config_dir: Path) -> dict[str, object]:
 
     The one rewrite: a relative ``icons.packs`` directory becomes an absolute path under
     ``config_dir``, so a site pack is project-relative wherever the build runs from
-    (markwright itself reads a relative directory against the working directory).
+    (markwright itself reads a relative directory against the working directory). A symlink
+    in it is kept, so the dev server can watch the link.
 
     :param raw: The raw ``markwright`` value from the parsed YAML.
     :param config_dir: The directory holding ``bartleby.yml``.
@@ -708,7 +709,7 @@ def _parse_markwright(raw: Any, config_dir: Path) -> dict[str, object]:
     icons = section.get("icons")
     if isinstance(icons, dict) and isinstance(icons.get("packs"), dict):
         packs = {
-            prefix: str((config_dir / directory).resolve())
+            prefix: str(config_dir.absolute() / directory)
             if isinstance(directory, str)
             else directory
             for prefix, directory in icons["packs"].items()

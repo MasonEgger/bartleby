@@ -264,7 +264,17 @@ Its error line and traceback reach stderr in every mode, `--quiet` and `--output
 The next good edit rebuilds.
 A successful rebuild prints `Rebuilt N pages in X ms` on stdout.
 
-The watcher covers the project directories in the configuration reference plus the selected theme's directories, both a `theme.path` inside the project and one outside it.
+The watcher covers these paths, and a change anywhere else starts no rebuild:
+
+- `bartleby.yml`, and the directories `content/`, `templates/`, `overrides/`, `static/`, `hooks/`, `data/`, `shortcodes/`, and `partials/`.
+- The file [`authors_file`](configuration.md#authors_file) names, `.authors.yml` by default.
+- The directories of the selected theme, unless it is a bundled one.
+- Every directory under [`markwright.icons.packs`](configuration.md#markwright).
+
+The last three may sit inside the project or outside it.
+A directory that holds the project or the output, and any path inside the output, is not watched, since each build would start another.
+The watch follows them when `bartleby.yml` changes, when a directory is replaced, and when a symlink points somewhere else.
+When `bartleby.yml` itself fails to load, as it does when it names an icon directory that does not exist, save the file again after you create the directory.
 Deleting or moving a whole directory out of the project rebuilds too.
 Changing `output_dir` in `bartleby.yml` while serving moves the output and the serving to the new directory, and text mode prints one line saying so.
 
@@ -285,7 +295,7 @@ With `--events` or `--output json`, the command prints these objects in place of
 | `type` | When | Fields |
 |--------|------|--------|
 | `ready` | Once, after the first build, when the server is listening | `url`, `pages`, `static_files`, `output_dir`, `stop_hint` |
-| `change` | A watched file changed | `path`, relative to the project, or absolute for a theme directory outside it |
+| `change` | A watched file changed | `path`, relative to the project, or absolute for a file outside it |
 | `rebuild` | The rebuild after a burst of changes succeeded | `status`, always `ok`, and `output_dir`, the directory it wrote |
 | `error` | The rebuild after a burst of changes failed | `errors`, a list of messages |
 

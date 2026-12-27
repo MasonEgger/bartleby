@@ -50,6 +50,7 @@ from bartleby.llm import (
     write_markdown_variant,
 )
 from bartleby.markdown_pipeline import (
+    SnippetError,
     create_markdown_renderer,
     describe_diagnostic,
     html_to_plain_text,
@@ -986,7 +987,7 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
             page.rendered_content = html_content
             page.toc = rendered.toc_tokens
             page.asset_usage = asset_usage_flags(html_content)
-        except ShortcodeError as exc:
+        except (ShortcodeError, SnippetError) as exc:
             page_errors.append(PageError(file_path=str(page.source_path), message=str(exc)))
             continue
 

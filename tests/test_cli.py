@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import io
 import json
 import os
 import re
 import shutil
 import socket
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -2454,6 +2455,101 @@ def test_build_labels_a_jinja_error_inside_a_shortcode(
     )
     assert second.startswith("error [build_error] b.md: shortcode 'unclosed' failed: ")
     assert "line 1 of shortcodes/unclosed.html" in second
+
+
+def test_null_toc_class_builds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``toc_class:`` with no value drops the class, as Python-Markdown allows."""
+    config = (
+        "site: {title: T, url: https://example.com}\n"
+        "markdown_extensions: [{name: toc, config: {toc_class: }}]\n"
+    )
+    page = "# Hi\n\n[TOC]\n"
+    _enter_site(tmp_path, monkeypatch, {"bartleby.yml": config, "content/index.md": page})
+    main(["render", "index.md"])
+    assert 'href="#hi"' in capsys.readouterr().out
+
+
+def test_accepted_options_render_without_a_trial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Options are tried again only after a failure, and a default value changes nothing."""
+
+    def refuse(*_args: object) -> None:
+        raise AssertionError("the options were tried without a failure")
+
+    monkeypatch.setattr("bartleby.markdown_pipeline._require_accepted_options", refuse)
+    plain = "site: {title: T, url: https://example.com}\n"
+    bodies: list[str] = []
+    for entry in ("", "markdown_extensions: [{name: toc, config: {toc_depth: 6}}]\n"):
+        files = {"bartleby.yml": plain + entry, "content/index.md": "# Hi\n\n## There\n"}
+        _enter_site(tmp_path, monkeypatch, files)
+        capsys.readouterr()
+        main(["render", "index.md"])
+        bodies.append(capsys.readouterr().out)
+    assert "There" in bodies[0]
+    assert bodies[0] == bodies[1]
+
+
+def test_snippet_url_over_the_size_limit_is_a_page_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A correct ``url_max_size`` is not blamed for a page that asks for a bigger file."""
+
+    class _BigResponse(io.BytesIO):
+        status = 200
+        headers: ClassVar[dict[str, str]] = {"content-length": "3000"}
+
+    def respond(*_args: object, **_options: object) -> _BigResponse:
+        return _BigResponse(b"a" * 3000)
+
+    monkeypatch.setattr("urllib.request.urlopen", respond)
+    config = (
+        "site: {title: T, url: https://example.com}\n"
+        "markdown_extensions:\n"
+        "  - {name: pymdownx.snippets, config: {url_download: true, url_max_size: 1000}}\n"
+    )
+    page = '--8<-- "http://localhost:9/big.md"\n'
+    _enter_site(tmp_path, monkeypatch, {"bartleby.yml": config, "content/index.md": page})
+    _out, err = _run_failing(capsys, "build")
+    assert err.startswith("error [build_error] index.md: cannot read a snippet (refusing to read ")
+    assert "`url_*`" in err
+
+
+def test_bad_snippet_in_a_listing_intro_names_the_intro(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The intro is rendered apart from the pages, and its file is named too."""
+    config = (
+        "site: {title: T, url: https://example.com}\n"
+        "content_types: {blog: {path: blog/posts}}\n"
+        "markdown_extensions: [{name: pymdownx.snippets, config: {check_paths: true}}]\n"
+    )
+    intro = '--8<-- "nope.md"\n'
+    _enter_site(tmp_path, monkeypatch, {"bartleby.yml": config, "content/blog/index.md": intro})
+    _out, err = _run_failing(capsys, "build")
+    assert err.startswith("error [content_error] blog/index.md: ")
+    assert "Snippet at path 'nope.md' could not be found" in err
+    assert "(fix: " in err
+
+
+def test_bug_that_an_accepted_option_reaches_in_bartleby_keeps_its_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failure in Bartleby's own Markdown pass is a bug, whatever options the site sets."""
+
+    def boom(*_args: object) -> None:
+        raise ValueError("boom")
+
+    monkeypatch.setattr("bartleby.accessibility.AccessibilityMarkup.extendMarkdown", boom)
+    config = (
+        "site: {title: T, url: https://example.com}\n"
+        "markdown_extensions: [{name: toc, config: {permalink: true}}]\n"
+    )
+    _enter_site(tmp_path, monkeypatch, {"bartleby.yml": config})
+    _out, err = _run_code_failure(capsys, "build")
+    assert err.startswith("error [internal_error] ValueError: boom ")
 
 
 @pytest.mark.parametrize("quiet", [(), ("--quiet",)], ids=["default", "quiet"])

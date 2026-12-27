@@ -195,11 +195,31 @@
   The build raises `UrlCollisionError`, a `BuildError`, which `validate` catches as `E002`.
 - Impact: a URL shared only because of a draft fails `build --include-drafts` and `validate`, while `render` still prints the page, as a normal build does.
 
+### Section 7, Step 1
+
+- Plan said: `watch_theme` becomes one method called where `watch_theme` is called now, and every site icon pack directory is watched.
+- Deviated: `DevServer.rebuild` also calls it, before the build, with the config on disk.
+  A path inside the output, and a directory that holds the project or its output, is not watched.
+  An outside path also gets watches on the directories above it, up to the one that holds the project, and `config._parse_markwright` keeps symlinks in a pack directory.
+  The method is `watch_config_paths`, and the entries it records are the public attribute `config_entries`.
+- Impact: when `authors_file` moves to a file that fails the rebuild, fixing that file starts the next one.
+  A replaced directory or a relinked symlink is followed too.
+  A pack of `.`, `..`, or `site/icons` does not rebuild without end, because each build writes files there; docs/content/reference/pages/cli.md says so.
+
+### Section 7, Step 2
+
+- Plan said: every `Planned (gap cleanup):` sentence in spec.md is true of the code.
+- Deviated: "a user's mistake never prints a traceback" has one exception, a content file Bartleby has no permission to read, as the Section 3, Step 5 entry says.
+  An option a Markdown extension refuses (`name: toc`, `config: {permalnk: true}`) is a `config_error`, raised when the renderer is built or at the first page that uses the option, which no plan step names.
+- Impact: such an option is reported by every command that renders, and not when the config loads.
+- Plan said: `except Exception` is allowed in four places only.
+- Deviated: src/bartleby/markdown_pipeline.py has three more, around building the renderer, rendering a page, and the trial render that looks for the option at fault, because an extension may raise any type for a bad option (`toc_depth: .inf` is an `OverflowError`).
+- Impact: the first two raise the original exception again unless an option or a snippet caused it, so a bug keeps its headline and traceback; tests/test_markdown_options.py holds the grid of cases.
+
 ## Owner Items
 
 - src/bartleby/cli.py (simplify-dropped, decision): a path argument whose name is not valid UTF-8 (--config, export --file, theme eject --to) is refused with a labeled usage error. The last validator pass upheld it and notes one regression: --config under a non-UTF-8 directory built before; building from inside that directory still works.
 - .github/workflows/ci.yml (first-ci-run, decision): the changed workflows cannot run from a local checkout. Watch the first CI run of `just check` after the push to a pull request, and the `check` job of publish.yml at the next release; both now install `just` with extractions/setup-just@v4.0.0, and the separate `lint` job is gone.
-- src/bartleby/markdown_pipeline.py:234 (markdown-extensions.unknown-option, pre-existing-large): A misspelled option (`name: toc`, `config: {permalnk: true}`) still ends validate and build in a KeyError traceback, as at HEAD. No spec sentence or plan step covers it; the owner picks load-time or render-time checking.
 - src/bartleby/server.py (dev-server.swap-window-404, pre-existing-large): At HEAD too, a request during the output swap gets a 404, which explains the random path-theme rebuild test failure. The owner picks: hold requests during the swap, or accept the window and let the test poll through a 404.
 - src/bartleby/cli.py:1047 (validate.precheck-ignores-hooks, pre-existing-large): As at HEAD, validate checks metadata and template: before any hook runs, so a field on_files supplies or a template on_env adds is E001/E003 while build and render pass. Plan Step 2 keeps these checks as they are; the owner picks.
 - src/bartleby/plugins.py (json.hook-stdout, pre-existing-large): As at HEAD, a print() in a hook lands on stdout before the object under --output json, so stdout is not one JSON object. The owner picks: send hook stdout to stderr, or document that hooks must not print.

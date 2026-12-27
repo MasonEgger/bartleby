@@ -53,5 +53,5 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 7: Watch List and Final Gate
 
-- [ ] Step 1: `serve` watches `authors_file` and the site's icon pack directories
-- [ ] Step 2: Final gate for gap cleanup
+- [x] Step 1: `serve` watches `authors_file` and the site's icon pack directories
+- [x] Step 2: Final gate for gap cleanup

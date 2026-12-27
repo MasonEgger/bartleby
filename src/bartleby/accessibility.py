@@ -259,7 +259,7 @@ class EmbedRepairs(Postprocessor):
 
 
 def _classes(element: etree.Element) -> list[str]:
-    return element.get("class", "").split()
+    return (element.get("class") or "").split()
 
 
 def _item_label(holder: etree.Element, start: int) -> str:

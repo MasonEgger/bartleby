@@ -29,9 +29,11 @@ from watchdog.events import (
     FileMovedEvent,
     FileOpenedEvent,
 )
+from watchdog.observers.api import BaseObserver
 from websockets.exceptions import ConnectionClosed
 
 from bartleby.cli import main
+from bartleby.config import load_config
 from bartleby.plugins import PluginError
 from bartleby.server import (
     RELOAD_WS_PATH,
@@ -53,9 +55,10 @@ from tests.server_helpers import start_running_server, stop_running_server
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from watchdog.events import FileSystemEvent
+    from watchdog.events import FileSystemEvent, FileSystemEventHandler
+    from watchdog.observers.api import ObservedWatch
 
-    from bartleby.build import PageError
+    from bartleby.build import BuildResult, PageError
 
 
 @pytest.fixture
@@ -128,12 +131,11 @@ def test_devserver_includes_drafts(project: Path) -> None:
 
 
 def test_all_spec_watched_paths_trigger_rebuild() -> None:
-    """A change under every spec-listed watched path is recognised as watched.
+    """A change under every watched path that no config key moves is recognised as watched.
 
-    The spec's Development Server section lists ten watched roots/files:
-    ``content/``, ``templates/``, ``overrides/``, ``static/``, ``hooks/``,
-    ``data/``, ``shortcodes/``, ``partials/``, ``.authors.yml``, and
-    ``bartleby.yml``. A change under any of them must be watched.
+    These are ``content/``, ``templates/``, ``overrides/``, ``static/``, ``hooks/``,
+    ``data/``, ``shortcodes/``, ``partials/``, and ``bartleby.yml``. The authors file, the
+    theme's directories, and the site's icon packs come from config.
     """
     samples = [
         "content/index.md",
@@ -144,13 +146,12 @@ def test_all_spec_watched_paths_trigger_rebuild() -> None:
         "data/menu.yml",
         "shortcodes/note.html",
         "partials/footer.html",
-        ".authors.yml",
         "bartleby.yml",
     ]
     for rel_path in samples:
         assert is_watched(rel_path), rel_path
     # Every documented root is reflected in the exported watch list.
-    assert len(WATCHED_PATHS) == 10
+    assert len(WATCHED_PATHS) == 9
 
 
 def test_unwatched_path_does_not_trigger_rebuild() -> None:
@@ -1124,6 +1125,437 @@ def test_theme_files_classify_as_template_or_static_changes() -> None:
     assert classify_change("/elsewhere/own-theme/templates/page.html", theme_dirs) == "template"
     assert classify_change("static/css/custom.css") == "static"
     assert classify_change("theme/page.html") == "other"
+
+
+# --- Watches the config names: the authors file and the site's icon packs -----
+
+
+def _append_config(project: Path, block: str) -> Path:
+    """Add top-level keys to the project's ``bartleby.yml`` and return its path."""
+    config_path = project / "bartleby.yml"
+    text = config_path.read_text(encoding="utf-8")
+    config_path.write_text(f"{text}\n{block}", encoding="utf-8")
+    return config_path
+
+
+def _config_watches(config_path: Path) -> tuple[str, ...]:
+    """The watch entries a server records for the config at ``config_path``."""
+    server = DevServer(config_path, host="127.0.0.1", port=0)
+    server.watch_config_paths(load_config(config_path))
+    return server.config_entries
+
+
+def _icon_pack(directory: Path) -> Path:
+    """Create a pack directory holding one icon and return the icon's path."""
+    directory.mkdir(parents=True)
+    icon = directory / "logo.svg"
+    icon.write_text('<svg viewBox="0 0 16 16"><path d="M0 0h1"/></svg>\n', encoding="utf-8")
+    return icon
+
+
+def _packs_block(directory: str) -> str:
+    """The ``markwright`` section that names ``directory`` as the ``brand`` pack."""
+    return f"markwright:\n  icons:\n    packs:\n      brand: {directory!r}\n"
+
+
+def test_default_authors_file_is_watched_as_config(project: Path) -> None:
+    """With no ``authors_file`` key, ``.authors.yml`` is a watched config file."""
+    entries = _config_watches(project / "bartleby.yml")
+    assert is_watched(".authors.yml", entries)
+    assert classify_change(".authors.yml", entries) == "config"
+
+
+@pytest.mark.parametrize("spelling", ["people.yml", "./people.yml", "data/../people.yml"])
+def test_configured_authors_file_replaces_the_default_watch(project: Path, spelling: str) -> None:
+    """``authors_file`` moves the watch, however the path is spelled."""
+    entries = _config_watches(_append_config(project, f"authors_file: {spelling}\n"))
+    assert is_watched("people.yml", entries)
+    assert classify_change("people.yml", entries) == "config"
+    assert not is_watched(".authors.yml", entries)
+    assert not is_watched("people.yml.bak", entries)
+
+
+def test_authors_file_in_a_watched_directory_is_still_config(project: Path) -> None:
+    """An authors file inside a theme or ``data/`` directory classifies as config."""
+    entries = _config_watches(_append_config(project, "authors_file: data/people.yml\n"))
+    assert classify_change("data/people.yml", entries) == "config"
+    assert classify_change("own/people.yml", ("own/people.yml", "own/")) == "config"
+
+
+def test_symlinked_authors_file_is_watched_at_both_ends(project: Path, tmp_path: Path) -> None:
+    """Replacing the link and editing the file it points at are both changes."""
+    target = tmp_path / "shared" / "people.yml"
+    target.parent.mkdir()
+    target.write_text("authors: {}\n", encoding="utf-8")
+    (project / "people.yml").symlink_to(target)
+    entries = _config_watches(_append_config(project, "authors_file: people.yml\n"))
+    assert is_watched("people.yml", entries)
+    assert is_watched(target.resolve().as_posix(), entries)
+
+
+def test_only_the_site_icon_packs_are_watched(project: Path) -> None:
+    """A site pack gets one entry, and the bundled packs get none."""
+    config_path = project / "bartleby.yml"
+    assert _config_watches(config_path) == (".authors.yml",)
+    _icon_pack(project / "icons" / "brand")
+    _append_config(project, _packs_block("icons/brand"))
+    assert _config_watches(config_path) == (".authors.yml", "icons/brand/")
+
+
+@pytest.mark.parametrize("directory", [".", "..", "public", "public/icons"])
+def test_icon_pack_directory_that_holds_the_build_is_not_watched(
+    project: Path, directory: str
+) -> None:
+    """A pack directory a build writes into would start a rebuild after every rebuild."""
+    (project / "public" / "icons").mkdir(parents=True)
+    block = f"output_dir: public\n{_packs_block(directory)}"
+    assert _config_watches(_append_config(project, block)) == (".authors.yml",)
+
+
+def test_output_icons_are_not_watched_through_a_symlinked_project(
+    project: Path, tmp_path: Path
+) -> None:
+    """The output is recognised when ``--config`` reaches the project through a symlink."""
+    (project / "site" / "icons").mkdir(parents=True)
+    _append_config(project, _packs_block("site/icons"))
+    (tmp_path / "link").symlink_to(project)
+    assert _config_watches(tmp_path / "link" / "bartleby.yml") == (".authors.yml",)
+
+
+def test_authors_file_in_the_output_is_not_watched(project: Path) -> None:
+    """A build replaces the output, so an authors file in it would start another build."""
+    block = "output_dir: public\nauthors_file: public/people.yml\n"
+    assert _config_watches(_append_config(project, block)) == ()
+
+
+def test_moving_a_parent_of_a_watched_path_is_a_change(project: Path) -> None:
+    """The system reports only the directory that moved, which may hold a watched path."""
+    _icon_pack(project / "assets" / "icons")
+    block = f"authors_file: people/a.yml\n{_packs_block('assets/icons')}"
+    entries = _config_watches(_append_config(project, block))
+    assert is_watched("assets", entries)
+    assert is_watched("people", entries)
+    assert not is_watched("asset", entries)
+    assert not is_watched("assets/other", entries)
+
+
+@pytest.mark.parametrize("parent", ["assets", "people"])
+def test_run_rebuilds_when_a_parent_of_a_watched_path_moves_out(
+    project: Path, tmp_path: Path, parent: str
+) -> None:
+    """Moving the directory above an icon pack or the authors file out of the project rebuilds."""
+    _icon_pack(project / "assets" / "icons")
+    (project / "people").mkdir()
+    shutil.copy(project / ".authors.yml", project / "people" / "a.yml")
+    block = f"authors_file: people/a.yml\n{_packs_block('assets/icons')}"
+    server = DevServer(_append_config(project, block), host="127.0.0.1", port=0)
+    calls = _count_rebuilds(server)
+    worker, _port = start_running_server(server)
+    try:
+        (project / parent).rename(tmp_path / "gone")
+        assert _wait_for(lambda: bool(calls)), "moving the parent never rebuilt"
+    finally:
+        stop_running_server(server, worker)
+
+
+def _recreate(directory: Path) -> None:
+    """Delete a pack directory and create it again under the same name."""
+    shutil.rmtree(directory)
+    _icon_pack(directory)
+
+
+def _recreate_parent(directory: Path) -> None:
+    """Delete the directory above a pack and create both again."""
+    shutil.rmtree(directory.parent)
+    _icon_pack(directory)
+
+
+def _swap_by_rename(directory: Path) -> None:
+    """Rename a pack directory away and another one into its place."""
+    replacement = directory.with_name("replacement")
+    _icon_pack(replacement)
+    directory.rename(directory.with_name("old"))
+    replacement.rename(directory)
+
+
+@pytest.mark.parametrize("replace", [_recreate, _recreate_parent, _swap_by_rename])
+def test_run_follows_a_replaced_icon_directory(
+    project: Path, tmp_path: Path, replace: Callable[[Path], None]
+) -> None:
+    """An outside pack directory that is replaced rebuilds, and so does the next edit in it."""
+    directory = tmp_path / "shared" / "brand"
+    icon = _icon_pack(directory)
+    config_path = _append_config(project, _packs_block(str(directory)))
+    server = DevServer(config_path, host="127.0.0.1", port=0)
+    calls = _count_rebuilds(server)
+    worker, _port = start_running_server(server)
+    try:
+        replace(directory)
+        assert _wait_for(lambda: bool(calls) and calls[-1] == []), "the replacement never rebuilt"
+        time.sleep(server.quiet_window * 5 + 1.0)
+        rebuilds = len(calls)
+        icon.write_text(icon.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        assert _wait_for(lambda: len(calls) > rebuilds), "the new directory is not watched"
+    finally:
+        stop_running_server(server, worker)
+
+
+@pytest.mark.parametrize("location", ["inside", "outside"])
+def test_run_follows_a_relinked_icon_directory(
+    project: Path, tmp_path: Path, location: str
+) -> None:
+    """Pointing a pack's symlink at another directory rebuilds and moves the watch there."""
+    first, second = tmp_path / "v1", tmp_path / "v2"
+    _icon_pack(first)
+    icon = _icon_pack(second)
+    link = (project if location == "inside" else tmp_path) / "brand"
+    link.symlink_to(first)
+    server = DevServer(_append_config(project, _packs_block(str(link))), host="127.0.0.1", port=0)
+    calls = _count_rebuilds(server)
+    worker, _port = start_running_server(server)
+    try:
+        link.unlink()
+        link.symlink_to(second)
+        assert _wait_for(lambda: bool(calls) and calls[-1] == []), "the relink never rebuilt"
+        time.sleep(server.quiet_window * 5 + 1.0)
+        rebuilds = len(calls)
+        icon.write_text(icon.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        assert _wait_for(lambda: len(calls) > rebuilds), "the new target is not watched"
+    finally:
+        stop_running_server(server, worker)
+
+
+def test_stopping_during_a_rebuild_that_drops_a_watch_is_clean(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rebuild in flight at shutdown may still change the watches, so they outlive it."""
+    failures: list[threading.ExceptHookArgs] = []
+    monkeypatch.setattr(threading, "excepthook", failures.append)
+    config_path = project / "bartleby.yml"
+    plain = config_path.read_text(encoding="utf-8")
+    icon = _icon_pack(tmp_path / "brand")
+    _append_config(project, _packs_block(str(icon.parent)))
+    server = DevServer(config_path, host="127.0.0.1", port=0)
+    building = threading.Event()
+    worker, _port = start_running_server(server)
+    build_once = server.build_once
+
+    def slow_build() -> BuildResult:
+        building.set()
+        time.sleep(1.0)
+        return build_once()
+
+    monkeypatch.setattr(server, "build_once", slow_build)
+    config_path.write_text(plain, encoding="utf-8")
+    assert building.wait(timeout=10), "the config edit never rebuilt"
+    stop_running_server(server, worker)
+    assert failures == []
+
+
+def test_run_does_not_loop_on_an_icon_directory_inside_the_output(project: Path) -> None:
+    """A pack named by its copy in the output starts no rebuild after a rebuild."""
+    _icon_pack(project / "static" / "icons")
+    _icon_pack(project / "site" / "icons")
+    server = DevServer(
+        _append_config(project, _packs_block("site/icons")), host="127.0.0.1", port=0
+    )
+    calls = _count_rebuilds(server)
+    worker, _port = start_running_server(server)
+    try:
+        (project / "content" / "index.md").touch()
+        assert _wait_for(lambda: bool(calls))
+        time.sleep(3.0)
+        assert calls == [[]]
+    finally:
+        stop_running_server(server, worker)
+
+
+@pytest.mark.parametrize("location", ["inside", "outside"])
+def test_run_rebuilds_when_a_site_icon_changes(
+    project: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], location: str
+) -> None:
+    """An SVG edit in a site pack, in or out of the project, is one rebuild."""
+    icon = _icon_pack((project if location == "inside" else tmp_path) / "icons" / "brand")
+    directory = "icons/brand" if location == "inside" else str(icon.parent)
+    server = DevServer(
+        _append_config(project, _packs_block(directory)), host="127.0.0.1", port=0, events=True
+    )
+    calls = _count_rebuilds(server)
+    worker, _port = start_running_server(server)
+    try:
+        icon.write_text('<svg viewBox="0 0 16 16"><path d="M1 1h1"/></svg>\n', encoding="utf-8")
+        events_seen = _events_until(capsys, '"type": "rebuild"')
+        changed = [json.loads(line) for line in events_seen.splitlines() if '"change"' in line]
+        expected = "icons/brand/logo.svg" if location == "inside" else icon.resolve().as_posix()
+        assert [event["path"] for event in changed] == [expected]
+        time.sleep(server.quiet_window * 5 + 0.5)
+        assert calls == [[]]
+    finally:
+        stop_running_server(server, worker)
+
+
+def test_run_rebuilds_when_an_authors_file_outside_the_project_changes(
+    project: Path, tmp_path: Path
+) -> None:
+    """An authors file outside the project gets a watch of its own; its neighbors do not count."""
+    people = tmp_path / "shared" / "people.yml"
+    people.parent.mkdir()
+    shutil.copy(project / ".authors.yml", people)
+    config_path = _append_config(project, "authors_file: ../shared/people.yml\n")
+    server = DevServer(config_path, host="127.0.0.1", port=0)
+    calls = _count_rebuilds(server)
+    worker, _port = start_running_server(server)
+    try:
+        (people.parent / "notes.txt").write_text("not watched\n", encoding="utf-8")
+        time.sleep(server.quiet_window * 5 + 0.5)
+        assert calls == []
+        people.write_text(people.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        assert _wait_for(lambda: calls == [[]]), "the authors file edit never rebuilt"
+    finally:
+        stop_running_server(server, worker)
+
+
+def test_run_rebuilds_when_a_missing_authors_directory_appears(
+    project: Path, tmp_path: Path
+) -> None:
+    """An authors file whose directory does not exist yet is picked up once both exist."""
+    authors = (project / ".authors.yml").read_text(encoding="utf-8")
+    shutil.rmtree(project / "content")
+    (project / "content").mkdir()
+    (project / "content" / "index.md").write_text("Home.\n", encoding="utf-8")
+    config_path = _append_config(project, "authors_file: ../later/people.yml\n")
+    server = DevServer(config_path, host="127.0.0.1", port=0)
+    calls = _count_rebuilds(server)
+    worker, _port = start_running_server(server)
+    try:
+        people = tmp_path / "later" / "people.yml"
+        people.parent.mkdir()
+        assert _wait_for(lambda: calls == [[]]), "the new directory never rebuilt"
+        people.write_text(authors, encoding="utf-8")
+        assert _wait_for(lambda: len(calls) == 2), "the new authors file never rebuilt"
+    finally:
+        stop_running_server(server, worker)
+
+
+def test_run_warns_once_about_a_directory_it_cannot_watch(
+    project: Path,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A watch the system refuses is one warning with a fix, rebuilds included."""
+    directory = tmp_path / "brand"
+    _icon_pack(directory)
+    schedule = BaseObserver.schedule
+
+    def refuse_the_pack(
+        observer: BaseObserver,
+        handler: FileSystemEventHandler,
+        path: str,
+        *,
+        recursive: bool = False,
+    ) -> ObservedWatch:
+        if path == str(directory):
+            raise PermissionError(13, "Permission denied")
+        return schedule(observer, handler, path, recursive=recursive)
+
+    monkeypatch.setattr(BaseObserver, "schedule", refuse_the_pack)
+    config_path = _append_config(project, _packs_block(str(directory)))
+    server = DevServer(config_path, host="127.0.0.1", port=0)
+    calls = _count_rebuilds(server)
+    with caplog.at_level(logging.WARNING, logger="bartleby.server"):
+        worker, _port = start_running_server(server)
+        try:
+            config_path.touch()
+            assert _wait_for(lambda: calls == [[]])
+        finally:
+            stop_running_server(server, worker)
+    refused = [
+        record.getMessage() for record in caplog.records if record.name == "bartleby.server"
+    ]
+    assert len(refused) == 1
+    assert refused[0].startswith(f"{directory}: cannot watch")
+    assert "(fix: " in refused[0]
+
+
+def test_run_moves_the_config_watches_when_the_config_changes(
+    project: Path, tmp_path: Path
+) -> None:
+    """A new ``authors_file`` and pack directory are watched after the next rebuild."""
+    first_icon = _icon_pack(tmp_path / "first")
+    second_icon = _icon_pack(tmp_path / "second")
+    shutil.copy(project / ".authors.yml", project / "people.yml")
+    config_path = project / "bartleby.yml"
+    plain = config_path.read_text(encoding="utf-8")
+    _append_config(project, _packs_block(str(first_icon.parent)))
+    server = DevServer(config_path, host="127.0.0.1", port=0)
+    calls = _count_rebuilds(server)
+    worker, _port = start_running_server(server)
+    try:
+        config_path.write_text(
+            f"{plain}\nauthors_file: people.yml\n{_packs_block(str(second_icon.parent))}",
+            encoding="utf-8",
+        )
+        moved = ("people.yml", f"{second_icon.parent.resolve().as_posix()}/")
+        assert _wait_for(lambda: server.config_entries == moved)
+
+        rebuilds = len(calls)
+        first_icon.touch()
+        (project / ".authors.yml").touch()
+        time.sleep(server.quiet_window * 5 + 0.5)
+        assert len(calls) == rebuilds, "a path the config no longer names still rebuilt"
+
+        second_icon.touch()
+        assert _wait_for(lambda: len(calls) == rebuilds + 1), "the second pack is not watched"
+        (project / "people.yml").touch()
+        assert _wait_for(lambda: len(calls) == rebuilds + 2), "people.yml is not watched"
+    finally:
+        stop_running_server(server, worker)
+
+
+def test_run_watches_a_broken_authors_file_the_config_just_named(project: Path) -> None:
+    """When the file ``authors_file`` moves to fails the rebuild, fixing that file rebuilds."""
+    people = project / "people.yml"
+    people.write_text("authors: [broken\n", encoding="utf-8")
+    server = DevServer(project / "bartleby.yml", host="127.0.0.1", port=0)
+    calls = _count_rebuilds(server)
+    worker, _port = start_running_server(server)
+    try:
+        _append_config(project, "authors_file: people.yml\n")
+        assert _wait_for(lambda: bool(calls) and bool(calls[-1])), "the broken file never failed"
+        shutil.copy(project / ".authors.yml", people)
+        assert _wait_for(lambda: calls[-1] == []), "fixing the authors file never rebuilt"
+    finally:
+        stop_running_server(server, worker)
+
+
+def test_run_watches_a_broken_theme_the_config_just_named(project: Path) -> None:
+    """Fixing the ``theme.yml`` that failed the rebuild rebuilds, a new authors file included."""
+    manifest = project / "mine" / "theme.yml"
+    manifest.parent.mkdir()
+    manifest.write_text("name: [broken\n", encoding="utf-8")
+    shutil.copy(project / ".authors.yml", project / "people.yml")
+    server = DevServer(project / "bartleby.yml", host="127.0.0.1", port=0)
+    calls = _count_rebuilds(server)
+    worker, _port = start_running_server(server)
+    try:
+        _append_config(project, "theme: {path: mine}\nauthors_file: people.yml\n")
+        assert _wait_for(lambda: bool(calls) and bool(calls[-1])), "the theme never failed"
+        assert is_watched("people.yml", server.config_entries)
+        manifest.write_text("name: mine\nextends: scrivener\n", encoding="utf-8")
+        assert _wait_for(lambda: calls[-1] == []), "fixing theme.yml never rebuilt"
+    finally:
+        stop_running_server(server, worker)
+
+
+def test_run_watches_the_broken_parent_of_a_theme(project: Path) -> None:
+    """When a theme's ``extends`` sibling is what is broken, fixing the sibling rebuilds."""
+    for name, manifest in {"mine": "name: mine\nextends: house\n", "house": "name: [\n"}.items():
+        (project / name).mkdir()
+        (project / name / "theme.yml").write_text(manifest, encoding="utf-8")
+    entries = _config_watches(_append_config(project, "theme: {path: mine}\n"))
+    assert is_watched("mine/theme.yml", entries)
+    assert is_watched("house/theme.yml", entries)
 
 
 def test_run_follows_an_output_dir_change(

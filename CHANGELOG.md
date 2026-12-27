@@ -195,24 +195,74 @@ Its `NavItem` reports `external` as true, and a section's header link opens the 
 
 ### Changed
 
-`bartleby render` prints the body the build puts in the page: plugin hooks, the `build` value in shortcodes, and a theme's icon overrides apply.
-It renders every page, drafts included, so an error on any page now fails it with `build_error` (exit 1), a shortcode error or an unusable `date` or `draft` included.
-A missing page names the closest page that exists.
+#### Changes That Can Break an Existing Site
 
-`bartleby validate` checks the page bodies the build renders, with plugin hooks run and `on_startup` receiving `"validate"`.
-A page that fails to render is an `E005` error, where before the page was skipped, and links are checked in the Markdown that hooks and shortcodes produce.
-A published page's link to a draft is an `E004` error, as `build --strict` already had it.
-Bodies are checked once metadata and URLs are valid, and the output says so when an error stops that check.
+A site that built before can fail, move a page, or print different output because of these.
+Run `bartleby validate` after upgrading: it reports each of the config and page errors below.
 
-A `nav` target that names a `.md` file missing from `content/` is now a `config_error` in `build`, `validate`, and `serve` rebuilds, with the entry's title and the closest file.
-Before, the typo shipped as a dead link.
-A target whose page is not in the build (a draft or an excluded file) is left out of the navigation with a warning, and so is an entry with no title, such as a bare `- index.md`.
+Config errors, in `build`, `validate`, and `serve` rebuilds:
 
-An unknown key at any depth in `bartleby.yml` is now a `config_error` that names its path and the closest accepted key, as `--set` and `config set` already did.
-Before, only a top-level key was checked, so `dev_server: {prot: 8001}` loaded and did nothing.
-This can fail a config that carried a stray key: fix the spelling or delete the key.
-A mapping under a string key, such as an unquoted `title: {name}`, is an error too.
-`config set` on a section refuses a mapping that holds an unknown key, and `--set plugins.<name>=false` now works.
+- An unknown key at any depth in `bartleby.yml` is a `config_error` that names its path and the closest accepted key, as `--set` and `config set` already did.
+  Before, only a top-level key was checked, so `dev_server: {prot: 8001}` loaded and did nothing.
+  Fix the spelling or delete the key.
+  A mapping under a string key, such as an unquoted `title: {name}`, is an error too, and `config set` on a section refuses a mapping that holds an unknown key.
+- A `nav` target that names a `.md` file missing from `content/` is a `config_error` with the entry's title and the closest file.
+  Before, the typo shipped as a dead link.
+  A target whose page is not in the build (a draft or an excluded file) is left out of the navigation with a warning, and so is an entry with no title, such as a bare `- index.md`.
+- A `markdown_extensions` entry Bartleby cannot use is a `config_error`.
+  The mkdocs shape (`- toc: {permalink: true}`) is refused with the native shape in the hint, and so are an extra key beside `name` and `config` and a `config` that is not a mapping.
+  Before, each of these was ignored in silence.
+  An extension name that cannot be loaded names the extension; before, it was an `ImportError` during the build.
+- An unknown `url_format` placeholder, such as `{year}`, a placeholder inside another, and an unbalanced brace are a `config_error` at `content_types.<name>.url_format` whose hint lists the accepted placeholders.
+  Before, the build stopped with a `ValueError` traceback at the first page of that type.
+
+Page errors:
+
+- A `date` that is not a calendar date (`12/24/2026`, `2026-02-30`) and a `draft` that is not a boolean (`"false"`) are metadata errors on their page, collected with the others.
+  Before, a bad `date` was a `ValueError` traceback or was dropped in silence, and any non-empty `draft` text, `"false"` included, hid the page.
+- A float in an `integer` metadata field is an error that names the value, and a float in a `string` field is an error until you quote it.
+  Before, a float was dropped in silence.
+- Two pages with the same output URL fail the build with one error that names every page on it and what to change, generated listing and taxonomy pages included; `validate` reports it as `E002`.
+  Before, the page written later replaced the earlier one in silence.
+
+URLs and output that move:
+
+- A page bundle's `index.md` takes its directory name as the slug under `url_base` or `url_format`, so `blog/posts/my-trip/index.md` lands at `/blog/my-trip/`.
+  Before, its slug was `index`, and every bundle in a content type landed on the same URL.
+- `content/<name>/index.md` for an enabled content type `<name>` is only the intro of the listing at `/<name>/`.
+  Before, it was also built as a static page there, so the URL was in the sitemap twice and in search, `llms.txt`, and the Markdown variants.
+  A Markdown link to the file still opens the listing; a `nav` entry for `<name>/index.md` is left out with a warning that says to write `<name>/`.
+  `content get` and `render` no longer take the path, since it is not a page.
+- Taxonomy values that slugify alike, such as `Python` and `python`, are one term that holds the pages of both and takes the first spelling in source-path order.
+  Before, they were two terms at one URL, and the later term page replaced the earlier one.
+  `TaxonomyData.terms` is now keyed by the slugified value, so a template that looks a term up by name must use its slug.
+- A `..` in a page's `url` or `url_base` resolves inside the site, so `url: ../../x` is `/x/`.
+  Before, the page was written outside the output directory.
+- A site where no enabled content type has `feeds`, the plain scaffold included, writes no combined `feed.xml` or `atom.xml`, links none from its pages, and lists none in `schema.json`.
+  Before, it wrote and linked both files with zero entries.
+- The agent files follow the `ai` switches.
+  With `ai.markdown_variants: false`, `llms.txt` links to each page's HTML and every `md_url` in `content-index.json` is `null`; with `ai.llms_txt: false`, `schema.json` lists no `llms_txt`.
+  Before, they pointed at files the build had not written.
+
+Hooks and scripts:
+
+- `bartleby validate` checks the page bodies the build renders, with plugin hooks run and `on_startup` receiving `"validate"`.
+  A page that fails to render is an `E005` error, where before the page was skipped, and links are checked in the Markdown that hooks and shortcodes produce.
+  A published page's link to a draft is an `E004` error, as `build --strict` already had it.
+  Bodies are checked once metadata and URLs are valid, and the output says so when an error stops that check.
+- `bartleby render` prints the body the build puts in the page: plugin hooks, the `build` value in shortcodes, and a theme's icon overrides apply, and `on_startup` receives `"render"`.
+  It renders every page, drafts included, so an error on any page fails it with `build_error` (exit 1), a shortcode error or an unusable `date` or `draft` included.
+- An exception inside a hook is a `plugin_error` that names the hook file, the event, and the exception, and a hook file or plugin that fails to load is one too.
+  The full traceback follows on stderr in both output formats, and `--output json` prints the error object.
+  A hook that calls `sys.exit()` fails the same way; before, the build ended with exit code 0 and no output, and `serve` stopped rebuilding.
+- Every failure after the hooks load fires `on_build_error` and then `on_shutdown`: a hook's own exception, a `ConfigError` from `nav`, an output directory that cannot be replaced, and an `internal_error` too.
+  `on_build_error` can therefore receive any exception, and only a `BuildError` has `errors`.
+- A path argument whose name is not valid UTF-8, such as `--config` under a directory with such a name, is a usage error.
+  Before, `--config` could name one; run the command from inside that directory instead.
+- `bartleby content list --type <unknown>` is a usage error (exit 2) that lists the defined types, where it printed an empty list.
+- `bartleby validate` reports the line of a front matter key or a link in the file, and `null` (no `:<line>` in text) where there is none; it always reported 0.
+
+#### Other Changes
 
 The scaffold home page and README now add a page with `bartleby new page` first, and show the file it writes and the `nav` entry it appends.
 The tour's attribute-list example is a link styled as a button by the `md-button` class, so a reader can see the attribute list take effect; it used to add a class no theme styles.
@@ -332,40 +382,51 @@ Before, neither type-checked the tests, and the release build could start before
 
 ### Fixed
 
-- An exception inside a hook is a `plugin_error` that names the hook file, the event, and the exception, and a hook file or plugin that fails to load is one too.
-  The full traceback follows on stderr in both output formats, and `--output json` prints the error object.
-  `on_build_error` and `on_shutdown` still fire.
-  A hook that calls `sys.exit()` fails the same way; before, the build ended with exit code 0 and no output, and `serve` stopped rebuilding.
-  Before, the command ended in a bare traceback and neither event fired, and a `ValueError` from a hook was reported as the page's fault.
-- Any other unexpected exception is an `internal_error` with a hint to report it, the traceback on stderr, and an error object under `--output json`.
+#### Errors, JSON Output, and Silent Failures
+
+- Any unexpected exception outside a hook is an `internal_error` with a hint to report it, the traceback on stderr, and an error object under `--output json`.
   Before, it was a bare traceback with no JSON.
-- A failed rebuild in `serve` prints the traceback of a hook failure or a bug after its error line.
-- Every failure after the hooks load fires `on_build_error` and then `on_shutdown`: a `ConfigError` from `nav`, an output directory that cannot be replaced, and an `internal_error` too.
-  `on_build_error` can therefore receive any exception, and only a `BuildError` has `errors`.
 - A template or shortcode expression that Python refuses (`{{ page.title + 1 }}`) is a page error with a fix, and so is a template file that is not UTF-8.
   A page, a listing intro, `bartleby.yml`, `.authors.yml`, `theme.yml`, a style guide, or an icon file that is not UTF-8 is a labeled error naming the file, and so is a value YAML cannot convert, such as the date `2026-02-30` or `!!bool maybe`, in a YAML file or `--set`.
   A broken file under `data/` is a `config_error`, and `validate` reports a `template:` override that does not load as `E003`.
   Before, most of these were tracebacks.
-- The errors for an empty title, a strict cross-reference, a shared asset directory, a template Jinja2 cannot load or render, and `theme compile`, and the `E003` and `E004` lines of `validate`, each carry a fix hint.
-  A Jinja2 error in `404.html` is a `build_error`; before, it was a traceback.
-- A `date` that is not a calendar date (`12/24/2026`, `2026-02-30`) and a `draft` that is not a boolean (`"false"`) are metadata errors on their page, collected with the others.
-  Before, a bad `date` was a `ValueError` traceback or was dropped in silence, and any non-empty `draft` text, `"false"` included, hid the page.
-- A page without a `date` in a content type whose `url_format` uses `{date}` is a page error with a fix, collected with the metadata errors, and `validate` names the file on its `E002` line.
-  Before, the build stopped at the first such page with a `ValueError` traceback.
+- An option that a Markdown extension does not take, such as `permalnk` for `toc`, or a value it refuses is a `config_error` at `markdown_extensions.<name>.config` with a fix.
+  Before, it was a `KeyError` or `ValueError` traceback.
+- A `--8<--` line whose file, section, or URL cannot be read is an error that names the page and a fix; before, it was a traceback.
+- A null `toc_class` on `toc` drops the class; before, a page with `[TOC]` ended the build in a traceback.
 - A Jinja error inside a shortcode's template is a page error that names the page, the shortcode, and the file to fix, collected with the other page errors.
   Before, an attribute of an undefined name or a syntax error in `shortcodes/<name>.html` ended the build in a Jinja traceback.
-- A `markdown_extensions` entry Bartleby cannot use is a `config_error` when the config loads, so `validate` and `config set` report it.
-  The mkdocs shape (`- toc: {permalink: true}`) is refused with the native shape in the hint, and so are an extra key beside `name` and `config` and a `config` that is not a mapping.
-  Before, each of these was ignored in silence.
-  An extension name that cannot be loaded names the extension; before, it was an `ImportError` during the build.
-- An unknown `url_format` placeholder, such as `{year}`, a placeholder inside another, and an unbalanced brace are a `config_error` at `content_types.<name>.url_format` whose hint lists the accepted placeholders.
-  Before, the build stopped with a `ValueError` traceback at the first page of that type.
-- Custom front matter keeps floats and mappings, so `version: 1.2` and `links: {repo: ...}` reach templates and `content-index.json`.
-  Before, both were dropped in silence, and a `required` field that held one was reported as missing.
-  A float in an `integer` field is now an error that names the value, and a float in a `string` field is an error until you quote it.
-  A null value still means the key is absent.
+- A page without a `date` in a content type whose `url_format` uses `{date}` is a page error with a fix, collected with the metadata errors, and `validate` names the file on its `E002` line.
+  Before, the build stopped at the first such page with a `ValueError` traceback.
+- The errors for an empty title, a strict cross-reference, a shared asset directory, a template Jinja2 cannot load or render, and `theme compile`, and the `E003` and `E004` lines of `validate`, each carry a fix hint.
+  So do the errors for an unknown `schema` target and for a missing `content get` or `render` page, which names the closest page that exists.
+  A Jinja2 error in `404.html` is a `build_error`; before, it was a traceback.
 - A config error's hint shows only a value or command that works as written.
   Before, the hint for an undefined taxonomy gave a bare `tags:` line the loader refuses, a wrong-typed list suggested `[a, b]` for a key with a closed set, and the hint for an unquoted `slug_format` printed `taxonomies.<name>` in place of the taxonomy's own name.
+- An invalid argument (an unknown flag, an invalid choice, a port out of range) with `--output json` prints one JSON object with the code `usage_error` and exits 2, where it printed usage text on stderr.
+  A command group with no command, such as `bartleby --output json theme`, prints a JSON error object too, with the help on stderr.
+- A failed build with `--output json` lists every page error under `errors`, each with `file` and `message`; it reported only the first.
+- `bartleby build --output json` lists every warning the build logged under `warnings`, `--quiet` included; the array was always empty.
+  The `warnings` array of `bartleby validate` holds markwright's render warnings under the code `W001`; it was always empty too.
+- `bartleby serve` honors the global flags: `--output json` prints the `--events` lines, and `--quiet` drops the startup and `Rebuilt` lines while errors still print.
+- A rebuild in `serve` that fails in a hook or in Bartleby's own code prints its error line and then the traceback on stderr, under `--events` too.
+- `bartleby serve` watches the file `authors_file` names and every directory under `markwright.icons.packs`, inside or outside the project.
+  Before, it watched only `.authors.yml`, whatever the config said, and an edited icon in a site's own pack started no rebuild.
+- `bartleby serve` keeps watching a theme, authors file, or icon directory outside the project after the directory is replaced or its symlink points elsewhere, and it watches a theme whose `theme.yml` failed the rebuild.
+- Custom front matter keeps floats and mappings, so `version: 1.2` and `links: {repo: ...}` reach templates and `content-index.json`.
+  Before, both were dropped in silence, and a `required` field that held one was reported as missing.
+  A null value still means the key is absent.
+- `--set plugins.<name>=false` and `config set plugins.<name> false` turn off one plugin.
+- `bartleby new post` writes its title as a quoted YAML scalar, so a title with a double quote or a backslash reads back as typed and the post builds.
+- `bartleby new site`, `new post`, and `new page` escape the control and line-separator characters that YAML does not take raw, such as a mis-decoded apostrophe (U+0092), so a pasted title or name no longer breaks the build.
+- A title, name, or config value given on the command line that is not valid UTF-8 text is a usage error, and nothing is written.
+  Before, `new` printed a traceback and left an empty page behind, and `config set` and `new page --dir` wrote a value that failed every later build.
+- The `build --strict` help and the generated `bartleby-ops` skill say that the flag fails the build on unresolved cross-references, which is all it checks.
+- The template context reference documents all eight `page.asset_usage` flags, with the markup that sets each one and the files it loads.
+  Before, it named `uses_math` only.
+
+#### Other Fixes
+
 - The back-to-top link renders inside `main`, so it sits in a landmark.
   Before, it sat between `main` and the footer, and an accessibility audit of a scrolled page reported it as content outside every landmark.
 - A global flag given before the subcommand name is honored: `bartleby --output json validate` prints JSON, `bartleby --quiet build` prints nothing, and `bartleby --config PATH build` reads that file.
@@ -441,41 +502,6 @@ Before, neither type-checked the tests, and the release build could start before
 - `bartleby lint` no longer reports a post as orphaned when its content type's listing is in `nav` or linked from a page, since the generated listing links to every post.
   A post whose listing nothing reaches is still reported, and the finding names the listing to add.
   The `--blog` scaffold lints clean.
-- `bartleby new post` writes its title as a quoted YAML scalar, so a title with a double quote or a backslash reads back as typed and the post builds.
-- `bartleby new site`, `new post`, and `new page` escape the control and line-separator characters that YAML does not take raw, such as a mis-decoded apostrophe (U+0092), so a pasted title or name no longer breaks the build.
-- A command-line argument that is not valid UTF-8 text is a usage error on every command, and nothing is written.
-  Before, `new` printed a traceback and left an empty page behind, and `config set` and `new page --dir` wrote a value that failed every later build.
-- A site where no enabled content type has `feeds`, the plain scaffold included, writes no combined `feed.xml` or `atom.xml`, links none from its pages, and lists none in `schema.json`.
-  Before, it wrote and linked both files with zero entries.
-- The `build --strict` help and the generated `bartleby-ops` skill say that the flag fails the build on unresolved cross-references, which is all it checks.
-- The template context reference documents all eight `page.asset_usage` flags, with the markup that sets each one and the files it loads.
-  Before, it named `uses_math` only.
-- `bartleby validate` reports the line of a front matter key or a link in the file, and `null` (no `:<line>` in text) where there is none; it always reported 0.
-  Its `warnings` array holds markwright's render warnings under the code `W001`; it was always empty.
-- An invalid argument (an unknown flag, an invalid choice, a port out of range) with `--output json` prints one JSON object with the code `usage_error` and exits 2, where it printed usage text on stderr.
-  A command group with no command, such as `bartleby --output json theme`, prints a JSON error object too, with the help on stderr.
-- A failed build with `--output json` lists every page error under `errors`, each with `file` and `message`; it reported only the first.
-- `bartleby build --output json` lists every warning the build logged under `warnings`, `--quiet` included; the array was always empty.
-- `bartleby content list --type <unknown>` is a usage error that lists the defined types, where it printed an empty list.
-  The errors for an unknown `schema` target and for a missing `content get` or `render` page now carry a fix hint.
-- The agent files follow the `ai` switches.
-  With `ai.markdown_variants: false`, `llms.txt` links to each page's HTML and every `md_url` in `content-index.json` is `null`; with `ai.llms_txt: false`, `schema.json` lists no `llms_txt`.
-  Before, they pointed at files the build had not written.
-- `bartleby serve` honors the global flags: `--output json` prints the `--events` lines, and `--quiet` drops the startup and `Rebuilt` lines while errors still print.
-  A rebuild that fails in a hook or in Bartleby's own code prints its error line on stderr before the traceback under `--events` too.
-- A page bundle's `index.md` takes its directory name as the slug under `url_base` or `url_format`, so `blog/posts/my-trip/index.md` lands at `/blog/my-trip/`.
-  Before, its slug was `index`, and every bundle in a content type landed on the same URL.
-- `content/<name>/index.md` for an enabled content type `<name>` is only the intro of the listing at `/<name>/`.
-  Before, it was also built as a static page there, so the URL was in the sitemap twice and in search, `llms.txt`, and the Markdown variants.
-  A Markdown link to the file still opens the listing; a `nav` entry for `<name>/index.md` is left out with a warning that says to write `<name>/`.
-  `content get` and `render` no longer take the path, since it is not a page.
-- Taxonomy values that slugify alike, such as `Python` and `python`, are one term that holds the pages of both and takes the first spelling in source-path order.
-  Before, they were two terms at one URL, and the later term page replaced the earlier one.
-  `TaxonomyData.terms` is now keyed by the slugified value, so a template that looks a term up by name must use its slug.
-- Two pages with the same output URL fail the build with one error that names every page on it and what to change, generated listing and taxonomy pages included; `validate` reports it as `E002`.
-  Before, the page written later replaced the earlier one in silence.
-- A `..` in a page's `url` or `url_base` resolves inside the site, so `url: ../../x` is `/x/`.
-  Before, the page was written outside the output directory.
 
 ### Dependencies
 

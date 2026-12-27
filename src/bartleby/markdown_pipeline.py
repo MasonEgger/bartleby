@@ -17,14 +17,18 @@ below load after markwright's, which keeps ``markwright.fence`` ahead of
 
 from __future__ import annotations
 
+import difflib
 import importlib
 import logging
+import traceback
 import warnings
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from http.client import HTTPException
 from typing import TYPE_CHECKING, Any
 
 import markdown
+from markdown.extensions import Extension
 from markwright import (
     ConfigWarning,
     Diagnostic,
@@ -36,13 +40,12 @@ from markwright import (
 
 from bartleby.accessibility import AccessibilityMarkup
 from bartleby.config import ConfigError, markwright_config
+from bartleby.errors import format_error
 from bartleby.icons import enabled_packs, shortcode_packs
 from bartleby.theme_loader import default_theme
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from markdown.extensions import Extension
 
     from bartleby.config import BartlebyConfig
 
@@ -109,6 +112,22 @@ _BUNDLED_EXTENSION_CONFIGS: dict[str, dict[str, object]] = {
 # so a string (the bundled defaults included) is a dotted path resolved to the callable
 # before the renderer builds.
 _EMOJI_CALLABLE_KEYS = ("emoji_index", "emoji_generator")
+
+
+# Where the bundled ``--8<--`` syntax lives, and what reading a snippet raises. The module
+# has no type stubs, so it is named here rather than imported.
+_SNIPPETS_MODULE = "pymdownx.snippets"
+_SnippetMissingError: type[Exception] = importlib.import_module(
+    _SNIPPETS_MODULE
+).SnippetMissingError
+_UNREADABLE_SNIPPET = (_SnippetMissingError, HTTPException, ValueError, OSError)
+
+
+class SnippetError(Exception):
+    """Raised when a page's ``--8<--`` line names something that cannot be read.
+
+    Message contract: ``<problem> (fix: <hint>)``. The caller knows the page and names it.
+    """
 
 
 @dataclass(slots=True)
@@ -184,6 +203,23 @@ _DIAGNOSTIC_TEXT: dict[str, _DiagnosticText] = {
 }
 
 
+class _SiteOptions(Extension):
+    """Carries what a renderer was built from, so a page that fails can be traced to it.
+
+    Some options, such as the ``slugify`` of ``toc``, are refused only by a page that uses
+    them, and :func:`render_markdown` is given the renderer alone.
+    """
+
+    def __init__(self, site_config: BartlebyConfig, icons_dirs: list[Path] | None) -> None:
+        super().__init__()
+        self.site_config = site_config
+        self.icons_dirs = icons_dirs
+
+    def extendMarkdown(self, md: markdown.Markdown) -> None:  # noqa: N802
+        """Register on ``md``, which keeps the extension reachable from the renderer."""
+        md.registerExtension(self)
+
+
 def create_markdown_renderer(
     config: BartlebyConfig, icons_dirs: list[Path] | None = None
 ) -> markdown.Markdown:
@@ -201,7 +237,8 @@ def create_markdown_renderer(
         packs (:func:`_icon_options`). ``None`` uses the default theme's.
     :returns: A configured :class:`markdown.Markdown` instance.
     :raises ConfigError: When markwright rejects a ``markwright:`` section built by hand,
-        or an emoji dotted path names nothing.
+        an emoji dotted path names nothing, or an extension refuses the options under its
+        ``config``.
     :raises ImportError: When a required extension cannot be loaded; the
         error message names the offending extension.
     """
@@ -210,26 +247,10 @@ def create_markdown_renderer(
     # distinct message reaches the bartleby log once instead of a raw Python warning.
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", ConfigWarning)
-        # markwright's extensions go first so markwright.fence precedes pymdownx.superfences
-        markwright_names, markwright_configs = _markwright_extensions(config.markwright)
-        if "markwright.icons" in markwright_names:
-            markwright_configs["markwright.icons"] = _icon_options(
-                config, markwright_configs.get("markwright.icons", {}), icons_dirs
-            )
-        extensions: list[str | Extension] = [*markwright_names, *_BUNDLED_EXTENSIONS]
-        configs: dict[str, dict[str, object]] = {
-            **_BUNDLED_EXTENSION_CONFIGS,
-            **markwright_configs,
-        }
-        for name, override_config in _index_overrides(config.markdown_extensions).items():
-            if name not in extensions:
-                extensions.append(name)
-            if override_config:
-                configs[name] = {**configs.get(name, {}), **override_config}
-        if "pymdownx.emoji" in configs:
-            configs["pymdownx.emoji"] = _resolve_emoji_callables(configs["pymdownx.emoji"])
+        overrides = _index_overrides(config.markdown_extensions)
+        extensions, configs = _extension_stack(config, overrides, icons_dirs)
         # The accessibility pass goes last: its tree pass follows every block extension above.
-        extensions.append(AccessibilityMarkup(icons_dirs))
+        extensions += [AccessibilityMarkup(icons_dirs), _SiteOptions(config, icons_dirs)]
 
         try:
             renderer = markdown.Markdown(
@@ -237,8 +258,14 @@ def create_markdown_renderer(
                 extension_configs=configs,
                 output_format="html",
             )
-        except (ImportError, ModuleNotFoundError) as exc:
-            raise ImportError(f"Failed to load a configured markdown extension: {exc}") from exc
+        except Exception as exc:
+            # An extension may raise anything for a bad option; what no option causes goes on.
+            _require_accepted_options(config, icons_dirs, "")
+            if isinstance(exc, ImportError):
+                raise ImportError(
+                    f"Failed to load a configured markdown extension: {exc}"
+                ) from exc
+            raise
 
     logged: set[str] = set()
     for warning in caught:
@@ -252,6 +279,101 @@ def create_markdown_renderer(
             logged.add(message)
             _LOGGER.warning("%s", message)
     return renderer
+
+
+def _extension_stack(
+    config: BartlebyConfig, overrides: dict[str, dict[str, object]], icons_dirs: list[Path] | None
+) -> tuple[list[str | Extension], dict[str, dict[str, object]]]:
+    """The extensions a site renders with, Bartleby's own accessibility pass left out.
+
+    :param config: Parsed Bartleby config, for the ``markwright`` section and icon packs.
+    :param overrides: The ``markdown_extensions`` entries as name to options.
+    :param icons_dirs: The active theme chain's ``icons/`` directories, leaf-first.
+    :returns: The extension names in load order, and the ``extension_configs`` mapping.
+    :raises ConfigError: As :func:`create_markdown_renderer` does.
+    """
+    # markwright's extensions go first so markwright.fence precedes pymdownx.superfences
+    markwright_names, markwright_configs = _markwright_extensions(config.markwright)
+    if "markwright.icons" in markwright_names:
+        markwright_configs["markwright.icons"] = _icon_options(
+            config, markwright_configs.get("markwright.icons", {}), icons_dirs
+        )
+    extensions: list[str | Extension] = [*markwright_names, *_BUNDLED_EXTENSIONS]
+    configs: dict[str, dict[str, object]] = {
+        **_BUNDLED_EXTENSION_CONFIGS,
+        **markwright_configs,
+    }
+    for name, override_config in overrides.items():
+        if name not in extensions:
+            extensions.append(name)
+        if override_config:
+            configs[name] = {**configs.get(name, {}), **override_config}
+    if "pymdownx.emoji" in configs:
+        configs["pymdownx.emoji"] = _resolve_emoji_callables(configs["pymdownx.emoji"])
+    return extensions, configs
+
+
+def _require_accepted_options(
+    config: BartlebyConfig, icons_dirs: list[Path] | None, source: str
+) -> None:
+    """Raise when one entry's options are what stops ``source`` from rendering.
+
+    Each trial holds one site entry beside the bundled extensions, with and without its
+    options, and leaves out the site's other extensions and Bartleby's own pass. A bug in
+    any of those raises nothing here and is left to the caller to report.
+
+    :param config: Parsed Bartleby config.
+    :param icons_dirs: The active theme chain's ``icons/`` directories, leaf-first.
+    :param source: The Markdown that failed, empty when building the renderer failed.
+    :raises ConfigError: If an extension refuses the options under its ``config``.
+    """
+
+    def failure(name: str, options: dict[str, object]) -> Exception | None:
+        extensions, configs = _extension_stack(config, {name: options}, icons_dirs)
+        try:
+            markdown.Markdown(
+                extensions=extensions, extension_configs=configs, output_format="html"
+            ).convert(source)
+        except Exception as exc:
+            # A snippet the page names wrongly says nothing about the options on trial.
+            return None if _is_unreadable_snippet(exc) else exc
+        return None
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for name, options in _index_overrides(config.markdown_extensions).items():
+            refusal = failure(name, options)
+            if refusal is not None and failure(name, {}) is None:
+                accepted = markdown.Markdown().build_extension(name, {}).config
+                message, hint = _describe_refusal(refusal, options, list(accepted))
+                raise ConfigError(
+                    message, key_path=f"markdown_extensions.{name}.config", hint=hint
+                ) from refusal
+
+
+def _describe_refusal(
+    refusal: Exception, options: dict[str, object], accepted: list[str]
+) -> tuple[str, str]:
+    """The message and fix hint for options an extension refused.
+
+    :param refusal: What the extension raised.
+    :param options: The entry's ``config`` mapping.
+    :param accepted: The option names the extension takes.
+    """
+    unknown = [str(key) for key in options if key not in accepted]
+    if not isinstance(refusal, KeyError) or not unknown:
+        return (
+            f"the extension refuses these options ({type(refusal).__name__}: {refusal})",
+            "give each option a value of the type the extension's documentation shows; "
+            "if the values are right, report it to the extension's author",
+        )
+    if close := difflib.get_close_matches(unknown[0], accepted, n=1):
+        hint = f"did you mean {close[0]!r}?"
+    elif accepted:
+        hint = f"use one of: {', '.join(accepted)}"
+    else:
+        hint = "delete `config`; this extension takes no options"
+    return f"unknown option {unknown[0]!r}", hint
 
 
 def _markwright_extensions(
@@ -353,7 +475,9 @@ def render_markdown(source: str, renderer: markdown.Markdown) -> RenderedContent
     :param renderer: Renderer built by :func:`create_markdown_renderer`.
     :returns: A :class:`RenderedContent` carrying the HTML, the TOC tokens, and the
         diagnostics, which are empty when every reporting extension is disabled.
-    :raises ConfigError: When an SVG file in an icon pack cannot be read as UTF-8.
+    :raises ConfigError: When an SVG file in an icon pack cannot be read as UTF-8, or an
+        extension fails on ``source`` because of the options under its ``config``.
+    :raises SnippetError: When a ``--8<--`` line names a snippet that cannot be read.
     """
     # reset() empties markwright_diagnostics too, which a blank source would otherwise keep.
     renderer.reset()
@@ -368,6 +492,19 @@ def render_markdown(source: str, renderer: markdown.Markdown) -> RenderedContent
                 key_path="markwright.icons",
                 hint="save the icon file the message names as UTF-8 and make it readable",
             ) from exc
+        except Exception as exc:
+            if _is_unreadable_snippet(exc):
+                message = format_error(
+                    f"cannot read a snippet ({exc})",
+                    hint="correct the path, section, or URL in the `--8<--` line, save the file as"
+                    " UTF-8, or correct the `auto_append`, `base_path`, `encoding`, or `url_*`"
+                    " options of pymdownx.snippets",
+                )
+                raise SnippetError(message) from exc
+            for extension in renderer.registeredExtensions:
+                if isinstance(extension, _SiteOptions):
+                    _require_accepted_options(extension.site_config, extension.icons_dirs, source)
+            raise
     recorded: object = getattr(renderer, "markwright_diagnostics", [])
     diagnostics = (
         [entry for entry in recorded if isinstance(entry, Diagnostic)]
@@ -379,6 +516,18 @@ def render_markdown(source: str, renderer: markdown.Markdown) -> RenderedContent
         [dict(token) for token in toc_tokens_raw] if isinstance(toc_tokens_raw, list) else []
     )
     return RenderedContent(html=html, toc_tokens=toc_tokens, diagnostics=diagnostics)
+
+
+def _is_unreadable_snippet(exc: Exception) -> bool:
+    """Whether ``exc`` is the snippets extension failing to read what a page names.
+
+    The traceback tells it from another extension's own file read, and from an option the
+    snippets extension refuses while it is built, before any page is read.
+    """
+    return isinstance(exc, _UNREADABLE_SNIPPET) and any(
+        frame.f_globals.get("__name__") == _SNIPPETS_MODULE and frame.f_code.co_name == "run"
+        for frame, _line in traceback.walk_tb(exc.__traceback__)
+    )
 
 
 class _TextCollector(HTMLParser):

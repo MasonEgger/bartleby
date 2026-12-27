@@ -8,8 +8,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from bartleby.content import Page, listing_intro_source, read_page_file
-from bartleby.markdown_pipeline import render_markdown
+from bartleby.content import ContentError, Page, listing_intro_source, read_page_file
+from bartleby.markdown_pipeline import SnippetError, render_markdown
 from bartleby.pagination import paginate
 
 if TYPE_CHECKING:
@@ -56,7 +56,8 @@ def read_listing_intros(
     :param content_dir: The site's ``content/`` directory.
     :param renderer: The build's shared markdown renderer.
     :returns: The intros by content type name.
-    :raises ContentError: When an intro file is not UTF-8 or its front matter is malformed.
+    :raises ContentError: When an intro file is not UTF-8, its front matter is malformed, or
+        it names a snippet that cannot be read.
     """
     intros: dict[str, ListingIntro] = {}
     for content_type_name in config.enabled_content_types():
@@ -65,7 +66,10 @@ def read_listing_intros(
         if not intro_path.exists():
             continue
         _metadata, body = read_page_file(intro_path, source)
-        rendered = render_markdown(body, renderer)
+        try:
+            rendered = render_markdown(body, renderer)
+        except SnippetError as exc:
+            raise ContentError(str(exc), source_path=source.as_posix()) from exc
         page = Page(
             source_path=source,
             abs_source_path=intro_path,

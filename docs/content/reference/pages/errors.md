@@ -38,6 +38,7 @@ Two codes always print that traceback on stderr after the message, with `--outpu
 | `config_error` | `unknown key` | Fix the spelling, or delete the key. The path names the key at any depth, and the hint suggests the closest valid key or lists the valid ones. |
 | `config_error` | `an entry must be an extension name` | Write the `markdown_extensions` entry as `name:` and `config:`. The hint rewrites an entry in the mkdocs shape. |
 | `config_error` | `cannot load this Markdown extension` | Fix the name in `markdown_extensions`, fix the module's own error, or install the package that provides the extension. |
+| `config_error` | `unknown option` or `the extension refuses these options` | Fix the option's name or value under `config` in the `markdown_extensions` entry. |
 | `config_error` | `unknown placeholder` | Use a placeholder the hint lists in `content_types.<name>.url_format`. |
 | `config_error` | `which does not exist under content/` | Fix the path in the `nav` entry the message names. The hint suggests the closest file. |
 | `config_error` | `must be a string` | Quote the value. YAML reads a bare `{slug}` as a mapping. |
@@ -57,6 +58,7 @@ Two codes always print that traceback on stderr after the message, with `--outpu
 | `build_error` | `but this page has no date` | Add a `date` to the page, or remove `{date}` from the content type's `url_format`. `content list`, `content get`, and `export` without `--include-html` report it as a `content_error`. |
 | `build_error` | `have the same output URL` | Set a different `url`, or the `slug` when the hint offers it, on one of the pages the message names. When it names only generated pages, make the config or term change in the hint. |
 | `build_error` | `content directory does not exist` | Run from the directory that holds `bartleby.yml`, or create `content/`. |
+| `build_error` | `cannot read a snippet` | Fix the path, section, or URL in the page's `--8<--` line, save the file as UTF-8, or correct the `auto_append`, `base_path`, `encoding`, or `url_*` options of `pymdownx.snippets`. In a listing intro it is a `content_error`. |
 | `build_error` | `unknown shortcode` | Create `shortcodes/<name>.html` under `templates/`, or fix the name. |
 | `build_error` | `shortcode '<name>' failed` | Fix the Jinja2 error in `shortcodes/<name>.html`. For a syntax error, the hint names the line. |
 | `build_error` | `not found in search path` | Create the template the message names under `templates/`, or correct the page's `template:` or the Jinja2 tag that names it. |

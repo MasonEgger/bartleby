@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime
 import fnmatch
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -131,6 +132,51 @@ def front_matter_lines(page: Page) -> int:
     return 0
 
 
+def source_line(page: Page, *needles: str | re.Pattern[str]) -> int | None:
+    """The file line where the body first holds a needle.
+
+    :param page: A page read from a file.
+    :param needles: What to look for, the most telling first: a text within one line (an
+        empty one is skipped), or a pattern, whose match may span lines.
+    :returns: The 1-based line where the first needle the body holds ends, counted from the
+        top of the file, or ``None`` when it holds none of them.
+    """
+    body = page.raw_content
+    for needle in needles:
+        if isinstance(needle, str):
+            if not needle or "\n" in needle:
+                continue
+            pattern = re.compile(re.escape(needle))
+        else:
+            pattern = needle
+        if match := pattern.search(body):
+            return body.count("\n", 0, match.end()) + 1 + front_matter_lines(page)
+    return None
+
+
+def front_matter_key_line(page: Page, key: str) -> int | None:
+    """The file line of a top-level front matter key.
+
+    :param page: A page whose front matter discovery already read.
+    :param key: The key's name.
+    :returns: The key's 1-based line, or ``None`` when the front matter does not set it.
+    """
+    block, _body = _split_front_matter(page.abs_source_path.read_text(encoding="utf-8"))
+    root = yaml.compose(block or "", Loader=_FrontMatterLoader)
+    if not isinstance(root, yaml.MappingNode):
+        return None
+    # The block starts at the newline that ends the opening delimiter, so its line 0 is the
+    # file's line 1. YAML keeps the last value of a repeated key.
+    return next(
+        (
+            key_node.start_mark.line + 1
+            for key_node, _value_node in reversed(root.value)
+            if key_node.value == key
+        ),
+        None,
+    )
+
+
 @dataclass(slots=True)
 class ColocatedAsset:
     """A non-markdown file living next to content; copied as-is at build time."""
@@ -172,6 +218,30 @@ def _construct_timestamp(loader: _FrontMatterLoader, node: yaml.ScalarNode) -> o
 _FrontMatterLoader.add_constructor("tag:yaml.org,2002:timestamp", _construct_timestamp)
 
 
+def _split_front_matter(text: str) -> tuple[str | None, str]:
+    """Split a document into its front matter's YAML text and its body.
+
+    :returns: ``(block, body)``. ``block`` starts with the newline that ends the opening
+        delimiter, and is ``None`` when the document has no front matter.
+    """
+    # The opening delimiter must be a line on its own: `---` followed by a
+    # newline. A run like `---draft---` is body text (a horizontal rule or
+    # emphasis), not an unterminated front matter block (Design 1).
+    opening_marker = f"{FRONT_MATTER_DELIMITER}\n"
+    if not text.startswith(opening_marker):
+        return None, text
+
+    after_opening = text[len(FRONT_MATTER_DELIMITER) :]
+    closing_marker = f"\n{FRONT_MATTER_DELIMITER}"
+    closing = after_opening.find(closing_marker)
+    if closing == -1:
+        # First line was `---` but no closing delimiter; treat as no front matter.
+        return None, text
+
+    body = after_opening[closing + len(closing_marker) :]
+    return after_opening[:closing], body.removeprefix("\n")
+
+
 def parse_front_matter(text: str) -> tuple[dict[str, Any], str]:
     """Split a markdown document into (front matter dict, body).
 
@@ -182,26 +252,8 @@ def parse_front_matter(text: str) -> tuple[dict[str, Any], str]:
         YAML value (e.g. a scalar or list), which is almost always an authoring
         mistake.
     """
-    # The opening delimiter must be a line on its own: `---` followed by a
-    # newline. A run like `---draft---` is body text (a horizontal rule or
-    # emphasis), not an unterminated front matter block (Design 1).
-    opening_marker = f"{FRONT_MATTER_DELIMITER}\n"
-    if not text.startswith(opening_marker):
-        return {}, text
-
-    after_opening = text[len(FRONT_MATTER_DELIMITER) :]
-    closing_marker = f"\n{FRONT_MATTER_DELIMITER}"
-    closing = after_opening.find(closing_marker)
-    if closing == -1:
-        # First line was `---` but no closing delimiter; treat as no front matter.
-        return {}, text
-
-    front_matter_block = after_opening[:closing]
-    body = after_opening[closing + len(closing_marker) :]
-    if body.startswith("\n"):
-        body = body[1:]
-
-    if not front_matter_block.strip():
+    front_matter_block, body = _split_front_matter(text)
+    if front_matter_block is None or not front_matter_block.strip():
         return {}, body
 
     try:

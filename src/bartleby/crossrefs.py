@@ -51,18 +51,31 @@ def resolve_page_crossrefs(
     return _rewrite_hrefs(html, current_page.source_path, pages_by_source)
 
 
-def resolve_all_crossrefs(pages: list[Page], content_dir: Path) -> list[CrossRefError]:
+def resolve_all_crossrefs(
+    pages: list[Page], content_dir: Path, *, draft_sources: frozenset[Path] = frozenset()
+) -> list[CrossRefError]:
     """Run the cross-reference rewrite across every page, updating each page in place.
 
     Three kinds of HTML are rewritten: a page's body, its rendered excerpt, and a
     listing page's intro (the ``intro_content`` of ``content/{type}/index.md``).
     An excerpt is part of its page's body, so its broken links are reported once,
     from the body.
+
+    :param pages: Every page, each with its HTML rendered.
+    :param content_dir: The site's ``content/`` directory.
+    :param draft_sources: The source paths of pages that only a draft may link to, because a
+        normal build leaves them out. Empty when every page is in the build.
     """
     del content_dir  # path resolution works in terms of source_path; kept for parity
-    pages_by_source = {page.source_path.as_posix(): page for page in pages}
+    all_by_source = {page.source_path.as_posix(): page for page in pages}
+    built_by_source = {
+        page.source_path.as_posix(): page
+        for page in pages
+        if page.source_path not in draft_sources
+    }
     errors: list[CrossRefError] = []
     for page in pages:
+        pages_by_source = all_by_source if page.source_path in draft_sources else built_by_source
         if page.rendered_content:
             page.rendered_content, page_errors = _rewrite_hrefs(
                 page.rendered_content, page.source_path, pages_by_source

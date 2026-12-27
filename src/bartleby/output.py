@@ -48,10 +48,13 @@ class Warning:
 
 @dataclass(slots=True)
 class ValidationError:
-    """A fatal validation failure with file/line/field locality."""
+    """One ``validate`` finding, an error or a warning, with file/line/field locality.
+
+    :ivar line: The 1-based line in the file, or ``None`` when the file holds no such line.
+    """
 
     file: str
-    line: int
+    line: int | None
     field: str
     message: str
     code: str
@@ -64,6 +67,10 @@ class ValidationError:
             "message": self.message,
             "code": self.code,
         }
+
+    def to_text(self) -> str:
+        location = self.file if self.line is None else f"{self.file}:{self.line}"
+        return f"{location} [{self.code}] {self.field}: {self.message}"
 
 
 @dataclass(slots=True)
@@ -145,31 +152,40 @@ class DryRunOutput:
 
 @dataclass(slots=True)
 class ValidateOutput:
-    """Result of ``bartleby validate`` (spec.md ``bartleby validate`` JSON output)."""
+    """Result of ``bartleby validate`` (spec.md ``bartleby validate`` JSON output).
+
+    :ivar note: Which checks did not run because of the errors, or ``None`` when every check
+        ran. JSON leaves the key out then.
+    """
 
     valid: bool
     files_checked: int
     errors: list[ValidationError] = field(default_factory=list)
     warnings: list[ValidationError] = field(default_factory=list)
+    note: str | None = None
 
     @property
     def exit_code(self) -> int:
         return EXIT_SUCCESS if self.valid else EXIT_ERROR
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "valid": self.valid,
             "errors": [error.to_dict() for error in self.errors],
             "warnings": [warning.to_dict() for warning in self.warnings],
             "files_checked": self.files_checked,
         }
+        if self.note is not None:
+            payload["note"] = self.note
+        return payload
 
     def to_text(self) -> str:
         if self.valid:
             return f"validation passed ({self.files_checked} files checked)"
         lines = [f"validation failed ({self.files_checked} files checked)"]
-        lines += [f"{e.file}:{e.line} [{e.code}] {e.field}: {e.message}" for e in self.errors]
-        lines += [f"{w.file}:{w.line} [{w.code}] {w.field}: {w.message}" for w in self.warnings]
+        lines += [finding.to_text() for finding in self.errors + self.warnings]
+        if self.note is not None:
+            lines.append(f"note: {self.note}")
         return "\n".join(lines)
 
 

@@ -27,7 +27,7 @@ See [Front matter](../../concepts/front-matter.md) for how the three groups work
 
 A `date` or `draft` key with no value reads as an absent key.
 
-A command that reads pages without validating them (`content`, `render`, `export` without `--include-html`, `schema taxonomies`, and `generate-skill`) prints a warning for a `date` or `draft` it cannot use.
+A command that reads pages without validating them (`content`, `export` without `--include-html`, `schema taxonomies`, and `generate-skill`) prints a warning for a `date` or `draft` it cannot use.
 It then treats the page as having no date, or as a draft, so a page with an unreadable `draft` value is never published.
 
 ## Taxonomy Values

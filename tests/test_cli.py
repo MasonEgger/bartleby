@@ -9,7 +9,8 @@ import os
 import re
 import shutil
 import socket
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -22,9 +23,6 @@ from bartleby.linting_a11y import ACCESSIBILITY_RULES
 from bartleby.plugins import KNOWN_EVENTS
 from bartleby.theme_loader import ResolvedTheme, ThemeLayer, ThemeManifest
 from tests.config_helpers import replace_top_level_keys
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _last_json(stdout: str) -> dict[str, Any]:
@@ -1418,9 +1416,7 @@ def test_discover_shortcode_names_deduplicates_across_locations(
 
 def _append_to_config(extra: str) -> None:
     """Merge ``extra`` YAML into ``./bartleby.yml``, replacing any top-level key it repeats."""
-    from pathlib import Path as RuntimePath
-
-    replace_top_level_keys(RuntimePath("bartleby.yml"), extra)
+    replace_top_level_keys(Path("bartleby.yml"), extra)
 
 
 def test_build_with_old_material_feature_name_exits_one_with_replacement(
@@ -2263,7 +2259,7 @@ def test_unusable_front_matter_fails_build_and_validate(
 
     out, _err = _run_failing(capsys, "validate")
     assert [line for line in out.splitlines() if "[E0" in line] == [
-        f"blog/a.md:0 [E001] : {message}"
+        f"blog/a.md:2 [E001] : {message}"
     ]
 
 
@@ -2272,7 +2268,6 @@ def test_unusable_front_matter_fails_build_and_validate(
     [
         ("content", "list"),
         ("content", "get", "blog/a.md"),
-        ("render", "blog/a.md"),
         ("export",),
         ("schema", "taxonomies"),
         ("generate-skill",),
@@ -2320,9 +2315,9 @@ def test_validate_reports_each_dateless_page_with_its_file(
     )
     out, _err = _run_failing(capsys, "validate")
     assert [line for line in out.splitlines() if "[E0" in line] == [
-        "blog/c.md:0 [E001] : date: '12/24/2026' is not a calendar date (fix: use YYYY-MM-DD)",
-        f"blog/a.md:0 [E002] url: {_DATELESS_MESSAGE}",
-        f"blog/b.md:0 [E002] url: {_DATELESS_MESSAGE}",
+        "blog/c.md:2 [E001] : date: '12/24/2026' is not a calendar date (fix: use YYYY-MM-DD)",
+        f"blog/a.md [E002] url: {_DATELESS_MESSAGE}",
+        f"blog/b.md [E002] url: {_DATELESS_MESSAGE}",
     ]
 
 
@@ -2723,3 +2718,442 @@ def test_hook_cannot_end_the_build_in_silence(
     assert err.startswith(f"error [plugin_error] hooks/a.py: on_config: {exception}")
     if output == "json":
         assert json.loads(out)["code"] == "plugin_error"
+
+
+# --- render and validate through the build's render path ----------------------
+
+
+def _json_result(capsys: pytest.CaptureFixture[str], *argv: str) -> dict[str, Any]:
+    """Run a command that must succeed under ``--output json`` and return its payload."""
+    capsys.readouterr()
+    main([*argv, "--output", "json"])
+    return _last_json(capsys.readouterr().out)
+
+
+def _failed_validation(capsys: pytest.CaptureFixture[str], *argv: str) -> dict[str, Any]:
+    """Run ``validate --output json``, which must exit 1, and return its payload."""
+    out, _err = _run_failing(capsys, "validate", *argv, "--output", "json")
+    return _last_json(out)
+
+
+def test_render_prints_the_body_the_built_page_embeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A shortcode's ``build`` value and an ``on_page_content`` hook show as in the build."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "content/index.md": "Home.\n\n[% version %]\n",
+            "shortcodes/version.html": "<b>{{ build.bartleby_version }}</b>",
+            "hooks/x.py": "def on_page_content(html, page, config):\n"
+            "    return html + '<!-- hooked -->'\n",
+        },
+    )
+    capsys.readouterr()
+    main(["render", "index.md"])
+    body = capsys.readouterr().out.rstrip("\n")
+    assert re.search(r"<b>\d+\.\d+", body)
+    assert body.endswith("<!-- hooked -->")
+
+    main(["build"])
+    assert body in (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+
+
+def test_render_uses_the_project_themes_icons(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A theme's own Octicon replaces the admonition icon in ``render`` output."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "bartleby.yml": "site: {title: T, url: https://example.com}\ntheme: {path: mine}\n",
+            "content/index.md": '!!! info "Read"\n\n    Text.\n',
+            "mine/theme.yml": "name: mine\nextends: scrivener\n",
+            "mine/icons/octicons/info-16.svg": '<svg viewBox="0 0 16 16"><path d="M7 7"/></svg>',
+        },
+    )
+    assert "M7 7" in str(_json_result(capsys, "render", "index.md")["html"])
+
+
+def test_render_formats_of_a_draft(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A draft renders in every format, with the metadata fields and no other body field."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "content/wip.md": "---\ntitle: WIP\ndraft: true\ndate: 2026-05-01\n"
+            "description: D\n---\nHi **[% who %]**\n",
+            "shortcodes/who.html": "you",
+        },
+    )
+    shared = {
+        "path": "wip.md",
+        "url": "/wip/",
+        "metadata": {"title": "WIP", "date": "2026-05-01", "description": "D"},
+        "word_count": 4,
+        "read_time_minutes": 1,
+        "warnings": [],
+    }
+    assert _json_result(capsys, "render", "wip.md") == {
+        **shared,
+        "html": "<p>Hi <strong>you</strong></p>",
+    }
+    assert _json_result(capsys, "render", "wip.md", "--format", "markdown") == {
+        **shared,
+        "markdown": "Hi **you**\n",
+    }
+    assert _json_result(capsys, "render", "wip.md", "--format", "metadata") == shared
+
+
+@pytest.mark.parametrize(
+    ("path", "hint"),
+    [
+        ("content/abuot.md", "did you mean 'about.md'?"),
+        ("zzz", "name a Markdown file under content/, such as 'about.md'"),
+    ],
+    ids=["close", "far"],
+)
+def test_render_missing_page_carries_a_hint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    path: str,
+    hint: str,
+) -> None:
+    """The usage error names the path as typed and a page that exists."""
+    _enter_site(tmp_path, monkeypatch, {"content/about.md": "About.\n"})
+    with pytest.raises(SystemExit) as exc:
+        main(["render", path])
+    assert exc.value.code == 2
+    assert capsys.readouterr().err == (
+        f"error [usage_error] no content page at {path!r} (fix: {hint})\n"
+    )
+
+
+def test_render_is_deterministic_and_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two runs print the same bytes, and the project holds the same files after them."""
+    _enter_site(tmp_path, monkeypatch, {"content/index.md": "[x](nope.md)\n"})
+    before = sorted(tmp_path.rglob("*"))
+    outputs = []
+    for _run in range(2):
+        capsys.readouterr()
+        main(["render", "index.md", "--output", "json"])
+        outputs.append(capsys.readouterr().out)
+    assert outputs[0] == outputs[1]
+    assert [warning["code"] for warning in json.loads(outputs[0])["warnings"]] == [
+        "broken-crossref"
+    ]
+    assert sorted(tmp_path.rglob("*")) == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write to a read-only directory")
+@pytest.mark.parametrize("command", [("render", "index.md"), ("validate",)], ids=" ".join)
+def test_render_and_validate_work_in_a_read_only_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: tuple[str, ...]
+) -> None:
+    """Neither command needs to create anything in the project directory."""
+    _enter_site(tmp_path, monkeypatch, {})
+    tmp_path.chmod(0o555)
+    try:
+        main(list(command))
+    finally:
+        tmp_path.chmod(0o755)
+
+
+def test_render_page_error_is_a_build_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A value ``render`` cannot use, a draft's included, fails with the page that holds it."""
+    _enter_site(tmp_path, monkeypatch, {"content/blog/a.md": '---\ndraft: "true"\n---\nsecret\n'})
+    out, err = _run_failing(capsys, "render", "blog/a.md")
+    assert out == ""
+    assert err.startswith("error [build_error] blog/a.md: draft: 'true' is not a boolean")
+
+
+def test_validate_reports_an_unknown_shortcode_as_e005(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A page whose body fails to render is one ``E005`` error naming the shortcode."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {"content/index.md": "[% nope %]\n", "content/about.md": "[x](gone.md)\n"},
+    )
+    payload = _failed_validation(capsys)
+    (error,) = payload["errors"]
+    assert (error["code"], error["file"], error["line"]) == ("E005", "index.md", None)
+    assert "unknown shortcode 'nope'" in error["message"]
+    assert payload["note"] == "cross-references are checked once every page renders"
+
+
+def test_validate_reports_a_jinja_error_inside_a_fragment_as_e005(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A fragment that exists but fails is reported, not skipped."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {"content/index.md": "[% broken %]\n", "shortcodes/broken.html": "{{ missing.attr }}"},
+    )
+    (error,) = _failed_validation(capsys)["errors"]
+    assert error["code"] == "E005"
+    assert "shortcode 'broken' failed: UndefinedError" in error["message"]
+
+
+def test_validate_gives_a_shortcode_the_build_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A fragment that reads ``build.date.year`` validates as it builds."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {"content/index.md": "[% year %]\n", "shortcodes/year.html": "{{ build.date.year }}"},
+    )
+    payload = _json_result(capsys, "validate")
+    assert payload == {"valid": True, "errors": [], "warnings": [], "files_checked": 1}
+
+
+def test_validate_reports_a_link_a_hook_introduces_with_no_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``E004`` covers the Markdown the build renders; a link the file lacks has no line."""
+    hook = (
+        "def on_page_markdown(markdown, page, config):\n    return markdown + '\\n[x](gone.md)'\n"
+    )
+    config = "site: {title: T, url: https://example.com}\n"
+    _enter_site(tmp_path, monkeypatch, {"bartleby.yml": config, "hooks/x.py": hook})
+    (error,) = _failed_validation(capsys)["errors"]
+    assert (error["code"], error["file"], error["line"]) == ("E004", "index.md", None)
+
+    out, _err = _run_failing(capsys, "validate")
+    assert out.splitlines()[1].startswith("index.md [E004] ")
+
+
+def test_validate_checks_links_once_metadata_and_urls_are_valid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A metadata error stops the body checks, and the output says so until it is fixed."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "content/index.md": "---\ntitle: Home\n---\n\nText.\n\n[x](gone.md)\n",
+            "content/blog/a.md": "---\ntitle: A\ndate: never\n---\n",
+        },
+    )
+    note = "page bodies and cross-references are checked once metadata and URLs are valid"
+    payload = _failed_validation(capsys)
+    assert [error["code"] for error in payload["errors"]] == ["E001"]
+    assert payload["note"] == note
+    out, _err = _run_failing(capsys, "validate")
+    assert out.splitlines()[-1] == f"note: {note}"
+
+    (tmp_path / "content" / "blog" / "a.md").write_text("A.\n", encoding="utf-8")
+    payload = _failed_validation(capsys)
+    assert [(e["code"], e["file"], e["line"]) for e in payload["errors"]] == [
+        ("E004", "index.md", 7)
+    ]
+    assert "note" not in payload
+
+
+def test_validate_checks_and_counts_drafts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A broken link in a draft is an error."""
+    _enter_site(tmp_path, monkeypatch, {"content/wip.md": "---\ndraft: true\n---\n[x](gone.md)\n"})
+    payload = _failed_validation(capsys)
+    assert payload["files_checked"] == 2
+    assert [(e["code"], e["file"]) for e in payload["errors"]] == [("E004", "wip.md")]
+
+
+def test_validate_overrides_reach_the_render_phase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``--set`` and ``--base-url`` change the config the page bodies render with."""
+    hook = (
+        "from pathlib import Path\n"
+        "def on_page_content(html, page, config):\n"
+        "    Path('seen.txt').write_text(f'{config.site.title} {config.site.url}')\n"
+    )
+    _enter_site(tmp_path, monkeypatch, {"hooks/x.py": hook})
+    main(["validate", "--set", "site.title=X", "--base-url", "https://x.test"])
+    assert (tmp_path / "seen.txt").read_text(encoding="utf-8") == "X https://x.test"
+
+
+def test_validate_reports_front_matter_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``E001`` and ``E003`` point at the key's own line, and a missing key has none."""
+    config = (
+        "site: {title: T, url: https://example.com}\n"
+        "content_types:\n  blog:\n    path: blog\n    metadata:\n"
+        "      tier: {type: integer}\n      owner: {type: string, required: true}\n"
+    )
+    page = '---\nfrontier: 1\nnested:\n  tier: 1\n"tier": high\ntemplate: gone.html\n---\n'
+    _enter_site(tmp_path, monkeypatch, {"bartleby.yml": config, "content/blog/a.md": page})
+    errors = _failed_validation(capsys)["errors"]
+    assert [(error["code"], error["line"]) for error in errors] == [
+        ("E001", 5),
+        ("E001", None),
+        ("E003", 6),
+    ]
+    out, _err = _run_failing(capsys, "validate")
+    assert out.splitlines()[2].startswith("blog/a.md [E001] ")
+
+
+def test_validate_reports_a_repeated_link_once_at_its_first_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Text that only contains the target is not the link, and one target is one error."""
+    body = "See `a.md`, [ok](data.md), and prose about a.md.\n\n[x](a.md#top)\n\n[y](a.md)\n"
+    _enter_site(tmp_path, monkeypatch, {"content/index.md": body, "content/data.md": "Data.\n"})
+    errors = _failed_validation(capsys)["errors"]
+    assert [(error["code"], error["line"]) for error in errors] == [("E004", 3)]
+
+
+@pytest.mark.parametrize(
+    ("link", "offset"),
+    [
+        ("[q]( gone.md )", 0),
+        ("[r]\n\n[r]:   gone.md", 2),
+        ("[r]\n\n[r]:\n    gone.md", 3),
+        ("[q](<gone.md>)", 0),
+        ('```yaml title="gone.md"\na: 1\n```\n\n[g](gone.md)', 4),
+    ],
+    ids=[
+        "padded",
+        "aligned-reference",
+        "reference-on-the-next-line",
+        "angle-brackets",
+        "below-a-fence-title",
+    ],
+)
+def test_validate_finds_the_line_of_a_link(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    link: str,
+    offset: int,
+) -> None:
+    """Each link form is found, ahead of a quoted mention of the target above it."""
+    _enter_site(
+        tmp_path, monkeypatch, {"content/index.md": f"---\ntitle: T\n---\nText.\n\n{link}\n"}
+    )
+    (error,) = _failed_validation(capsys)["errors"]
+    assert (error["code"], error["line"]) == ("E004", 6 + offset)
+
+
+def test_validate_counts_only_newlines_as_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A form feed, NEL, or U+2028 above the link does not raise its line number."""
+    _enter_site(
+        tmp_path, monkeypatch, {"content/index.md": "a\x0cb\x85c\u2028d\n\n[g](gone.md)\n"}
+    )
+    (error,) = _failed_validation(capsys)["errors"]
+    assert error["line"] == 3
+
+
+def _site_with_draft_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A published page that links to a draft, and a draft that links to another draft."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "content/index.md": "[w](wip.md)\n",
+            "content/wip.md": "---\ndraft: true\n---\n[o](other.md) and [home](index.md)\n",
+            "content/other.md": "---\ndraft: true\n---\nOther.\n",
+        },
+    )
+
+
+def test_link_to_a_draft_renders_as_in_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``render``, ``export --include-html``, and the built page hold one body, link included."""
+    _site_with_draft_links(tmp_path, monkeypatch)
+    rendered = _json_result(capsys, "render", "index.md")
+    assert 'href="wip.md"' in str(rendered["html"])
+    assert [warning["code"] for warning in rendered["warnings"]] == ["broken-crossref"]
+
+    main(["export", "--include-html"])
+    records = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [record["html"] for record in records] == [rendered["html"]]
+
+    main(["build"])
+    built = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert str(rendered["html"]) in built
+
+
+def test_render_resolves_the_links_a_draft_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A draft's own links reach drafts and published pages alike."""
+    _site_with_draft_links(tmp_path, monkeypatch)
+    rendered = _json_result(capsys, "render", "wip.md")
+    assert rendered["html"] == '<p><a href="/other/">o</a> and <a href="/">home</a></p>'
+    assert rendered["warnings"] == []
+
+
+def test_validate_and_strict_build_agree_on_a_link_to_a_draft(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both refuse a published page's link to a draft; ``--include-drafts`` resolves it."""
+    _site_with_draft_links(tmp_path, monkeypatch)
+    errors = _failed_validation(capsys)["errors"]
+    assert [(e["code"], e["file"], e["line"]) for e in errors] == [("E004", "index.md", 1)]
+    _out, err = _run_failing(capsys, "build", "--strict")
+    assert "error [build_error] index.md: " in err
+
+    main(["build", "--strict", "--include-drafts"])
+    assert 'href="/wip/"' in (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("warn", [True, False], ids=["warn", "silenced"])
+def test_validate_puts_render_diagnostics_in_warnings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], warn: bool
+) -> None:
+    """An unclosed directive is a warning with its line and fix; ``warn: false`` drops it."""
+    config = "site: {title: T, url: https://example.com}\n"
+    if not warn:
+        config += "markwright: {warn: false}\n"
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "bartleby.yml": config,
+            "content/index.md": "---\ntitle: Home\n---\nText.\n\n[tab One]\nA\n",
+        },
+    )
+    payload = _json_result(capsys, "validate")
+    assert payload["valid"] is True
+    if not warn:
+        assert payload["warnings"] == []
+        return
+    (warning,) = payload["warnings"]
+    assert (warning["code"], warning["file"], warning["line"]) == ("W001", "index.md", 6)
+    assert "has no matching closer" in warning["message"]
+    assert "(fix: add the matching closer" in warning["message"]
+
+
+def test_validate_passes_on_the_docs_site(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The project's own docs hold no broken link, shortcode, or metadata."""
+    monkeypatch.chdir(Path(__file__).parent.parent / "docs")
+    payload = _json_result(capsys, "validate")
+    assert payload["valid"] is True
+    assert payload["errors"] == []
+
+
+def test_cli_builds_no_markdown_renderer() -> None:
+    """Every command renders bodies through ``bartleby.build.render_content``."""
+    source = Path(cli.__file__).read_text(encoding="utf-8")
+    for name in ("create_markdown_renderer", "render_markdown", "process_shortcodes", "line=0"):
+        assert name not in source

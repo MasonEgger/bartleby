@@ -145,14 +145,14 @@ The `js/` directory holds the search and interactivity scripts that the theme sh
 
 ## Step 4: Validating Before You Build
 
-Check the config and front matter without rendering anything:
+Check the config and every page without writing any output:
 
 ```bash
 bartleby validate
 ```
 
 On a clean site, the command prints `validation passed (3 files checked)` for this site.
-It catches missing required metadata fields, unknown author keys, undefined taxonomy references, template overrides that point nowhere, and broken cross-references.
+It catches missing required metadata fields, unknown author keys, undefined taxonomy references, template overrides that point nowhere, pages that fail to render, and broken cross-references.
 
 ## Step 5: Previewing Locally
 

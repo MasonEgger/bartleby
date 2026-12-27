@@ -85,7 +85,24 @@ if TYPE_CHECKING:
     from bartleby.authors import Author
     from bartleby.config import BartlebyConfig
     from bartleby.content import ColocatedAsset, Page
+    from bartleby.crossrefs import CrossRefError
     from bartleby.theme_loader import ResolvedTheme
+
+
+@dataclass(slots=True)
+class PageDiagnostic:
+    """One markwright render problem on a page, in Bartleby's words.
+
+    :ivar file_path: The page's file, relative to ``content/``.
+    :ivar line: The line in that file, or ``None`` when it cannot be known.
+    :ivar message: What is wrong.
+    :ivar hint: How to fix it.
+    """
+
+    file_path: str
+    line: int | None
+    message: str
+    hint: str
 
 
 @dataclass(slots=True)
@@ -121,6 +138,14 @@ class _BuildState:
     output_dir: Path | None = None
     final_output_dir: Path | None = None
     static_file_count: int = 0
+    #: The drafts a normal build would leave out, set when a command renders them only to
+    #: read them; a published page's link to one stays unresolved, as in that build.
+    draft_sources: frozenset[Path] = frozenset()
+    #: What the body render found, for the commands that report on it; see
+    #: :class:`RenderedContent`.
+    page_markdown: dict[Path, str] = field(default_factory=dict)
+    diagnostics: list[PageDiagnostic] = field(default_factory=list)
+    crossref_errors: list[CrossRefError] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -307,6 +332,7 @@ def build(
     try:
         with _pair_failure_hooks(state.plugins):
             _filter_and_validate(state, include_drafts=include_drafts)
+            _create_staging_dir(state)
             rendered_html = _render_all_pages(state, strict=strict)
             _emit_outputs(state, rendered_html)
             result = _finish_build(state, started=started, dry_run=dry_run)
@@ -326,47 +352,77 @@ def build(
 
 @dataclass(slots=True)
 class RenderedContent:
-    """Published pages with their Markdown bodies rendered to HTML.
+    """Content pages with their Markdown bodies rendered to HTML.
 
     :ivar config: The configuration after ``on_config`` plugins ran.
-    :ivar pages: The published content pages, each with ``rendered_content`` filled.
+    :ivar pages: The content pages, each with ``rendered_content`` filled: the published
+        ones, and the drafts too when they were asked for.
     :ivar nav: The navigation the build resolved, after ``on_nav`` plugins ran.
+    :ivar markdown: Each page's Markdown as the renderer received it, after shortcodes and
+        ``on_page_markdown`` plugins, by the page's ``source_path``.
+    :ivar diagnostics: Every markwright problem, empty under ``markwright.warn: false``.
+    :ivar crossref_errors: Every unresolved cross-reference, once per file and target.
     """
 
     config: BartlebyConfig
     pages: list[Page]
     nav: Navigation
+    markdown: dict[Path, str]
+    diagnostics: list[PageDiagnostic]
+    crossref_errors: list[CrossRefError]
 
 
-def render_content(config_path: Path, *, command: str = "export") -> RenderedContent:
-    """Render the published pages' bodies through the build's own render phase.
+def render_content(
+    config_path: Path,
+    *,
+    command: str = "export",
+    include_drafts: bool = False,
+    overrides: list[str] | None = None,
+) -> RenderedContent:
+    """Render the content pages' bodies through the build's own render phase.
 
     Runs the build's load, filter, and body-render phases (shortcodes, plugin hooks,
     Markdown, cross-references) and stops before any template renders or output is
     written. This is the smallest context the render path needs: the Jinja environment,
     navigation, and taxonomies that shortcodes and cross-references read.
-    The empty temp directory the filter phase creates is removed before returning.
     Fires ``on_shutdown`` on success, pairing the ``on_startup`` that loading fired,
     and never ``on_post_build``, since nothing is written.
 
     :param config_path: Path to ``bartleby.yml``.
-    :param command: The command name ``on_startup`` receives (``export`` or ``lint``).
-    :returns: The final config and the published pages with ``rendered_content`` set.
+    :param command: The command name ``on_startup`` receives (``export``, ``lint``,
+        ``render``, or ``validate``).
+    :param include_drafts: When ``True``, drafts are checked, rendered, and returned too. A
+        published page's body is still the one a normal build embeds: only a draft's links
+        reach drafts.
+    :param overrides: ``key.path=value`` config overrides; see
+        :func:`bartleby.config.load_config`.
+    :returns: The final config, the pages with ``rendered_content`` set, and what the render
+        found.
     :raises BuildError: When metadata validation or a page's render fails.
     :raises PluginError: When a hook fails.
     """
-    state = _load_inputs(config_path, None, command=command)
-    try:
-        with _pair_failure_hooks(state.plugins):
-            _filter_and_validate(state, include_drafts=False)
-            _render_page_bodies(state, strict=False)
-    finally:
-        if state.output_dir is not None:
-            shutil.rmtree(state.output_dir, ignore_errors=True)
+    state = _load_inputs(config_path, None, command=command, overrides=overrides)
+    state.draft_sources = frozenset(page.source_path for page in state.pages if page.draft)
+    with _pair_failure_hooks(state.plugins):
+        _filter_and_validate(state, include_drafts=include_drafts)
+        _render_page_bodies(state, strict=False)
     # A failed render already fired on_build_error and on_shutdown in _pair_failure_hooks, and
     # a failure in on_shutdown must not fire them again.
     state.plugins.run_lifecycle("on_shutdown")
-    return RenderedContent(config=state.config, pages=state.published, nav=state.nav)
+
+    # A listing intro that is also a page reports its links from both.
+    crossref_errors: list[CrossRefError] = []
+    for error in state.crossref_errors:
+        if error not in crossref_errors:
+            crossref_errors.append(error)
+    return RenderedContent(
+        config=state.config,
+        pages=state.pages if include_drafts else state.published,
+        nav=state.nav,
+        markdown=state.page_markdown,
+        diagnostics=state.diagnostics,
+        crossref_errors=crossref_errors,
+    )
 
 
 def _load_inputs(
@@ -520,7 +576,7 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
 
     Populates ``state`` with the full page list (content + taxonomy + listing
     pages), navigation, the Jinja environment, the markdown renderer, data
-    files, build info, and the temp/final output directories.
+    files, and build info.
 
     :raises BuildError: When metadata validation fails, or a page cannot be given a URL.
     """
@@ -567,7 +623,15 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     state.data = load_data_files(state.project_dir)
     state.build_info = BuildInfo(date=datetime.date.today(), bartleby_version=bartleby.__version__)
 
-    state.final_output_dir = state.project_dir / config.output_dir
+
+def _create_staging_dir(state: _BuildState) -> None:
+    """Create the temp directory the build writes in, and name the one it will replace.
+
+    Only a build calls this, so a command that stops after the page bodies writes nothing.
+
+    :raises BuildError: When the project directory is not writable.
+    """
+    state.final_output_dir = state.project_dir / state.config.output_dir
     # Render into a sibling temp directory and swap it into place only on full
     # success, so a failed build never touches the previous good output dir.
     try:
@@ -661,7 +725,9 @@ def asset_usage_flags(html: str) -> dict[str, bool]:
     return {flag: detector(html) for flag, detector in _ASSET_USAGE_DETECTORS.items()}
 
 
-def _log_diagnostics(page: Page, diagnostics: list[Diagnostic], *, offset: int | None) -> None:
+def _log_diagnostics(
+    page: Page, diagnostics: list[Diagnostic], *, offset: int | None
+) -> list[PageDiagnostic]:
     """Log each markwright diagnostic on a page as one labeled warning with a fix.
 
     A diagnostic stays a warning in every mode, ``--strict`` included.
@@ -671,21 +737,28 @@ def _log_diagnostics(page: Page, diagnostics: list[Diagnostic], *, offset: int |
     :param offset: The front matter's line count, added to each diagnostic's line to give
         the file line; ``None`` when the rendered source's lines are not the file's, so the
         label is the file alone.
+    :returns: The same diagnostics as data.
     """
+    page_diagnostics: list[PageDiagnostic] = []
     for diagnostic in diagnostics:
         message, hint = describe_diagnostic(diagnostic)
-        label = str(page.source_path)
+        label = file_path = str(page.source_path)
+        line: int | None = None
         if offset is not None and diagnostic.line is not None:
-            label = f"{label}:{diagnostic.line + offset}"
+            line = diagnostic.line + offset
+            label = f"{file_path}:{line}"
         _LOGGER.warning("%s", format_error(message, source=label, hint=hint))
+        page_diagnostics.append(PageDiagnostic(file_path, line, message, hint))
+    return page_diagnostics
 
 
 def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
     """Phase 3a: render every page's Markdown body to HTML and resolve cross-references.
 
     Fills ``rendered_content``, ``toc``, ``readtime``, and the excerpt fields on each page
-    in ``state.all_pages``. The build and ``bartleby export --include-html`` both call this,
-    so an exported page body is the HTML the built page embeds.
+    in ``state.all_pages``, and ``page_markdown``, ``diagnostics``, and ``crossref_errors`` on
+    ``state``. The build and :func:`render_content` both call this, so the body a command
+    reads is the HTML the built page embeds.
 
     :raises BuildError: When a page fails to render, or when ``strict`` is set and a
         cross-reference is broken.
@@ -711,6 +784,7 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
         try:
             source = process_shortcodes(raw_source, {"build": build_info, "page": page}, env)
             source = plugins.run_event("on_page_markdown", source, page=page, config=config)
+            state.page_markdown[page.source_path] = source
             rendered = render_markdown(source, state.md_renderer)
             if report_diagnostics and rendered.diagnostics:
                 # A diagnostic's line counts lines of `source`; it maps to a file line only
@@ -719,7 +793,7 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
                     page.raw_content.count("\n")
                 )
                 offset = front_matter_lines(page) if maps_lines else None
-                _log_diagnostics(page, rendered.diagnostics, offset=offset)
+                state.diagnostics += _log_diagnostics(page, rendered.diagnostics, offset=offset)
             html_content = plugins.run_event(
                 "on_page_content", rendered.html, page=page, config=config
             )
@@ -746,7 +820,10 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
 
     # Cross-reference resolution needs every page rendered before any rewriting,
     # so it lives between the markdown loop above and the template loop below.
-    crossref_errors = resolve_all_crossrefs(state.all_pages, state.content_dir)
+    crossref_errors = resolve_all_crossrefs(
+        state.all_pages, state.content_dir, draft_sources=state.draft_sources
+    )
+    state.crossref_errors = crossref_errors
     if crossref_errors:
         for error in crossref_errors:
             _LOGGER.warning(

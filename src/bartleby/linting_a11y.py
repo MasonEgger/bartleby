@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING
 
-from bartleby.content import front_matter_lines
+from bartleby.content import source_line
 from bartleby.lint_rules import Finding, Rule
 
 if TYPE_CHECKING:
@@ -261,18 +261,11 @@ class _Source:
 
     def __init__(self, page: Page) -> None:
         self.file = page.source_path.as_posix()
-        self._lines = page.raw_content.splitlines()
-        self._offset = front_matter_lines(page)
+        self._page = page
 
     def line_of(self, *needles: str) -> int:
-        """The file line of the first source line holding any needle, in needle order."""
-        for needle in needles:
-            if not needle:
-                continue
-            for number, line in enumerate(self._lines, 1):
-                if needle in line:
-                    return number + self._offset
-        return 0
+        """The file line of the first source line holding any needle, in needle order, or 0."""
+        return source_line(self._page, *needles) or 0
 
     def finding(self, rule_id: str, message: str, *needles: str) -> Finding:
         return _finding(rule_id, self.file, message, self.line_of(*needles))

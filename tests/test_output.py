@@ -112,6 +112,27 @@ def test_validate_output_text_lists_errors() -> None:
     assert "missing" in text
 
 
+def test_validate_output_leaves_out_an_unknown_line() -> None:
+    """An error with no line prints the file alone in text and ``null`` in JSON."""
+    result = ValidateOutput(
+        valid=False,
+        files_checked=1,
+        errors=[
+            ValidationError(file="f.md", line=3, field="date", message="bad", code="E001"),
+            ValidationError(file="g.md", line=None, field="url", message="none", code="E002"),
+        ],
+        note="more to check",
+    )
+    assert render(result, "text").splitlines()[1:] == [
+        "f.md:3 [E001] date: bad",
+        "g.md [E002] url: none",
+        "note: more to check",
+    ]
+    payload = json.loads(render(result, "json"))
+    assert [error["line"] for error in payload["errors"]] == [3, None]
+    assert payload["note"] == "more to check"
+
+
 def test_error_output_json_shape() -> None:
     """An error renders as a JSON object with error/code/file keys."""
     result = ErrorOutput(message="boom", code="build_error", file="content/bad.md")

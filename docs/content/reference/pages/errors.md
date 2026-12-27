@@ -80,7 +80,7 @@ The `build` command collects every page error before it stops, so one run lists 
 ## Render Warnings From markwright
 
 markwright reports a directive it cannot apply, and Bartleby prints each report as one warning in the same shape.
-`build`, `lint`, and `export --include-html` print the same lines.
+`build`, `lint`, `render`, `validate`, and `export --include-html` print the same lines.
 
 ```text
 WARNING: guides/tabs.md:12: [tab] has no matching closer and stays as text (fix: add the matching closer, such as [/tab] for [tab], on its own line after the block)

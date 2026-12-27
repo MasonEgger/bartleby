@@ -31,9 +31,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 4: One Render Path
 
-- [ ] Step 1: `render` prints the build's own body
-- [ ] Step 2: `validate` checks the build's own bodies
-- [ ] Step 3: `validate` reports real lines and fills `warnings`
+- [x] Step 1: `render` prints the build's own body
+- [x] Step 2: `validate` checks the build's own bodies
+- [x] Step 3: `validate` reports real lines and fills `warnings`
 
 ## Section 5: JSON Contract Holds
 

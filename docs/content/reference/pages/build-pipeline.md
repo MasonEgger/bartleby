@@ -124,10 +124,10 @@ The sixteenth, `on_serve`, fires when the dev server starts.
 | `on_post_page` | 20 (per page) |
 | `on_post_build` | 36 |
 | `on_shutdown` | 36 |
-| `on_build_error` | The step that failed, when a build or export fails after the hooks load |
+| `on_build_error` | The step that failed, when a run fails after the hooks load |
 
-`bartleby export --include-html` runs steps 1 through 19 only, so the events through `on_page_content` fire, followed by `on_shutdown`.
+`bartleby export --include-html`, `lint`, `render`, and `validate` run steps 1 through 19 only, so the events through `on_page_content` fire, followed by `on_shutdown`.
 The template and output events, and `on_post_build`, do not fire.
-The [plugin hook reference](plugin-hooks.md#hooks-during-export) lists the exact set.
+The [plugin hook reference](plugin-hooks.md#hooks-outside-a-build) lists the exact set.
 
 The [plugin hook reference](plugin-hooks.md) gives the signature of each event.

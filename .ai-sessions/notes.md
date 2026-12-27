@@ -34,7 +34,7 @@
 - Impact: `./about.md` and a different letter case are errors on every file system instead of a false "not in this build" warning.
   A bare top-level entry used to end `build` in an `AttributeError`, which `validate` would now have shared.
   `lint` resolves the nav once, so each nav warning prints once.
-- Interim, for Section 4, Step 2: `_cmd_validate` calls `build_navigation` itself, and lets its `ConfigError` go when a plugin or project hook handles `on_startup`, `on_config`, `on_pre_build`, or `on_files` (every event the build fires before it builds the nav), because `validate` does not run hooks yet and one of those may supply the page or the nav.
+- Interim, done in Section 4, Step 2 (both are deleted, and the build's phases raise the error): `_cmd_validate` calls `build_navigation` itself, and lets its `ConfigError` go when a plugin or project hook handles `on_startup`, `on_config`, `on_pre_build`, or `on_files` (every event the build fires before it builds the nav), because `validate` does not run hooks yet and one of those may supply the page or the nav.
   When Section 4, Step 2 moves `validate` onto the build's phases, delete both the direct `build_navigation` call and that `try`/`except` in src/bartleby/cli.py; the build's own phases then raise the error.
   Keep `test_validate_accepts_a_nav_that_a_hook_makes_valid` in tests/test_cli.py.
 
@@ -76,7 +76,7 @@
 
 - Plan said: catch `TemplateNotFound` first, then `TemplateError`, around `get_template` and `render`.
 - Deviated: the "unknown shortcode" branch covers `get_template` only, since a `TemplateNotFound` from `render` is a missing include inside a fragment that exists.
-- Interim, for Section 4, Step 2: `_validate_crossrefs` still skips a page on `ShortcodeError`, so `validate` passes a site whose fragment has a Jinja error until it reports `E005`.
+- Interim, done in Section 4, Step 2 (a shortcode failure is an `E005` error): `_validate_crossrefs` still skips a page on `ShortcodeError`, so `validate` passes a site whose fragment has a Jinja error until it reports `E005`.
 
 ### Section 3, Step 4
 
@@ -110,9 +110,37 @@
   Every file the author writes that is not UTF-8, or that holds a value YAML cannot convert (`2026-02-30`, `!!bool maybe`), is a labeled error naming the file, through `describe_value_error` in src/bartleby/errors.py; `_template_sources` and a `pyproject.toml` skip such bytes, since neither needs them.
 - Impact: the three Agent Surface usage errors still have no hint until Section 5, Step 4, and that test leaves `UsageError` out until then.
 
+### Section 4, Step 1
+
+- Plan said: `render_content` runs the phases as they are, and removes the empty staging directory after them.
+- Deviated: `_create_staging_dir` in src/bartleby/build.py is split out of `_filter_and_validate`, and only `build` calls it.
+  `RenderedContent` gains `markdown`, `diagnostics`, and `crossref_errors`, and drops a cross-reference error that repeats the same file and target.
+- Impact: `render` and `validate` still work in a project directory they cannot write to, and `lint` and `export --include-html` now do too.
+  `render` validates the site, so it left the group in Section 3, Step 1 that warns about a rejected `date` or `draft`: such a page is a `build_error`, and a rejected `draft` still publishes nothing.
+  With `include_drafts`, a published page's links resolve against the pages a normal build holds, and only a draft's links reach drafts, so `render` prints the build's href and `validate` agrees with `build --strict`.
+  `--format markdown` prints the source after `on_page_markdown` handlers too, since that is what the build renders.
+
+### Section 4, Step 2
+
+- Plan said: put a note in the output that cross-references are checked once metadata and URLs are valid.
+- Deviated: the note is `ValidateOutput.note`, a last `note:` line in text and a `note` key in JSON that is absent when every check ran.
+  A second note covers `E005`, because the build collects cross-references only after every page renders.
+- Impact: a site with one failing page does not look free of broken links.
+  Any `BuildError` from the shared phases, a missing `content/` directory included, is an `E005` error, where `validate` used to pass with 0 files.
+
+### Section 4, Step 3
+
+- Plan said: one search in src/bartleby/content.py finds the line for `E001`, `E003`, and `E004`.
+- Deviated: `source_line` searches the body and `_Source.line_of` calls it, while `front_matter_key_line` reads a key's position from the YAML parser, since `page.raw_content` holds no front matter and a text search for `tier:` also finds `frontier:` or a nested key.
+  The link search looks for the target after a link opener (`](`, `]: `, a quote), so `a.md` does not match `data.md`.
+  Render warnings carry the code `W001`, which the plan leaves open.
+  A fixture in tests/conftest.py gives each test its own CLI log handler, because `validate` and `render` now log warnings and the handler kept a stream pytest had closed.
+- Impact: a link that a hook or a shortcode wrote has no line rather than a wrong one.
+
 ## Owner Items
 
 - src/bartleby/cli.py (simplify-dropped, decision): a path argument whose name is not valid UTF-8 (--config, export --file, theme eject --to) is refused with a labeled usage error. The last validator pass upheld it and notes one regression: --config under a non-UTF-8 directory built before; building from inside that directory still works.
 - .github/workflows/ci.yml (first-ci-run, decision): the changed workflows cannot run from a local checkout. Watch the first CI run of `just check` after the push to a pull request, and the `check` job of publish.yml at the next release; both now install `just` with extractions/setup-just@v4.0.0, and the separate `lint` job is gone.
 - src/bartleby/markdown_pipeline.py:234 (markdown-extensions.unknown-option, pre-existing-large): A misspelled option (`name: toc`, `config: {permalnk: true}`) still ends validate and build in a KeyError traceback, as at HEAD. No spec sentence or plan step covers it; the owner picks load-time or render-time checking.
 - src/bartleby/server.py (dev-server.swap-window-404, pre-existing-large): At HEAD too, a request during the output swap gets a 404, which explains the random path-theme rebuild test failure. The owner picks: hold requests during the swap, or accept the window and let the test poll through a 404.
+- src/bartleby/cli.py:1047 (validate.precheck-ignores-hooks, pre-existing-large): As at HEAD, validate checks metadata and template: before any hook runs, so a field on_files supplies or a template on_env adds is E001/E003 while build and render pass. Plan Step 2 keeps these checks as they are; the owner picks.

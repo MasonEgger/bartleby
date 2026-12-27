@@ -137,17 +137,45 @@ A dry run prints `dry run: A added, M modified, U unchanged, D deleted`, followe
 
 ## `bartleby validate`
 
-Check the config and content without rendering the site.
+Check the config and every page, drafts included, without writing `site/`.
 
 ```
 bartleby validate [--set KEY.PATH=VALUE] [--base-url URL]
 ```
 
-The command checks metadata against each content type's schema, author references, URL generation, `template:` overrides in front matter, and cross-references.
+The checks run in this order:
+
+1. The config loads.
+2. Metadata matches each content type's schema and names known authors (`E001`), each page can be given a URL (`E002`), and each `template:` override in front matter loads (`E003`).
+3. When there is no `E001` or `E002` error, every page body, drafts included, renders the way `build` renders it, [plugin hooks](plugin-hooks.md#hooks-outside-a-build) included.
+   A page that fails to render is an `E005` error, such as one that calls an unknown shortcode.
+   Anything else that stops a build before it writes a page, such as a missing `content/` directory, is an `E005` error too.
+4. When every page renders, each link to a `.md` file that is not a page is an `E004` error.
+   A published page's link to a draft is one too, as in `build --strict`; a draft may link to another draft.
+
+When an error keeps a later check from running, the output ends with a `note:` line that says which one.
+A mistake in the config, a hook, or the authors file, a `nav` target that does not exist included, stops the command with its own [error](#error-output) instead of a report.
+
 `--set KEY.PATH=VALUE` validates the config with one value overridden.
 `--base-url URL` validates with `site.url` overridden.
 On success, it prints `validation passed (N files checked)`.
-On failure, it prints `validation failed`, then one line per error in the form `<file>:<line> [<code>] <field>: <message>`.
+On failure, it prints `validation failed (N files checked)`, then one line per error in the form `<file>:<line> [<code>] <field>: <message>`.
+The line is where the file sets the front matter key or writes the link.
+`:<line>` is left out when the file holds no such line, as with a required key that is missing or a link that a hook wrote.
+A target that a page links to more than once is one error, at the first link.
+
+A directive that markwright cannot apply is a warning with the code `W001`, and never fails the command.
+Each one prints on stderr, as in a [build](errors.md#render-warnings-from-markwright), and `markwright.warn: false` turns them off.
+
+With `--output json`, the command prints one object:
+
+```
+{"errors": [{"code": "E004", "field": "", "file": "index.md", "line": 7, "message": "link target not found: gone.md (fix: ...)"}], "files_checked": 3, "valid": false, "warnings": []}
+```
+
+`line` is `null` where text mode leaves it out.
+`warnings` holds the markwright warnings in the same shape as `errors`.
+`note` is present only when a check did not run.
 
 ## `bartleby lint`
 
@@ -253,7 +281,7 @@ One or more `change` objects, one per path in the burst, are always followed by 
 
 ## `bartleby render`
 
-Render one content file without a full build, for fast feedback.
+Print one page's body as the build renders it, without writing `site/`.
 
 ```
 bartleby render PATH [--format {html,markdown,metadata}]
@@ -261,9 +289,13 @@ bartleby render PATH [--format {html,markdown,metadata}]
 
 `PATH` is the page's source path relative to `content/`, as `content list` shows it.
 `--format` defaults to `html`.
-`markdown` prints the source after shortcodes run, and `metadata` prints the title and path.
-With `--output json`, every format also returns the URL, word count, and reading time.
-The command never touches `site/`.
+`markdown` prints the source after shortcodes and `on_page_markdown` hooks run, and `metadata` prints the title and path.
+With `--output json`, every format also returns the URL, word count, and reading time, and `html` returns the page's broken cross-references under `warnings`.
+
+The command renders every page, drafts included, through the build's own phases and prints the one you name, so the HTML is the body that `build` puts in the page.
+A published page's link to a draft stays unresolved, as in `build`, and a draft may link to another draft.
+[Plugin hooks](plugin-hooks.md#hooks-outside-a-build) run, and an error on any page fails the command with the code `build_error`.
+A `PATH` that names no page is a usage error whose hint names one that exists.
 
 ## `bartleby schema`
 
@@ -306,7 +338,7 @@ bartleby export [--format {jsonl,json,csv}] [--type TYPE]
 - `--include-html` adds an `html` field with each page's rendered body.
   The export runs the build's own render phase to get it, so the field holds the same HTML the built page embeds.
   It writes no `site/` output.
-  Plugin hooks run too: see [hooks during export](plugin-hooks.md#hooks-during-export).
+  Plugin hooks run too: see [hooks outside a build](plugin-hooks.md#hooks-outside-a-build).
 - `--file` writes to a file and prints `wrote FILE`. Without it, the export goes to stdout.
 
 ## `bartleby generate-skill`

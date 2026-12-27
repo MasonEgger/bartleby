@@ -195,6 +195,15 @@ Its `NavItem` reports `external` as true, and a section's header link opens the 
 
 ### Changed
 
+`bartleby render` prints the body the build puts in the page: plugin hooks, the `build` value in shortcodes, and a theme's icon overrides apply.
+It renders every page, drafts included, so an error on any page now fails it with `build_error` (exit 1), a shortcode error or an unusable `date` or `draft` included.
+A missing page names the closest page that exists.
+
+`bartleby validate` checks the page bodies the build renders, with plugin hooks run and `on_startup` receiving `"validate"`.
+A page that fails to render is an `E005` error, where before the page was skipped, and links are checked in the Markdown that hooks and shortcodes produce.
+A published page's link to a draft is an `E004` error, as `build --strict` already had it.
+Bodies are checked once metadata and URLs are valid, and the output says so when an error stops that check.
+
 A `nav` target that names a `.md` file missing from `content/` is now a `config_error` in `build`, `validate`, and `serve` rebuilds, with the entry's title and the closest file.
 Before, the typo shipped as a dead link.
 A target whose page is not in the build (a draft or an excluded file) is left out of the navigation with a warning, and so is an entry with no title, such as a bare `- index.md`.
@@ -441,6 +450,8 @@ Before, neither type-checked the tests, and the release build could start before
 - The `build --strict` help and the generated `bartleby-ops` skill say that the flag fails the build on unresolved cross-references, which is all it checks.
 - The template context reference documents all eight `page.asset_usage` flags, with the markup that sets each one and the files it loads.
   Before, it named `uses_math` only.
+- `bartleby validate` reports the line of a front matter key or a link in the file, and `null` (no `:<line>` in text) where there is none; it always reported 0.
+  Its `warnings` array holds markwright's render warnings under the code `W001`; it was always empty.
 
 ### Dependencies
 

@@ -13,16 +13,18 @@ See [Plugins and hooks](../../concepts/plugins-and-hooks.md) for how Bartleby fi
 Every event except `on_serve` fires during `bartleby build`.
 Step numbers refer to the [build pipeline](build-pipeline.md).
 
-## Hooks During Export
+## Hooks Outside a Build
 
-`bartleby export --include-html` runs the build's load and body-render phases, so some hooks fire during an export.
+`bartleby export --include-html`, `lint`, `render`, and `validate` run the build's load and body-render phases, so some hooks fire during those commands.
 These eleven fire, in the same order as in a build: `on_startup`, `on_config`, `on_pre_build`, `on_files`, `on_nav`, `on_env`, `on_pre_page`, `on_page_read_source`, `on_page_markdown`, `on_page_content`, and `on_shutdown`.
-`on_startup` receives `"export"` instead of `"build"`.
-A handler with side effects, such as writing a file or calling a service, runs during that export.
-`on_shutdown` fires exactly once at the end of every export, so a handler that opens a resource in `on_startup` can release it there.
-If the export fails after the config and the hooks load, `on_build_error` fires first, then `on_shutdown`, each once.
+`on_startup` receives the command's name (`"export"`, `"lint"`, `"render"`, or `"validate"`) instead of `"build"`.
+`render` and `validate` pass drafts to every handler, as `build --include-drafts` does.
+A handler with side effects, such as writing a file or calling a service, runs during that command.
+`on_shutdown` fires exactly once at the end, so a handler that opens a resource in `on_startup` can release it there.
+If the command fails after the config and the hooks load, `on_build_error` fires first, then `on_shutdown`, each once.
 
-`on_page_context`, `on_post_page`, `on_post_build`, and `on_serve` never fire during an export.
+`on_page_context`, `on_post_page`, `on_post_build`, and `on_serve` never fire during these commands.
+`validate` fires no hooks while the site has a metadata or URL error, because it renders no page until those are fixed.
 `bartleby export` without `--include-html` only reads content and fires no hooks.
 
 ## Return Values
@@ -65,8 +67,8 @@ During `serve`, a hook that fails in a rebuild prints one error line and the tra
 
 ### `on_startup`
 
-Fires at the start of every build and every `export --include-html`.
-The argument is the command name: `"build"` for a build, `"export"` for an export.
+Fires at the start of every build and of every command under [Hooks Outside a Build](#hooks-outside-a-build).
+The argument is the command name: `"build"`, `"export"`, `"lint"`, `"render"`, or `"validate"`.
 Step 3, notification event.
 
 ```python
@@ -75,8 +77,8 @@ def on_startup(command: str) -> None: ...
 
 ### `on_shutdown`
 
-Fires at the end of every build, after `on_post_build`, and at the end of every `export --include-html`, where no `on_post_build` precedes it.
-When a build or an export fails, it fires after `on_build_error`.
+Fires at the end of every build, after `on_post_build`, and at the end of every command under [Hooks Outside a Build](#hooks-outside-a-build), where no `on_post_build` precedes it.
+When one of them fails, it fires after `on_build_error`.
 Step 36, notification event.
 The event takes no arguments.
 
@@ -227,12 +229,12 @@ def on_post_build(config: BartlebyConfig) -> None: ...
 
 ### `on_build_error`
 
-Fires when a build or an export fails for any reason after the config and the hooks load.
+Fires when a build, or a command under [Hooks Outside a Build](#hooks-outside-a-build), fails for any reason after the config and the hooks load.
 That covers a missing `content/` directory, metadata validation, Markdown rendering, template rendering, a strict-mode cross-reference failure, a co-located asset collision, an output directory that cannot be replaced, a config or theme error found during the build, a failed hook, and an `internal_error`.
 The argument is the error.
 A `BuildError` holds every collected page error in `errors`.
 Any other exception, such as a `ConfigError` or a `PluginError` (see [When a Hook Fails](#when-a-hook-fails)), has no `errors`, so check the type before you read it.
-It fires once per failed build or export, and `on_shutdown` follows it.
+It fires once per failed run, and `on_shutdown` follows it.
 It fires at the step that failed, notification event.
 
 ```python

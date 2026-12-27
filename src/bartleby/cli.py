@@ -6,6 +6,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import datetime
+import difflib
+import html
 import json
 import logging
 import os
@@ -31,7 +33,6 @@ from bartleby.build import (
     build_dry_run,
     calculate_readtime,
     format_page_error,
-    load_plugins,
     render_content,
 )
 from bartleby.config import (
@@ -43,22 +44,27 @@ from bartleby.config import (
 )
 from bartleby.config_edit import append_to_list, render_full_config, set_key, write_config_text
 from bartleby.config_schema import CONFIG_SCHEMA, override_value
-from bartleby.content import ContentError, discover_content, parse_front_matter
+from bartleby.content import (
+    ContentError,
+    discover_content,
+    front_matter_key_line,
+    parse_front_matter,
+    source_line,
+)
 from bartleby.content_query import (
     ContentGet,
     ContentList,
     ContentQueryError,
     get_content,
     list_content,
+    normalise_source_path,
 )
 from bartleby.content_shapes import CONTENT_SHAPES
-from bartleby.crossrefs import resolve_page_crossrefs
 from bartleby.errors import describe_value_error, format_error
 from bartleby.export import export_content
 from bartleby.linting import RULES, RULES_BY_ID, lint_site
-from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
 from bartleby.metadata import validate_all_metadata, validate_standard_fields
-from bartleby.navigation import build_navigation, content_type_dirs, nav_lists_source
+from bartleby.navigation import content_type_dirs, nav_lists_source
 from bartleby.output import (
     BuildOutput,
     ConfigGetOutput,
@@ -90,7 +96,6 @@ from bartleby.schema_introspection import (
     derive_content_type_schema,
     derive_taxonomies_schema,
 )
-from bartleby.shortcodes import ShortcodeError, process_shortcodes
 from bartleby.skills import generate_skills
 from bartleby.theme_compile import ThemeCompileError, ThemeCompileResult, compile_theme_css
 from bartleby.theme_loader import (
@@ -433,7 +438,7 @@ def _build_parser() -> argparse.ArgumentParser:
     build_parser.set_defaults(_handler=_cmd_build)
 
     validate_parser = subparsers.add_parser(
-        "validate", help="Validate config + metadata", parents=[flags]
+        "validate", help="Check the config and every page without writing output", parents=[flags]
     )
     _add_set_flag(validate_parser)
     _add_base_url_flag(validate_parser)
@@ -491,7 +496,7 @@ def _build_parser() -> argparse.ArgumentParser:
     content_get.set_defaults(_handler=_cmd_content_get)
 
     render_parser = subparsers.add_parser(
-        "render", help="Render a single content file for fast feedback", parents=[flags]
+        "render", help="Print one page's body as the build renders it", parents=[flags]
     )
     render_parser.add_argument("path", help="Source path of the page to render")
     render_parser.add_argument(
@@ -1024,42 +1029,103 @@ def _cmd_build(args: argparse.Namespace) -> BuildOutput | DryRunOutput:
 
 
 def _cmd_validate(args: argparse.Namespace) -> ValidateOutput:
-    """Validate the config and content without running a full build.
+    """Check the config and every page, drafts included, without writing output.
 
-    Beyond metadata validation this dry-runs URL generation, checks that every
-    page-level ``template:`` override resolves to an existing template, and scans
-    rendered HTML for broken cross-references (Design 17).
+    Metadata, output URLs, and ``template:`` overrides are checked first. Once metadata and
+    URLs are valid, the page bodies render through the build's own phases, plugin hooks
+    included, which finds broken cross-references, pages that fail to render, and
+    markwright's render problems (Design 17).
     """
     config_path = _resolve_config_path(args)
     project_dir = config_path.parent
-    config = load_config(config_path, _config_overrides(args))
-    content_dir = project_dir / "content"
+    overrides = _config_overrides(args)
+    config = load_config(config_path, overrides)
     authors = load_authors(config.config_dir / config.authors_file)
-    pages, _assets = discover_content(config, content_dir)
-    # Report a nav target the build would refuse. Hooks do not run here, so an error stands
-    # only when no hook could have changed the config or the pages the nav is built from.
-    try:
-        build_navigation(config, pages)
-    except ConfigError:
-        changes_nav = {"on_startup", "on_config", "on_pre_build", "on_files"}
-        if not changes_nav & load_plugins(config).events.keys():
-            raise
+    pages, _assets = discover_content(config, project_dir / "content")
+    pages_by_path = {page.source_path: page for page in pages}
 
     metadata_errors = validate_all_metadata(pages, config, authors)
     errors: list[ValidationError] = [
-        ValidationError(file=error.file_path, line=0, field="", message=error.message, code="E001")
+        ValidationError(
+            file=error.file_path,
+            line=front_matter_key_line(pages_by_path[Path(error.file_path)], error.field),
+            field="",
+            message=error.message,
+            code="E001",
+        )
         for error in metadata_errors
     ]
     errors += [
         ValidationError(
-            file=error.file_path, line=0, field="url", message=error.message, code="E002"
+            file=error.file_path, line=None, field="url", message=error.message, code="E002"
         )
         for error in assign_urls(pages, config, metadata_errors)
     ]
+    renderable = not errors
     errors += _validate_template_overrides(pages, config, project_dir)
-    errors += _validate_crossrefs(pages, config, project_dir, content_dir)
 
-    return ValidateOutput(valid=not errors, files_checked=len(pages), errors=errors)
+    warnings: list[ValidationError] = []
+    note: str | None = None
+    if renderable:
+        try:
+            rendered = render_content(
+                config_path, command="validate", include_drafts=True, overrides=overrides
+            )
+        except BuildError as exc:
+            note = "cross-references are checked once every page renders"
+            errors += [
+                ValidationError(
+                    file=error.file_path, line=None, field="", message=error.message, code="E005"
+                )
+                for error in exc.errors
+            ]
+        else:
+            errors += [
+                ValidationError(
+                    file=error.source_path,
+                    line=_link_line(pages_by_path.get(Path(error.source_path)), error.target_path),
+                    field="",
+                    message=format_error(error.message, hint=error.hint),
+                    code="E004",
+                )
+                for error in rendered.crossref_errors
+            ]
+            warnings = [
+                ValidationError(
+                    file=diagnostic.file_path,
+                    line=diagnostic.line,
+                    field="",
+                    message=format_error(diagnostic.message, hint=diagnostic.hint),
+                    code="W001",
+                )
+                for diagnostic in rendered.diagnostics
+            ]
+    else:
+        note = "page bodies and cross-references are checked once metadata and URLs are valid"
+
+    return ValidateOutput(
+        valid=not errors, files_checked=len(pages), errors=errors, warnings=warnings, note=note
+    )
+
+
+#: What sits before a link's target, most telling first: an inline link or a reference
+#: definition, with optional whitespace and angle bracket, then the quote of an HTML or
+#: shortcode attribute, which a fence title or prose may hold too.
+_LINK_OPENERS = (r"\](?:\(|:)\s*<?", "[\"']")
+
+
+def _link_line(page: Page | None, target: str) -> int | None:
+    """The line of the first link to ``target`` in a page's file.
+
+    :param page: The page as discovery read it, or ``None`` when a hook added the file.
+    :param target: The path part of the link, as the rendered HTML holds it.
+    :returns: The line, or ``None`` when the file holds no such link, as when a hook or a
+        shortcode wrote it.
+    """
+    if page is None:
+        return None
+    written = re.escape(html.unescape(target))
+    return source_line(page, *(re.compile(opener + written) for opener in _LINK_OPENERS))
 
 
 def _validate_template_overrides(
@@ -1091,41 +1157,12 @@ def _validate_template_overrides(
         errors.append(
             ValidationError(
                 file=str(page.source_path),
-                line=0,
+                line=front_matter_key_line(page, "template"),
                 field="template",
                 message=format_error(problem, hint=hint),
                 code="E003",
             )
         )
-    return errors
-
-
-def _validate_crossrefs(
-    pages: list[Page], config: BartlebyConfig, project_dir: Path, content_dir: Path
-) -> list[ValidationError]:
-    """Render every page and report markdown links that resolve to no page."""
-    from bartleby.templates import create_jinja_env
-
-    env = create_jinja_env(config, project_dir)
-    md_renderer = create_markdown_renderer(config)
-    errors: list[ValidationError] = []
-    for page in pages:
-        try:
-            processed = process_shortcodes(page.raw_content, {"page": page}, env)
-        except ShortcodeError:
-            continue
-        html = render_markdown(processed, md_renderer).html
-        _rewritten, crossref_errors = resolve_page_crossrefs(html, page, pages, content_dir)
-        errors += [
-            ValidationError(
-                file=error.source_path,
-                line=0,
-                field="",
-                message=format_error(error.message, hint=error.hint),
-                code="E004",
-            )
-            for error in crossref_errors
-        ]
     return errors
 
 
@@ -1198,73 +1235,42 @@ def _cmd_content_get(args: argparse.Namespace) -> ContentGet:
 
 
 def _cmd_render(args: argparse.Namespace) -> RenderOutput:
-    """Render one content file without a full build (``render <path>``).
+    """Print one page's body as the build renders it (``render <path>``).
 
-    Resolves shortcodes and cross-references and runs markdown rendering for the
-    single page, never touching the ``site/`` output tree. ``--format`` selects
-    HTML (default), processed markdown, or just the parsed metadata.
+    Every page body, drafts included, renders through the build's own phases, plugin hooks
+    included, and nothing is written. ``--format`` selects HTML (default), the processed
+    Markdown, or just the parsed metadata.
 
     :raises UsageError: When ``path`` names a page that does not exist.
     """
-    config_path = _resolve_config_path(args)
-    project_dir = config_path.parent
-    config = load_config(config_path)
-    content_dir = project_dir / "content"
-    pages = _discover_pages(config)
-    page = _find_page(args.path, pages)
+    rendered = render_content(_resolve_config_path(args), command="render", include_drafts=True)
+    page = _find_page(args.path, rendered.pages)
     if page is None:
-        raise UsageError(f"no content page at {args.path!r}")
+        sources = [page.source_path.as_posix() for page in rendered.pages]
+        if close := difflib.get_close_matches(normalise_source_path(args.path), sources, n=1):
+            hint = f"did you mean {close[0]!r}?"
+        else:
+            hint = "name a Markdown file under content/"
+            hint += f", such as {sources[0]!r}" if sources else ""
+        raise UsageError(format_error(f"no content page at {args.path!r}", hint=hint))
 
-    if url_errors := assign_urls(pages, config, []):
-        raise BuildError(url_errors)
-    metadata = _render_metadata(page)
-    word_count = len(page.raw_content.split())
-    read_time = calculate_readtime(page.raw_content)
-
-    render_format: str = args.render_format
-    if render_format == "metadata":
-        return RenderOutput(
-            path=args.path,
-            url=page.output_url,
-            metadata=metadata,
-            word_count=word_count,
-            read_time_minutes=read_time,
-        )
-
-    from bartleby.templates import create_jinja_env
-
-    env = create_jinja_env(config, project_dir)
-    try:
-        processed = process_shortcodes(page.raw_content, {"page": page}, env)
-    except ShortcodeError as exc:
-        raise UsageError(str(exc)) from exc
-
-    if render_format == "markdown":
-        return RenderOutput(
-            path=args.path,
-            url=page.output_url,
-            metadata=metadata,
-            word_count=word_count,
-            read_time_minutes=read_time,
-            markdown=processed,
-        )
-
-    md_renderer = create_markdown_renderer(config)
-    html = render_markdown(processed, md_renderer).html
-    html, crossref_errors = resolve_page_crossrefs(html, page, pages, content_dir)
-    warnings = [
-        Warning(file=error.source_path, message=error.message, code="broken-crossref")
-        for error in crossref_errors
-    ]
-    return RenderOutput(
+    result = RenderOutput(
         path=args.path,
         url=page.output_url,
-        metadata=metadata,
-        word_count=word_count,
-        read_time_minutes=read_time,
-        warnings=warnings,
-        html=html,
+        metadata=_render_metadata(page),
+        word_count=len(page.raw_content.split()),
+        read_time_minutes=calculate_readtime(page.raw_content),
     )
+    if args.render_format == "markdown":
+        result.markdown = rendered.markdown[page.source_path]
+    elif args.render_format == "html":
+        result.html = page.rendered_content
+        result.warnings = [
+            Warning(file=error.source_path, message=error.message, code="broken-crossref")
+            for error in rendered.crossref_errors
+            if error.source_path == page.source_path.as_posix()
+        ]
+    return result
 
 
 def _cmd_lint(args: argparse.Namespace) -> LintOutput | LintRulesOutput:
@@ -1405,8 +1411,6 @@ def _load_style_guide(project_dir: Path, style_guide: str | None) -> str | None:
 
 def _find_page(path: str, pages: list[Page]) -> Page | None:
     """Return the page whose source path matches ``path`` (content-relative ok)."""
-    from bartleby.content_query import normalise_source_path
-
     target = normalise_source_path(path)
     for page in pages:
         if normalise_source_path(page.source_path.as_posix()) == target:

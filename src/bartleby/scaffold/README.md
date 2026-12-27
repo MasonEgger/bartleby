@@ -32,7 +32,7 @@ Edit `content/index.md` for the home page.
 | `bartleby new page "Title"` | Writes a page under `content/` and adds it to `nav` |
 | `bartleby serve` | Builds the site, serves it, and rebuilds when a file changes |
 | `bartleby build` | Writes the finished site to `site/` |
-| `bartleby validate` | Checks `bartleby.yml` and every page's front matter |
+| `bartleby validate` | Checks `bartleby.yml` and every page's front matter, shortcodes, and links |
 | `bartleby lint` | Checks links, descriptions, orphan pages, and accessibility (alt text, heading order, link names), with a fix for each finding |
 | `bartleby generate-skill` | Writes agent skills for this site into `.claude/skills/` |
 

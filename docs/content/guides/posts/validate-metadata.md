@@ -64,16 +64,17 @@ validation passed (2 files checked)
 ```
 
 When it finds problems, it prints `validation failed`, then one line per error.
-Each line has the file, an `E001` code, and the message.
+Each line has the file, the line of the key when the file has it, an `E001` code, and the message.
 For example:
 
 ```
 validation failed (5 files checked)
-tutorials/posts/bad-date.md:0 [E001] : authors: unknown author key 'nobody' (fix: use one of the known author ids (mason), or add the id to the authors file)
-tutorials/posts/bad-date.md:0 [E001] : content_types.tutorials.metadata.last_verified: expected date for 'last_verified', got unparseable string (fix: write a date value in the front matter, or change the field's `type:` in the schema)
-tutorials/posts/bad-date.md:0 [E001] : content_types.tutorials.metadata.featured: expected boolean for 'featured', got str (fix: write a boolean value in the front matter, or change the field's `type:` in the schema)
-tutorials/posts/no-difficulty.md:0 [E001] : content_types.tutorials.metadata.difficulty: required field 'difficulty' is missing (fix: add `difficulty:` to this file's front matter, or set `required: false` in the schema)
-tutorials/posts/wrong-choice.md:0 [E001] : content_types.tutorials.metadata.difficulty: 'expert' is not one of the allowed choices: 'beginner', 'intermediate', 'advanced' (fix: set `difficulty` to one of the listed choices)
+tutorials/posts/bad-date.md:7 [E001] : authors: unknown author key 'nobody' (fix: use one of the known author ids (mason), or add the id to the authors file)
+tutorials/posts/bad-date.md:5 [E001] : content_types.tutorials.metadata.last_verified: expected date for 'last_verified', got unparseable string (fix: write a date value in the front matter, or change the field's `type:` in the schema)
+tutorials/posts/bad-date.md:6 [E001] : content_types.tutorials.metadata.featured: expected boolean for 'featured', got str (fix: write a boolean value in the front matter, or change the field's `type:` in the schema)
+tutorials/posts/no-difficulty.md [E001] : content_types.tutorials.metadata.difficulty: required field 'difficulty' is missing (fix: add `difficulty:` to this file's front matter, or set `required: false` in the schema)
+tutorials/posts/wrong-choice.md:4 [E001] : content_types.tutorials.metadata.difficulty: 'expert' is not one of the allowed choices: 'beginner', 'intermediate', 'advanced' (fix: set `difficulty` to one of the listed choices)
+note: page bodies and cross-references are checked once metadata and URLs are valid
 ```
 
 Each message names the schema entry that the page broke, so you can find both the front matter line and the schema line.

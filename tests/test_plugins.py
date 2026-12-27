@@ -15,6 +15,7 @@ from unittest.mock import patch
 import pytest
 
 from bartleby.build import LABELED_ERRORS, BuildError, PageError, build, render_content
+from bartleby.cli import main
 from bartleby.config import ConfigError
 from bartleby.plugins import (
     KNOWN_EVENTS,
@@ -926,3 +927,39 @@ def test_config_error_after_startup_fires_the_failure_events(
     with pytest.raises(ConfigError):
         build(config_path)
     assert _fired(tmp_path) == ["on_build_error ConfigError", "on_shutdown"]
+
+
+@pytest.mark.parametrize(
+    ("command", "argv"),
+    [("render", ["render", "index.md"]), ("validate", ["validate"])],
+    ids=["render", "validate"],
+)
+def test_render_and_validate_fire_the_events_through_on_page_content(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, argv: list[str]
+) -> None:
+    """Both fire the events ``lint`` fires, in order, and none that needs a template."""
+    handlers = "".join(
+        f"def {event}(*args, **kwargs):\n    _record({event!r})\n"
+        for event in KNOWN_EVENTS
+        if event != "on_startup"
+    )
+    _hooked_site(
+        tmp_path,
+        f"{_RECORDER}\ndef on_startup(command):\n    _record('on_startup ' + command)\n{handlers}",
+    )
+    monkeypatch.chdir(tmp_path)
+    main(argv)
+    # One content page, so each per-page event fires once.
+    assert _fired(tmp_path) == [
+        f"on_startup {command}",
+        "on_config",
+        "on_pre_build",
+        "on_files",
+        "on_nav",
+        "on_env",
+        "on_pre_page",
+        "on_page_read_source",
+        "on_page_markdown",
+        "on_page_content",
+        "on_shutdown",
+    ]

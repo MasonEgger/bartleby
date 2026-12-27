@@ -34,8 +34,8 @@ FEED_FORMATS: tuple[str, ...] = ("rss", "atom")
 COLOR_MODES: tuple[str, ...] = ("light", "dark")
 """The values ``theme.color_mode.default`` accepts."""
 
-DOTTED_KEY_SECTIONS: tuple[str, ...] = ("theme.tokens",)
-"""Mappings whose keys contain dots (``color.primary``), so a path under one is not split."""
+DOTTED_KEY_SECTIONS: tuple[str, ...] = ("theme.tokens", "plugins")
+"""Mappings whose keys may contain dots (``color.primary``), so a path under one is not split."""
 
 MARKWRIGHT_KEY = "markwright"
 """The top-level key that carries markwright's own config table."""

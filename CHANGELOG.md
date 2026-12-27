@@ -109,7 +109,7 @@ The site name, the `nav`, and the six starter theme features are kept, and the `
 It is generated from `CONFIG_SCHEMA`, the one schema behind config validation, `config schema`, and the configuration reference, and a test fails when any accepted key is missing from it.
 
 `--set key.path=value` on `build`, `serve`, and `validate` overrides config for one run without touching the file.
-The key must be one the schema lists or sit under an open mapping (`markwright`, `theme.tokens`, `theme.icon_packs`, `ai.robots`); a misspelled key is an error that names the closest known one.
+The key must be one the schema lists or sit under an open mapping (`markwright`, `plugins`, `theme.tokens`, `theme.icon_packs`, `ai.robots`); a misspelled key is an error that names the closest known one.
 A string key takes the text as typed, and every other key parses the value as YAML and checks it against the key's type, so `--set site.title=Yes` is the text `Yes` and `--set dev_server.port=notaport` is an error naming the expected type.
 The value goes through the same validator as the file, and an error names `--set` as its source, cross-field errors on a parent key (`theme: set only one of name, path, or package`) and markwright errors included.
 A token name keeps its dots: `--set theme.tokens.color.primary=red` sets the one token `color.primary`.
@@ -190,6 +190,12 @@ When `bartleby.yml` has a `nav` list, it appends the page's entry and keeps the 
 A rerun with the same title changes nothing and exits 0, and a different title with the same slug is a usage error that writes nothing.
 
 ### Changed
+
+An unknown key at any depth in `bartleby.yml` is now a `config_error` that names its path and the closest accepted key, as `--set` and `config set` already did.
+Before, only a top-level key was checked, so `dev_server: {prot: 8001}` loaded and did nothing.
+This can fail a config that carried a stray key: fix the spelling or delete the key.
+A mapping under a string key, such as an unquoted `title: {name}`, is an error too.
+`config set` on a section refuses a mapping that holds an unknown key, and `--set plugins.<name>=false` now works.
 
 The scaffold home page and README now add a page with `bartleby new page` first, and show the file it writes and the `nav` entry it appends.
 The tour's attribute-list example is a link styled as a button by the `md-button` class, so a reader can see the attribute list take effect; it used to add a class no theme styles.
@@ -309,6 +315,14 @@ Before, neither type-checked the tests, and the release build could start before
 
 ### Fixed
 
+- A `markdown_extensions` entry Bartleby cannot use is a `config_error` when the config loads, so `validate` and `config set` report it.
+  The mkdocs shape (`- toc: {permalink: true}`) is refused with the native shape in the hint, and so are an extra key beside `name` and `config` and a `config` that is not a mapping.
+  Before, each of these was ignored in silence.
+  An extension name that cannot be loaded names the extension; before, it was an `ImportError` during the build.
+- An unknown `url_format` placeholder, such as `{year}`, a placeholder inside another, and an unbalanced brace are a `config_error` at `content_types.<name>.url_format` whose hint lists the accepted placeholders.
+  Before, the build stopped with a `ValueError` traceback at the first page of that type.
+- A config error's hint shows only a value or command that works as written.
+  Before, the hint for an undefined taxonomy gave a bare `tags:` line the loader refuses, a wrong-typed list suggested `[a, b]` for a key with a closed set, and the hint for an unquoted `slug_format` printed `taxonomies.<name>` in place of the taxonomy's own name.
 - The back-to-top link renders inside `main`, so it sits in a landmark.
   Before, it sat between `main` and the footer, and an accessibility audit of a scrolled page reported it as content outside every landmark.
 - A global flag given before the subcommand name is honored: `bartleby --output json validate` prints JSON, `bartleby --quiet build` prints nothing, and `bartleby --config PATH build` reads that file.

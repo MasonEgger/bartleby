@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
+import re
 from pathlib import Path
 
 import pytest
@@ -11,15 +13,17 @@ import pytest
 from bartleby.config import (
     AIConfig,
     BartlebyConfig,
+    ConfigError,
     ContentTypeConfig,
     DevServerConfig,
     PaginationConfig,
     SiteConfig,
     TaxonomyConfig,
     ThemeConfig,
+    load_config,
 )
 from bartleby.content import Page
-from bartleby.urls import generate_all_urls, generate_url
+from bartleby.urls import URL_PLACEHOLDERS, generate_all_urls, generate_url
 
 
 def _page(
@@ -216,3 +220,36 @@ def test_missing_date_with_date_format_raises() -> None:
     with pytest.raises(ValueError) as exc:
         generate_url(page, ctype)
     assert "date" in str(exc.value).lower()
+
+
+def test_every_placeholder_config_accepts_resolves(tmp_path: Path) -> None:
+    """The names ``load_config`` lets through are exactly the ones ``generate_url`` fills."""
+    config_path = tmp_path / "bartleby.yml"
+    page = _page(
+        source="blog/my-post.md",
+        date=datetime.date(2026, 3, 1),
+        taxonomy_values={"categories": ["Tools"]},
+    )
+    accepted: dict[str, ContentTypeConfig] = {}
+    for name in ("slug", "title", "categories", "date", "year", "author"):
+        config_path.write_text(
+            "site: {title: T, url: https://example.com}\n"
+            f"content_types: {{blog: {{path: blog, url_format: 'x-{{{name}}}'}}}}\n",
+            encoding="utf-8",
+        )
+        with contextlib.suppress(ConfigError):
+            accepted[name] = load_config(config_path).content_types["blog"]
+
+    assert set(accepted) == set(URL_PLACEHOLDERS)
+    for content_type in accepted.values():
+        assert re.fullmatch(r"/x-[a-z0-9-]+/", generate_url(page, content_type))
+
+
+@pytest.mark.parametrize(
+    ("url_format", "expected"),
+    [("{date}/{slug}", "/2026-03-01/my-post/"), ("{{date}}/{slug}", "/{date}/my-post/")],
+)
+def test_date_placeholder_without_a_spec_and_escaped(url_format: str, expected: str) -> None:
+    """A bare ``{date}`` is the ISO date, and doubled braces are literal text."""
+    page = _page(source="blog/my-post.md", date=datetime.date(2026, 3, 1))
+    assert generate_url(page, _content_type(url_format=url_format)) == expected

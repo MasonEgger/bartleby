@@ -236,7 +236,7 @@ def _config_code_keys() -> dict[str, object]:
     """Every ``bartleby.yml`` key path the loader accepts, with its dataclass default."""
     top_level = {field.name: field for field in dataclasses.fields(BartlebyConfig)}
     keys: dict[str, object] = {}
-    for key in config_module._TOP_LEVEL_KEYS:
+    for key in top_level.keys() - _INTERNAL_FIELDS:
         annotation = str(top_level[key].type)
         nested = _dataclass_named(annotation)
         item = _dict_item_dataclass(annotation)
@@ -335,9 +335,9 @@ def test_configuration_reference_is_the_schema() -> None:
 
 
 def test_top_level_keys_are_the_dataclass_fields() -> None:
-    """``_TOP_LEVEL_KEYS`` and the public BartlebyConfig fields are the same set."""
+    """``CONFIG_SCHEMA`` and the public BartlebyConfig fields name the same top-level keys."""
     fields = {field.name for field in dataclasses.fields(BartlebyConfig)} - _INTERNAL_FIELDS
-    assert fields == set(config_module._TOP_LEVEL_KEYS)
+    assert fields == {entry.path.split(".")[0] for entry in CONFIG_SCHEMA}
 
 
 def _format_default(value: object) -> str | None:

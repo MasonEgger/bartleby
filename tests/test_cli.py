@@ -1501,6 +1501,32 @@ def test_build_unknown_top_level_key_surfaces_file_key_and_hint(
     assert "content_types" in err
 
 
+def test_validate_unknown_nested_key_is_a_config_error_in_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unknown key below the top level fails ``validate`` with a labeled JSON error."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    _append_to_config("site:\n  title: T\n  url: https://example.com\n  bogus: 1\n")
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        main(["validate", "--output", "json"])
+    assert exc.value.code == 1
+    payload = _last_json(capsys.readouterr().out)
+    assert payload["code"] == "config_error"
+    assert "site.bogus: unknown key" in str(payload["error"])
+
+
+def test_build_unknown_url_format_placeholder_is_a_config_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unknown ``url_format`` placeholder fails the build with a label, not a traceback."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    _append_to_config('content_types:\n  blog:\n    path: blog\n    url_format: "{year}/{slug}"\n')
+    err = _run_failing_build(capsys, "build")
+    assert "config_error" in err
+    assert "content_types.blog.url_format" in err
+
+
 def test_build_bad_metadata_schema_type_surfaces_content_type_and_field(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

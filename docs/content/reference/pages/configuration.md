@@ -10,6 +10,11 @@ Bartleby loads it once at the start of every build.
 The `site` section is the only required one.
 A key written twice in one mapping is a config error naming the line, because the second value would silently replace the first.
 
+A key Bartleby does not know is a config error at any depth, and the message names the full path and the closest accepted key.
+`dev_server: {prot: 8001}` fails with `dev_server.prot: unknown key (fix: did you mean 'dev_server.port'?)`, the same answer `--set` and `bartleby config set` give.
+Five places take any key: `markwright` (markwright validates that section itself), `plugins`, `theme.tokens`, `theme.icon_packs`, and `ai.robots`.
+The names you choose for content types, taxonomies, and metadata fields are open too.
+
 Each section below has a short example and the notes that the tables cannot hold.
 The [Option Reference](#option-reference) at the end lists every key with its type, default, allowed values, and whether it is required.
 That list is generated from the same schema that `bartleby config schema` prints and `bartleby new site --full-config` writes, and a test fails when the page and the schema disagree.
@@ -98,7 +103,7 @@ content_types:
 
 `<field>` stands for a field name that you choose.
 The supported types are listed in [Front matter fields](front-matter-fields.md#custom-metadata).
-`url_format` accepts the placeholders `{slug}`, `{date:FORMAT}` (strftime), `{title}`, and `{categories}`.
+`url_format` accepts the placeholders `{slug}`, `{date:FORMAT}` (strftime), `{title}`, and `{categories}`; any other placeholder is a config error.
 Setting `enabled: false` skips the type's pages, listing, and feeds and keeps the block, as `bartleby disable` does.
 See [Enable Content Types](../../guides/posts/enable-content-types.md) for the commands.
 

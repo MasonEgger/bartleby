@@ -33,7 +33,7 @@ A misspelled key such as `site.titel` is an error that names the closest known k
 The flag repeats, and `bartleby.yml` stays as it was.
 A string key takes the text as typed, so `site.title=Yes` sets the title to the word `Yes`.
 Every other key parses the value as YAML, so `10` is an integer, `true` is a boolean, and a flow list such as `'theme.features=[search, nav.sidebar]'` is a list; a value of the wrong type, such as `dev_server.port=notaport`, is an error that names the expected type.
-Keys under `markwright` and `theme.tokens` are open, so any name works there, and a token name keeps its dots: `--set theme.tokens.color.primary=red` sets the one token `color.primary`.
+Keys under `markwright`, `plugins`, and `theme.tokens` are open, so any name works there, and a token name keeps its dots: `--set theme.tokens.color.primary=red` sets the one token `color.primary`.
 Quote a value that your shell would otherwise split or expand.
 
 To preview the Material theme without editing the file:

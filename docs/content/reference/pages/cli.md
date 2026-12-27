@@ -122,7 +122,7 @@ bartleby build [--include-drafts] [--strict] [--dry-run] [--set KEY.PATH=VALUE] 
 - `--dry-run` renders into a temporary directory, compares the result with the existing `site/`, and reports what would change.
   It writes nothing.
 - `--set KEY.PATH=VALUE` overrides one config value for this run.
-  The key must be one that `bartleby config schema` lists, or sit under an open mapping such as `markwright` or `theme.tokens`; an unknown key is an error that names the closest known key.
+  The key must be one that `bartleby config schema` lists, or sit under an open mapping such as `markwright`, `plugins`, or `theme.tokens`; an unknown key is an error that names the closest known key.
   A string key takes the text as typed, and every other key parses the value as YAML and checks its type, so `--set site.title=Yes` sets the title to the text `Yes` and `--set dev_server.port=notaport` is an error.
   The flag repeats.
   An error that comes from an override names `--set` as its source, as in `error [config_error] --set: theme.features: unknown feature 'bogus' ...`.

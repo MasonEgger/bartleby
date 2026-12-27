@@ -33,7 +33,10 @@ content_types:
 ```
 
 A post dated 2026-03-01 in `my-post.md` lands at `/blog/2026/03/01/my-post/`.
-The placeholders are `{slug}`, `{date:FORMAT}`, `{title}`, and `{categories}`.
+The placeholders are `{slug}`, `{date}`, `{date:FORMAT}`, `{title}`, and `{categories}`.
+`{date}` alone is the ISO date, and `FORMAT` is a strftime format.
+Any other placeholder, such as `{year}`, is a config error at `content_types.<name>.url_format` when the config loads, and the hint lists the accepted ones.
+One placeholder cannot sit inside another: write `{date:%Y}/{slug}`, not `{date:%Y/{slug}}`.
 If `url_format` references `{date}` but a page has no date, the build fails with a clear error.
 
 ## The `url_base` Option

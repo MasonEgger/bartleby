@@ -9,15 +9,19 @@ renders as ``<config file>: <key path>: <message> (fix: <hint>)`` (see
 so a raise site only supplies the key path, the message, and a concrete hint. A key
 path names the offending field (``site.url``, ``content_types.blog.metadata.rating.type``)
 and is absent only when the whole file is at fault (empty, invalid YAML, not a mapping).
-Unknown top-level keys, unknown metadata field types, and removed ``theme`` keys
+Unknown keys at any depth, unknown metadata field types, and removed ``theme`` keys
 all follow this shape, so tests assert on substrings of it, not exact strings.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import difflib
+import importlib
 import os
+import shlex
+import string
+import sys
+from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -56,8 +60,15 @@ from bartleby.config_model import (
     split_path,
     yaml_location,
 )
-from bartleby.config_schema import CONFIG_SCHEMA, override_value
+from bartleby.config_schema import (
+    CONFIG_SCHEMA,
+    ConfigField,
+    override_value,
+    resolve_segments,
+    schema_field,
+)
 from bartleby.theme_loader import DEFAULT_THEME_NAME, THEME_FEATURES
+from bartleby.urls import URL_PLACEHOLDERS
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -113,25 +124,6 @@ _RENAMED_FEATURES: dict[str, str] = {
     "navigation.top": "nav.back-to-top",
 }
 """mkdocs-material feature names that have a native Bartleby replacement."""
-
-_TOP_LEVEL_KEYS: tuple[str, ...] = (
-    "site",
-    "nav",
-    "theme",
-    "authors_file",
-    "content_types",
-    "taxonomies",
-    "exclude_patterns",
-    "markdown_extensions",
-    "markwright",
-    "plugins",
-    "extra_css",
-    "extra_js",
-    "ai",
-    "dev_server",
-    "output_dir",
-)
-"""Every key ``bartleby.yml`` accepts at the top level."""
 
 
 def _expected(key_path: str, kind: str, example: str) -> ConfigError:
@@ -519,24 +511,51 @@ def _load_config_text(config_path: Path, overrides: list[str]) -> BartlebyConfig
 
 def _validate_raw(parsed: dict[str, Any], config_dir: Path) -> BartlebyConfig:
     """Reject unknown keys, parse ``parsed`` into a config, and run the cross-field checks."""
-    _reject_unknown_top_level_keys(parsed)
+    _reject_unknown_keys(parsed, [])
     config = _parse_config(parsed, config_dir)
     _validate_config(config)
     return config
 
 
-def _reject_unknown_top_level_keys(parsed: dict[str, Any]) -> None:
-    """Raise for the first top-level key ``bartleby.yml`` does not define."""
-    for key in parsed:
-        if key in _TOP_LEVEL_KEYS:
+def _reject_unknown_keys(node: dict[str, Any], parents: list[str]) -> None:
+    """Raise for the first key at or beneath ``node`` that the schema does not accept.
+
+    A mapping under a list, integer, or boolean key is left to that key's own type check.
+
+    :param node: The file root or a section of it.
+    :param parents: The keys that lead to ``node``, empty for the root.
+    :raises ConfigError: If the schema lacks a key, or a string key holds a mapping.
+    """
+    for key, value in node.items():
+        segments = [*parents, str(key)]
+        entry = resolve_segments(segments)
+        if not isinstance(value, dict):
             continue
-        close = difflib.get_close_matches(str(key), _TOP_LEVEL_KEYS, n=1)
-        hint = (
-            f"did you mean {close[0]!r}?"
-            if close
-            else f"valid top-level keys are {', '.join(_TOP_LEVEL_KEYS)}"
-        )
-        raise ConfigError("unknown top-level key", key_path=str(key), hint=hint)
+        if entry is None:
+            _reject_unknown_keys(value, segments)
+        elif entry.type_name == "string":
+            raise _must_be_string(entry, ".".join(segments))
+
+
+def _must_be_string(entry: ConfigField, key_path: str) -> ConfigError:
+    """Build the error for a string key that YAML read as something else.
+
+    :param entry: The key's schema entry. Its default, else its first allowed value, is the
+        example in the hint; a key with neither gets no example, since not every text fits.
+    :param key_path: The dotted path named in the error.
+    """
+    hint = "quote the value so YAML reads it as text"
+    example = entry.default or (entry.choices[0] if entry.choices else None)
+    if example is not None:
+        key = entry.path.rpartition(".")[2]
+        hint += f': `{key}: "{example}"` in the file'
+        # `config set` splits its key at dots, so it cannot reach a chosen name that holds one.
+        if key_path.count(".") == entry.path.count("."):
+            hint += (
+                f"; from the shell, `config set {shlex.quote(key_path)} '{example}'` "
+                "stores it as text"
+            )
+    return ConfigError("must be a string", key_path=key_path, hint=hint)
 
 
 def _parse_config(raw: dict[str, Any], config_dir: Path) -> BartlebyConfig:
@@ -553,11 +572,6 @@ def _parse_config(raw: dict[str, Any], config_dir: Path) -> BartlebyConfig:
         DEFAULT_EXCLUDE_PATTERNS,
     )
 
-    extensions_raw = raw.get("markdown_extensions")
-    if extensions_raw is not None and not isinstance(extensions_raw, list):
-        raise _expected("markdown_extensions", "list", "`markdown_extensions: [tables]`")
-    markdown_extensions: list[dict[str, object] | str] = list(extensions_raw or [])
-
     plugins, disabled_plugins = _parse_plugins(raw.get("plugins"))
 
     extra_css = _string_list(raw.get("extra_css"), "extra_css", "`extra_css: [css/extra.css]`")
@@ -571,7 +585,7 @@ def _parse_config(raw: dict[str, Any], config_dir: Path) -> BartlebyConfig:
         content_types=_parse_content_types(raw.get("content_types")),
         taxonomies=_parse_taxonomies(raw.get("taxonomies")),
         exclude_patterns=exclude_patterns,
-        markdown_extensions=markdown_extensions,
+        markdown_extensions=_parse_markdown_extensions(raw.get("markdown_extensions")),
         plugins=plugins,
         disabled_plugins=disabled_plugins,
         extra_css=extra_css,
@@ -582,6 +596,89 @@ def _parse_config(raw: dict[str, Any], config_dir: Path) -> BartlebyConfig:
         output_dir=_string_field(raw, "output_dir", "site"),
         markwright=_parse_markwright(raw.get("markwright"), config_dir),
     )
+
+
+def _parse_markdown_extensions(raw: Any) -> list[dict[str, object] | str]:
+    """Check each ``markdown_extensions`` entry: a name, or a mapping of ``name`` and ``config``.
+
+    :param raw: The raw ``markdown_extensions`` value from the parsed YAML.
+    :returns: The entries as written, empty when the key is absent or null.
+    :raises ConfigError: If the value is not a list, an entry has another shape (the
+        mkdocs one included), or a name cannot be loaded.
+    """
+    section = "markdown_extensions"
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise _expected(section, "list", "`markdown_extensions: [tables]`")
+
+    for entry in raw:
+        if isinstance(entry, str):
+            _require_loadable_extension(entry)
+            continue
+        if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+            raise ConfigError(
+                "an entry must be an extension name, or a mapping with a `name` key",
+                key_path=section,
+                hint=_native_extension_hint(entry),
+            )
+
+        name = entry["name"]
+        for key in entry:
+            if key not in ("name", "config"):
+                raise ConfigError(
+                    "unknown key",
+                    key_path=f"{section}.{name}.{key}",
+                    hint="an entry takes only `name` and `config`; options go under `config:`",
+                )
+        options = entry.get("config")
+        if options is not None and not isinstance(options, dict):
+            raise _expected(
+                f"{section}.{name}.config", "mapping", "`config:` followed by `option: value`"
+            )
+        _require_loadable_extension(name)
+    return list(raw)
+
+
+def _native_extension_hint(entry: object) -> str:
+    """The fix for a ``markdown_extensions`` entry that names no extension.
+
+    :param entry: The entry as written; the mkdocs shape (``{toc: {permalink: true}}``) is
+        rewritten with its own name, and its options when they are a mapping.
+    """
+    if not isinstance(entry, dict) or not entry or "name" in entry or "config" in entry:
+        return "add a `name:` key holding the extension's name, such as `name: toc`"
+    name, options = next(iter(entry.items()))
+    if not isinstance(options, dict) or not options:
+        return f"write it as `name: {name}`"
+    flow = yaml.safe_dump(
+        options, default_flow_style=True, sort_keys=False, allow_unicode=True, width=sys.maxsize
+    )
+    return f"write it as `name: {name}` with `config: {flow.strip()}`"
+
+
+def _require_loadable_extension(name: str) -> None:
+    """Raise unless Python-Markdown could load the extension called ``name``.
+
+    The lookup is Python-Markdown's own: an entry point in the ``markdown.extensions``
+    group, else a module (``package.module``, or ``package.module:ClassName``).
+
+    :param name: The extension name as written.
+    :raises ConfigError: If nothing loadable has that name.
+    """
+    try:
+        installed = tuple(entry_points(group="markdown.extensions", name=name))
+        if installed:
+            installed[0].load()
+        else:
+            module_name, _, class_name = name.partition(":")
+            getattr(importlib.import_module(module_name), class_name or "makeExtension")
+    except (ImportError, SyntaxError, AttributeError, TypeError, ValueError) as exc:
+        raise ConfigError(
+            f"cannot load this Markdown extension ({exc})",
+            key_path=f"markdown_extensions.{name}",
+            hint="fix the name or the module, or install the package that provides the extension",
+        ) from exc
 
 
 def _parse_markwright(raw: Any, config_dir: Path) -> dict[str, object]:
@@ -729,7 +826,6 @@ def _parse_theme(raw: Any) -> ThemeConfig:
         raise _expected(
             "theme", "mapping", "`theme:` followed by indented keys such as `name: scrivener`"
         )
-    _reject_removed_theme_keys(raw)
     sources = [key for key in ("name", "path", "package") if raw.get(key) is not None]
     if len(sources) > 1:
         raise ConfigError(
@@ -761,36 +857,15 @@ def _parse_icon_packs(raw: Any) -> dict[str, bool]:
 
 
 def _parse_color_mode(raw: Any) -> dict[str, str]:
-    """Parse ``theme.color_mode``, which carries only ``default`` (``light`` or ``dark``).
-
-    The header toggle is the ``color-mode.toggle`` feature, so the old
-    ``color_mode.toggle`` switch is rejected with a pointer to ``theme.features``.
-    """
+    """Parse ``theme.color_mode``, which carries only ``default`` (``light`` or ``dark``)."""
     if raw is None:
         return {}
     if not isinstance(raw, dict):
         raise _expected("theme.color_mode", "mapping", "`color_mode:` followed by `default: dark`")
-    if "toggle" in raw:
-        raise ConfigError(
-            "'toggle' is not a color_mode key",
-            key_path="theme.color_mode.toggle",
-            hint="enable the toggle with the `color-mode.toggle` feature under theme.features",
-        )
     color_mode = {str(key): str(value) for key, value in raw.items() if value is not None}
     if "default" in color_mode:
         _check_choices([color_mode["default"]], COLOR_MODES, "theme.color_mode.default")
     return color_mode
-
-
-def _reject_removed_theme_keys(raw: dict[str, Any]) -> None:
-    """Raise a migration hint for the mkdocs-material ``palette`` and ``font`` keys."""
-    for key, example in (("palette", "color.primary"), ("font", "font.text")):
-        if key in raw:
-            raise ConfigError(
-                f"{key!r} is not a Bartleby theme key",
-                key_path=f"theme.{key}",
-                hint=f"set design tokens under theme.tokens instead (for example {example})",
-            )
 
 
 def _parse_theme_features(raw: Any) -> list[str]:
@@ -828,10 +903,12 @@ def _parse_theme_tokens(raw: Any) -> dict[str, str]:
     tokens: dict[str, str] = {}
     for token_name, value in raw.items():
         if not isinstance(value, str):
+            is_nested = value is None or isinstance(value, (dict, list))
+            example = 'color.primary: "#336699"' if is_nested else f'{token_name}: "{value}"'
             raise ConfigError(
                 f"token value must be a string, got {type(value).__name__}",
                 key_path=f"theme.tokens.{token_name}",
-                hint=f'quote the value, for example `{token_name}: "{value}"`',
+                hint=f"write each token as a dotted name and a quoted value, such as `{example}`",
             )
         tokens[str(token_name)] = value
     return tokens
@@ -871,7 +948,7 @@ def _parse_content_type(type_name: str, raw: Any) -> ContentTypeConfig:
         path=str(raw["path"]),
         enabled=_bool_field(raw, "enabled", True, key_path),
         url_base=_optional_str(raw.get("url_base")),
-        url_format=_optional_str(raw.get("url_format")),
+        url_format=_parse_url_format(raw.get("url_format"), f"{key_path}.url_format"),
         pagination=_parse_pagination(raw.get("pagination"), key_path),
         taxonomies=_string_list(
             raw.get("taxonomies"), f"{key_path}.taxonomies", "`taxonomies: [tags]`"
@@ -881,6 +958,38 @@ def _parse_content_type(type_name: str, raw: Any) -> ContentTypeConfig:
         excerpt_separator=_optional_str(raw.get("excerpt_separator")),
         metadata=_parse_metadata_schema(raw.get("metadata"), key_path),
     )
+
+
+def _parse_url_format(raw: Any, key_path: str) -> str | None:
+    """Parse a content type's ``url_format``, checking each placeholder it names.
+
+    :param raw: The raw value; ``None`` means the type has no format.
+    :param key_path: The dotted path named in the error.
+    :raises ConfigError: If a brace is unbalanced, a placeholder is unknown, or one
+        placeholder sits inside another.
+    """
+    if raw is None:
+        return None
+    url_format = str(raw)
+    accepted = ", ".join(f"{{{name}}}" for name in URL_PLACEHOLDERS)
+    hint = f"use only {accepted}; a date takes a strftime format, as in {{date:%Y/%m}}/{{slug}}"
+
+    try:
+        fields = [(field, spec) for _, field, spec, _ in string.Formatter().parse(url_format)]
+    except ValueError as exc:
+        raise ConfigError(f"malformed placeholder ({exc})", key_path=key_path, hint=hint) from exc
+    for field_name, spec in fields:
+        if spec and "{" in spec:
+            raise ConfigError(
+                f"placeholder {{{field_name}:{spec}}} holds another placeholder",
+                key_path=key_path,
+                hint=hint,
+            )
+        if field_name is not None and field_name not in URL_PLACEHOLDERS:
+            raise ConfigError(
+                f"unknown placeholder {{{field_name}}}", key_path=key_path, hint=hint
+            )
+    return url_format
 
 
 def _parse_pagination(raw: Any, parent_key: str) -> PaginationConfig:
@@ -958,15 +1067,8 @@ def _parse_taxonomies(raw: Any) -> dict[str, TaxonomyConfig]:
         if slug_format is None:
             slug_format = "{slug}"
         if not isinstance(slug_format, str):
-            raise ConfigError(
-                "must be a string",
-                key_path=f"{key_path}.slug_format",
-                hint=(
-                    "quote the pattern so YAML reads it as text: "
-                    '`slug_format: "{slug}"` in the file; from the shell, '
-                    "`config set taxonomies.<name>.slug_format '{slug}'` stores it as text"
-                ),
-            )
+            entry = schema_field("taxonomies.<name>.slug_format")
+            raise _must_be_string(entry, f"{key_path}.slug_format")
         result[str(taxonomy_name)] = TaxonomyConfig(
             name=str(taxonomy_name), slug_format=slug_format
         )
@@ -1004,25 +1106,11 @@ def _parse_ai(raw: Any) -> AIConfig:
 
 
 def _parse_skills(raw: Any) -> SkillsConfig:
-    """Parse the ``ai.skills`` section, rejecting the reserved ``analyze_content`` key."""
+    """Parse the ``ai.skills`` section, returning defaults when absent."""
     if raw is None:
         return SkillsConfig()
     if not isinstance(raw, dict):
         raise _expected("ai.skills", "mapping", "`skills:` followed by indented keys")
-    if "analyze_content" in raw:
-        raise ConfigError(
-            "ai.skills.analyze_content is not yet supported (content analysis is "
-            "deferred from v1)",
-            key_path="ai.skills.analyze_content",
-            hint="delete the key; describe voice and audience under ai.agent_context instead",
-        )
-    if "include_examples" in raw:
-        raise ConfigError(
-            "ai.skills.include_examples is not yet supported (generated skills carry "
-            "no example pages)",
-            key_path="ai.skills.include_examples",
-            hint="delete the key; put example guidance in ai.skills.style_guide instead",
-        )
     return SkillsConfig(
         output_dir=_string_field(raw, "output_dir", ".claude/skills"),
         style_guide=_optional_str(raw.get("style_guide")),
@@ -1075,7 +1163,7 @@ def _validate_config(config: BartlebyConfig) -> None:
                     f"references undefined taxonomy {taxonomy_name!r}",
                     key_path=f"content_types.{content_type_name}.taxonomies",
                     hint=(
-                        f"declare it under `taxonomies:` (for example `{taxonomy_name}:`), "
+                        f"declare it under `taxonomies:` (for example `{taxonomy_name}: {{}}`), "
                         "or remove it from this list"
                     ),
                 )
@@ -1085,10 +1173,15 @@ def _validate_config(config: BartlebyConfig) -> None:
     for include_name in config.site.feed.include:
         included_type = config.content_types.get(include_name)
         if included_type is None:
+            with_feeds = [name for name, kind in config.content_types.items() if kind.feeds]
             raise ConfigError(
                 f"references undefined content type {include_name!r}",
                 key_path="site.feed.include",
-                hint=f"use a name from `content_types:` ({', '.join(config.content_types)})",
+                hint=(
+                    f"use a type with feeds ({', '.join(with_feeds)})"
+                    if with_feeds
+                    else "declare the type with `feeds: [rss]`, or drop it here"
+                ),
             )
         if not included_type.feeds:
             raise ConfigError(

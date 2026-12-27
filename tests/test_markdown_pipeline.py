@@ -451,6 +451,23 @@ def test_emoji_render_as_text_with_no_remote_image() -> None:
     assert "<img" not in html
 
 
+def test_loaded_override_merges_over_the_bundled_options(tmp_path: Path) -> None:
+    """An override read from ``bartleby.yml`` keeps the bundled options it does not name."""
+    config_path = tmp_path / "bartleby.yml"
+    config_path.write_text(
+        "site: {title: T, url: https://example.com}\n"
+        "markdown_extensions:\n"
+        "  - name: pymdownx.tabbed\n"
+        "    config: {separator: '***'}\n",
+        encoding="utf-8",
+    )
+
+    renderer = create_markdown_renderer(config_module.load_config(config_path))
+    html = render_markdown('=== "One"\n\n    First.\n', renderer).html
+
+    assert "tabbed-alternate" in html
+
+
 def test_emoji_override_names_a_generator_by_dotted_path() -> None:
     """A string ``emoji_generator`` or ``emoji_index`` in bartleby.yml resolves to the callable."""
     overrides: list[dict[str, object] | str] = [

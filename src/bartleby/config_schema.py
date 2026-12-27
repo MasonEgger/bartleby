@@ -7,13 +7,14 @@
 It is the single source for ``new site --full-config``, ``config schema``, and the
 configuration reference docs, so none of them keeps its own list of options.
 
-The schema mirrors ``config.py``; it does not drive it. Defaults are read from the
+:func:`resolve_segments` answers which keys exist, for the file, ``--set``, and
+``config set`` alike; the values are parsed in ``config.py``. Defaults are read from the
 :mod:`bartleby.config_model` dataclasses and closed sets from
 :data:`bartleby.theme_loader.THEME_FEATURES` and
 :data:`bartleby.config_model.METADATA_FIELD_TYPES`, so a changed default cannot drift.
 This module reads the leaf only, never :mod:`bartleby.config`, which imports it.
-``tests/test_config_schema.py`` fails when ``config.py`` accepts a top-level key the
-schema does not describe.
+``tests/test_docs_reference.py`` fails when a config dataclass has a field the schema
+does not describe.
 
 A path segment in angle brackets (``content_types.<name>.path``) stands for a
 user-chosen name; such an entry is ``repeatable``.
@@ -512,6 +513,35 @@ def schema_field(path: str) -> ConfigField:
     raise KeyError(path)
 
 
+_PLUGINS_KEY = "plugins"
+"""A list key that also takes a name-to-boolean mapping, so any key may sit beneath it."""
+
+_REMOVED_KEYS: dict[str, tuple[str, str]] = {
+    "theme.palette": (
+        "'palette' is not a Bartleby theme key",
+        "set design tokens under theme.tokens instead (for example color.primary)",
+    ),
+    "theme.font": (
+        "'font' is not a Bartleby theme key",
+        "set design tokens under theme.tokens instead (for example font.text)",
+    ),
+    "theme.color_mode.toggle": (
+        "'toggle' is not a color_mode key",
+        "enable the toggle with the `color-mode.toggle` feature under theme.features",
+    ),
+    "ai.skills.analyze_content": (
+        "ai.skills.analyze_content is not yet supported (content analysis is deferred from v1)",
+        "delete the key; describe voice and audience under ai.agent_context instead",
+    ),
+    "ai.skills.include_examples": (
+        "ai.skills.include_examples is not yet supported (generated skills carry "
+        "no example pages)",
+        "delete the key; put example guidance in ai.skills.style_guide instead",
+    ),
+}
+"""The message and hint for each key Bartleby refuses by name instead of as a misspelling."""
+
+
 def _segments_match(schema_segments: list[str], segments: list[str]) -> bool:
     """Whether each concrete segment equals its schema segment, with ``<name>`` matching any."""
     return len(schema_segments) == len(segments) and all(
@@ -528,15 +558,26 @@ def resolve_path(dotted_path: str) -> ConfigField | None:
     :returns: The field the path instantiates; ``None`` for a path that names a section
         (``site.feed``, ``content_types.blog``) or sits beneath an open mapping such as
         ``markwright`` or ``theme.tokens``, where any key is allowed.
+    :raises ConfigError: If the path is malformed, or no schema entry accepts it; the hint
+        names the closest known key.
+    """
+    return resolve_segments(config_model.split_path(dotted_path))
+
+
+def resolve_segments(segments: list[str]) -> ConfigField | None:
+    """Classify a key path that is already split, so a name in the file may hold a dot.
+
+    :param segments: One key per nesting level, such as ``["content_types", "v1.0", "path"]``.
+    :returns: What :func:`resolve_path` returns for the same path.
     :raises ConfigError: If no schema entry accepts the path; the hint names the closest
         known key.
     """
-    segments = config_model.split_path(dotted_path)
     for entry in CONFIG_SCHEMA:
         parts = entry.path.split(".")
         if _segments_match(parts, segments):
             return entry
-        if entry.type_name == "mapping" and _segments_match(parts, segments[: len(parts)]):
+        is_open = entry.type_name == "mapping" or entry.path == _PLUGINS_KEY
+        if is_open and _segments_match(parts, segments[: len(parts)]):
             return None
     if any(
         _segments_match(entry.path.split(".")[: len(segments)], segments)
@@ -558,6 +599,9 @@ def _unknown_key(segments: list[str]) -> config_model.ConfigError:
     )
     parent = ".".join(segments[:depth])
     key_path = ".".join(segments[: depth + 1])
+    if key_path in _REMOVED_KEYS:
+        message, hint = _REMOVED_KEYS[key_path]
+        return config_model.ConfigError(message, key_path=key_path, hint=hint)
     known = sorted(
         {
             entry.path.split(".")[depth]
@@ -603,7 +647,7 @@ def _fits(entry: ConfigField, value: object) -> bool:
 
 
 def _type_hint(entry: ConfigField) -> str:
-    """A fix hint showing a value of the declared type."""
+    """A fix hint for the declared type; any example it shows is a value the key takes."""
     match entry.type_name:
         case "boolean":
             return "write true or false"
@@ -611,8 +655,11 @@ def _type_hint(entry: ConfigField) -> str:
             example = entry.default if isinstance(entry.default, int) else 10
             return f"write a whole number, such as {example}"
         case "list":
-            return "write a flow list, such as [a, b] (quote it in the shell)"
-    return "write a flow mapping, such as {key: value} (quote it in the shell)"
+            shown = f", such as [{', '.join(entry.choices[:2])}]" if entry.choices else ""
+            return (
+                f"write a list in brackets, items split by commas{shown} (quote it in the shell)"
+            )
+    return "write a mapping in braces, one `key: value` per item (quote it in the shell)"
 
 
 def override_value(dotted_path: str, text: str) -> Any:

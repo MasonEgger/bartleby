@@ -221,6 +221,36 @@ class TestSet:
         assert f"did you mean '{suggestion}'" in error
         assert (project / "bartleby.yml").read_text(encoding="utf-8") == SAMPLE
 
+    def test_rejects_a_section_value_holding_an_unknown_key_without_writing(
+        self, project: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(SystemExit) as exc:
+            main(["config", "set", "site.feed", "{nope: 2}"])
+
+        assert exc.value.code == 1
+        assert "site.feed.nope: unknown key" in capsys.readouterr().err
+        assert (project / "bartleby.yml").read_text(encoding="utf-8") == SAMPLE
+
+    def test_writes_a_section_value_of_known_keys(self, project: Path) -> None:
+        main(["config", "set", "site.feed", "{enabled: false}"])
+
+        text = (project / "bartleby.yml").read_text(encoding="utf-8")
+        assert yaml.safe_load(text)["site"]["feed"] == {"enabled": False}
+
+    def test_disables_one_plugin_by_name(self, project: Path) -> None:
+        main(["config", "set", "plugins.acme.feed", "false"])
+
+        text = (project / "bartleby.yml").read_text(encoding="utf-8")
+        assert yaml.safe_load(text)["plugins"] == {"acme.feed": False}
+
+    @pytest.mark.parametrize("override", ["plugins=[search]", "plugins.search=false"])
+    def test_validate_accepts_both_plugins_forms_as_an_override(
+        self, project: Path, override: str
+    ) -> None:
+        (project / "content").mkdir()
+
+        main(["validate", "--set", override])
+
     @pytest.mark.parametrize("value", ["Yes", "Hello: World", "2026-01-01", "42"])
     def test_keeps_a_string_value_as_typed(
         self, project: Path, capsys: pytest.CaptureFixture[str], value: str

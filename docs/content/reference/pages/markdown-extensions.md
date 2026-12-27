@@ -8,6 +8,8 @@ tags:
 Bartleby loads the extensions below on every build, in this order.
 Override the config of any of them with `markdown_extensions` in `bartleby.yml`.
 An override for an extension Bartleby configures itself merges over the bundled options, so a key you set wins and the rest stay.
+Each entry is a bare name or a mapping with `name` and `config`.
+The mkdocs shape (`- toc: {permalink: true}`) is a config error whose hint shows the native one, and a name that cannot be loaded is a config error too.
 See [Markdown pipeline](../../concepts/markdown-pipeline.md) for why the order matters and how overrides merge.
 
 ## Reference Features

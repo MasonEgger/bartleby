@@ -3,18 +3,18 @@
 
 from __future__ import annotations
 
-import re
 import string
 from typing import TYPE_CHECKING
 
 from slugify import slugify as _raw_slugify
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from bartleby.config import BartlebyConfig, ContentTypeConfig
     from bartleby.content import Page
 
 
-_DATE_PLACEHOLDER = re.compile(r"\{date(?::([^}]+))?\}")
 _SLUG_REPLACEMENTS: list[list[str]] = [["&", " and "]]
 
 
@@ -79,15 +79,12 @@ def generate_all_urls(pages: list[Page], config: BartlebyConfig) -> None:
 
 
 def _format_url(format_str: str, page: Page) -> str:
-    """Render ``url_format`` substituting slug, date, title, and categories placeholders."""
-    result = _DATE_PLACEHOLDER.sub(lambda match: _format_date(page, match.group(1)), format_str)
-    formatter = string.Formatter()
+    """Render ``url_format``, filling each placeholder through :data:`URL_PLACEHOLDERS`."""
     parts: list[str] = []
-    for literal, field_name, _spec, _conv in formatter.parse(result):
+    for literal, field_name, spec, _conversion in string.Formatter().parse(format_str):
         parts.append(literal)
-        if field_name is None:
-            continue
-        parts.append(_resolve_field(field_name, page))
+        if field_name is not None:
+            parts.append(URL_PLACEHOLDERS[field_name](page, spec))
     return "".join(parts)
 
 
@@ -100,16 +97,10 @@ def _format_date(page: Page, spec: str | None) -> str:
     return page.date.strftime(spec or "%Y-%m-%d")
 
 
-def _resolve_field(field_name: str, page: Page) -> str:
-    """Resolve a non-date URL placeholder to a slug string."""
-    if field_name == "slug":
-        return _slug_for(page)
-    if field_name == "title":
-        return slugify(page.title)
-    if field_name == "categories":
-        values = page.taxonomy_values.get("categories", [])
-        return slugify(values[0]) if values else ""
-    raise ValueError(f"unknown url_format placeholder: {{{field_name}}}")
+def _first_category_slug(page: Page) -> str:
+    """The slug of the page's first category, or an empty string when it has none."""
+    values = page.taxonomy_values.get("categories", [])
+    return slugify(values[0]) if values else ""
 
 
 def _slug_for(page: Page) -> str:
@@ -117,6 +108,19 @@ def _slug_for(page: Page) -> str:
     if page.slug_override:
         return slugify(page.slug_override)
     return slugify(page.abs_source_path.stem)
+
+
+URL_PLACEHOLDERS: dict[str, Callable[[Page, str | None], str]] = {
+    "slug": lambda page, _spec: _slug_for(page),
+    "title": lambda page, _spec: slugify(page.title),
+    "date": _format_date,
+    "categories": lambda page, _spec: _first_category_slug(page),
+}
+"""Every ``url_format`` placeholder, mapped to the function that fills it for a page.
+
+The function also gets the text after the placeholder's colon, which only ``date`` reads.
+:func:`bartleby.config.load_config` refuses a ``url_format`` that names anything else.
+"""
 
 
 def _path_to_url(page: Page) -> str:

@@ -525,7 +525,8 @@ def _build_parser() -> argparse.ArgumentParser:
     serve_parser.add_argument(
         "--events",
         action="store_true",
-        help="Emit structured JSON events (one object per line) for changes and rebuilds",
+        help="Print one JSON object per line for the start, each change, and each rebuild, "
+        "as --output json does",
     )
     _add_set_flag(serve_parser)
     _add_base_url_flag(serve_parser)
@@ -768,15 +769,39 @@ def _content_subdir(value: str) -> PurePosixPath:
     return subdir
 
 
-def _unknown_content_type(name: str, config: BartlebyConfig) -> UsageError:
-    """Build the usage error for a ``--type`` that bartleby.yml does not define."""
-    defined = ", ".join(config.content_types) or "none defined"
-    return UsageError(
-        format_error(
-            f"unknown content type {name!r}",
-            hint=f"use one of the content types in bartleby.yml ({defined})",
-        )
-    )
+def _unknown_content_type(
+    name: str, config: BartlebyConfig, *, other_targets: Sequence[str] = ()
+) -> UsageError:
+    """Build the usage error for a content type that bartleby.yml does not define.
+
+    :param name: The name as typed.
+    :param config: The loaded site configuration, whose content types the hint lists.
+    :param other_targets: Names the command accepts besides a content type.
+    """
+    if config.content_types:
+        hint = f"use one of the content types in bartleby.yml ({', '.join(config.content_types)})"
+    else:
+        hint = "bartleby.yml defines no content types; run `bartleby enable blog blog` to add one"
+    if other_targets:
+        hint += f", or use {' or '.join(other_targets)}"
+    return UsageError(format_error(f"unknown content type {name!r}", hint=hint))
+
+
+def _missing_page(path: str, pages: list[Page]) -> UsageError:
+    """Build the usage error for a page path that names no page.
+
+    :param path: The path as typed.
+    :param pages: Every page the command could have returned, drafts included.
+    """
+    sources = [page.source_path.as_posix() for page in pages]
+    listing = "run `bartleby content list` for every published path"
+    if not sources:
+        hint = "add a Markdown file under content/"
+    elif close := difflib.get_close_matches(normalise_source_path(path), sources, n=1):
+        hint = f"did you mean {close[0]!r}? {listing}"
+    else:
+        hint = f"{listing}; one page here is {sources[0]!r}"
+    return UsageError(format_error(f"no content page at {path!r}", hint=hint))
 
 
 # The starter files `new site` copies, laid out as they land in the new project.
@@ -1273,13 +1298,20 @@ def _cmd_schema(args: argparse.Namespace) -> Result:
     try:
         return derive_content_type_schema(target, config)
     except SchemaError as exc:
-        raise UsageError(str(exc)) from exc
+        raise _unknown_content_type(
+            target, config, other_targets=("authors", "taxonomies")
+        ) from exc
 
 
 def _cmd_content_list(args: argparse.Namespace) -> ContentList:
-    """List published content (``content list``) with curated fields."""
+    """List published content (``content list``) with curated fields.
+
+    :raises UsageError: When ``--type`` names an undefined content type.
+    """
     config_path = _resolve_config_path(args)
     config = load_config(config_path)
+    if args.type is not None and args.type not in config.content_types:
+        raise _unknown_content_type(args.type, config)
     pages = _discover_pages(config)
     return list_content(
         pages,
@@ -1301,7 +1333,7 @@ def _cmd_content_get(args: argparse.Namespace) -> ContentGet:
     try:
         return get_content(args.path, pages, config)
     except ContentQueryError as exc:
-        raise UsageError(str(exc)) from exc
+        raise _missing_page(args.path, pages) from exc
 
 
 def _cmd_render(args: argparse.Namespace) -> RenderOutput:
@@ -1316,13 +1348,7 @@ def _cmd_render(args: argparse.Namespace) -> RenderOutput:
     rendered = render_content(_resolve_config_path(args), command="render", include_drafts=True)
     page = _find_page(args.path, rendered.pages)
     if page is None:
-        sources = [page.source_path.as_posix() for page in rendered.pages]
-        if close := difflib.get_close_matches(normalise_source_path(args.path), sources, n=1):
-            hint = f"did you mean {close[0]!r}?"
-        else:
-            hint = "name a Markdown file under content/"
-            hint += f", such as {sources[0]!r}" if sources else ""
-        raise UsageError(format_error(f"no content page at {args.path!r}", hint=hint))
+        raise _missing_page(args.path, rendered.pages)
 
     result = RenderOutput(
         path=args.path,
@@ -1673,7 +1699,8 @@ def _cmd_serve(args: argparse.Namespace) -> None:
     """Start the development server (HTTP + initial build + change-driven rebuilds).
 
     ``DevServer.run`` binds its socket before the initial build, so a busy port
-    fails here at once rather than after a full build.
+    fails here at once rather than after a full build. ``--output json`` prints the same
+    event lines as ``--events``.
 
     :raises UsageError: When the host and port cannot be bound.
     """
@@ -1687,7 +1714,8 @@ def _cmd_serve(args: argparse.Namespace) -> None:
         config_path,
         host=host,
         port=port,
-        events=args.events,
+        events=args.events or args.output == "json",
+        quiet=args.quiet,
         overrides=_config_overrides(args),
     )
     try:

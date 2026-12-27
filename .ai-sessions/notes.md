@@ -108,7 +108,7 @@
 - Deviated: the table test and the search for sites without `hint=` also found the template page errors, the `404.html` template (a Jinja error there was a traceback), the `validate` `E003` line, and every `ThemeCompileError`, whose `hint` is now a required argument.
   A second test reads the package's source and fails on a labeled error built from literal text with no hint.
   Every file the author writes that is not UTF-8, or that holds a value YAML cannot convert (`2026-02-30`, `!!bool maybe`), is a labeled error naming the file, through `describe_value_error` in src/bartleby/errors.py; `_template_sources` and a `pyproject.toml` skip such bytes, since neither needs them.
-- Impact: the three Agent Surface usage errors still have no hint until Section 5, Step 4, and that test leaves `UsageError` out until then.
+- Interim, done in Section 5, Step 4 (the three errors carry hints, and the test covers `UsageError`): the three Agent Surface usage errors have no hint until then, and that test leaves `UsageError` out.
 
 ### Section 4, Step 1
 
@@ -155,6 +155,13 @@
 - Plan said: `except Exception` is allowed in four places only.
 - Deviated: `_WarningCollector.emit` in src/bartleby/build.py is one more, around `record.getMessage()` alone, and it only calls `handleError`, as `logging.StreamHandler.emit` does.
 - Impact: a hook's log call whose arguments fail to format in any way prints its traceback on stderr and does not end the build.
+
+### Section 5, Step 6
+
+- Plan said: `--events` with `--output text` is unchanged.
+- Deviated: its stdout is unchanged, but a rebuild that fails in a hook's or Bartleby's own code now also prints `error: <path>: <message>` on stderr before the traceback.
+  Events mode used to print the traceback alone there, and D-0025 wants the labeled line and the traceback on stderr every time.
+- Impact: `serve --quiet` also drops the `Output directory changed` line, which the plan does not name, since it only confirms progress.
 
 ## Owner Items
 

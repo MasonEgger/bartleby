@@ -16,7 +16,7 @@ Every command that does work accepts these flags, before or after the subcommand
 |------|---------|---------|
 | `--output {text,json}` | `text` | Output format. `json` is machine-readable and is the stable contract for agents. |
 | `--config CONFIG` | `./bartleby.yml` | Path to `bartleby.yml`. |
-| `--quiet` | off | Hide warnings and the text confirmation of `new`, `build`, and `generate-skill`. Errors, JSON output, and commands that return data still print. |
+| `--quiet` | off | Hide warnings and the text confirmation of `new`, `build`, `serve`, and `generate-skill`. Errors, JSON output, and commands that return data still print. |
 | `--verbose` | off | Log detailed progress to stderr, such as how many pages were found and where the build wrote them. |
 
 `--quiet` and `--verbose` exclude each other.
@@ -246,15 +246,19 @@ bartleby serve [--host HOST] [--port PORT] [--events] [--set KEY.PATH=VALUE] [--
 - `--port` defaults to `dev_server.port`, which defaults to `8000`.
   It must be 0 to 65535; 0 picks a free port, and anything else is a usage error.
 - `--events` prints one JSON object per line on stdout: a `ready` object once, then objects for each burst of changes and its rebuild.
+  `--output json` prints the same lines.
   See [the event stream](#the-event-stream).
 - `--set KEY.PATH=VALUE` overrides one config value for the whole session, rebuilds included.
 - `--base-url URL` overrides `site.url` for the whole session.
+- `--quiet` hides the startup lines, the `Rebuilt` lines, and the output directory line in text mode.
+  Errors still print, and so does every JSON line.
 
 The server always includes drafts.
 Every change triggers a full rebuild, because Bartleby has no incremental build.
 Changes that land within 100 ms of each other (an editor's save is several filesystem events) are one rebuild and one reload.
 A failed rebuild keeps serving the last good output, and in text mode prints each error to stderr as `error: <path>: <message>`.
-A rebuild that fails in code, such as a hook that raises or a hook file with a syntax error, is reported the same way with the exception's type and message, then prints the traceback on stderr, with `--events` too.
+A rebuild that fails in code, such as a hook that raises or a hook file with a syntax error, is reported the same way with the exception's type and message, then prints the traceback on stderr.
+Its error line and traceback reach stderr in every mode, `--quiet` and `--output json` included.
 The next good edit rebuilds.
 A successful rebuild prints `Rebuilt N pages in X ms` on stdout.
 
@@ -274,7 +278,7 @@ The address carries the host and port the server actually bound.
 
 ### The Event Stream
 
-With `--events`, the command prints these objects in place of the text above, one per line, and flushes each line as it writes it.
+With `--events` or `--output json`, the command prints these objects in place of the text above, one per line, and flushes each line as it writes it.
 
 | `type` | When | Fields |
 |--------|------|--------|
@@ -289,6 +293,7 @@ With `--events`, the command prints these objects in place of the text above, on
 
 One or more `change` objects, one per path in the burst, are always followed by one `rebuild` or one `error`.
 `output_dir` in `ready` and `rebuild` is relative to the project when the directory sits under it and absolute otherwise.
+When the first build fails, the command exits `1` with no `ready` line: `--output json` prints the [error object](#error-output) on stdout, and `--events` alone prints the error as text on stderr.
 
 ## `bartleby render`
 
@@ -306,7 +311,7 @@ With `--output json`, every format also returns the URL, word count, and reading
 The command renders every page, drafts included, through the build's own phases and prints the one you name, so the HTML is the body that `build` puts in the page.
 A published page's link to a draft stays unresolved, as in `build`, and a draft may link to another draft.
 [Plugin hooks](plugin-hooks.md#hooks-outside-a-build) run, and an error on any page fails the command with the code `build_error`.
-A `PATH` that names no page is a usage error whose hint names one that exists.
+A `PATH` that names no page is a usage error whose hint names one that exists and points at `bartleby content list`.
 
 ## `bartleby schema`
 
@@ -318,6 +323,7 @@ bartleby schema TARGET
 
 `TARGET` is a content type name, `authors`, or `taxonomies`.
 A disabled content type prints `enabled: false` under its first line, and its JSON carries `"enabled": false`.
+Any other `TARGET` is a usage error whose hint lists the content types you defined, plus `authors` and `taxonomies`.
 See [Agent output formats](agent-surface.md#bartleby-schema) for the output shapes.
 
 ## `bartleby content`
@@ -330,9 +336,11 @@ bartleby content get PATH
 ```
 
 `list` returns the path, title, date, content type, URL, and draft flag of each published page.
+`--type` keeps one content type; a name that `bartleby.yml` does not define is a usage error whose hint lists the ones it does.
 `--sort` defaults to `date`, newest first.
 `get` returns one page's metadata, raw Markdown body, and word count.
 `PATH` is the source path, as `list` shows it.
+A `PATH` that names no page is a usage error whose hint names the closest path, when one is close, and points at `bartleby content list`.
 
 ## `bartleby export`
 

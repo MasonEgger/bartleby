@@ -50,7 +50,7 @@ CONTENT_RULES: tuple[Rule, ...] = (
         "missing-description",
         _SEVERITY_WARNING,
         "A page has no description in its front matter.",
-        "add description: to the front matter; search, previews, and llms.txt read it",
+        "add description: to the front matter; search engines and link previews read it",
     ),
     Rule(
         "orphaned-page",

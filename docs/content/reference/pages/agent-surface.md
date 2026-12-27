@@ -15,11 +15,12 @@ For the flags of each command, read the [CLI reference](cli.md).
 
 Bartleby writes these files to the site root on every build.
 `ai.llms_txt`, `ai.llms_full_txt`, `ai.markdown_variants`, and `ai.agent_surface` switch them on or off, and all four default to `true`.
+When one is off, the other files do not link to what it would have written; the sections below say what each holds in its place.
 
 | File | Toggle | Contents |
 |------|--------|----------|
 | `<url>/index.md` | `ai.markdown_variants` | The page's Markdown body, without front matter, next to its HTML |
-| `llms.txt` | `ai.llms_txt` | Site overview with one link per Markdown variant, grouped by content type, described below |
+| `llms.txt` | `ai.llms_txt` | Site overview with one link per page, grouped by content type, described below |
 | `llms-full.txt` | `ai.llms_full_txt` | The Markdown body of every published page, each under a `---` separator with its title, absolute URL, and date |
 | `schema.json` | `ai.agent_surface` | Site manifest, described below |
 | `content-index.json` | `ai.agent_surface` | One entry per published page, described below |
@@ -44,6 +45,7 @@ The build stops with an `AgentSurfaceError` that names the page.
 When `ai.agent_surface` is on, a `Machine-readable` section follows with absolute links to `schema.json` and `content-index.json`.
 Then comes one section per content type that has published pages, in the order `content_types` lists them, and a `Pages` section for pages that have no content type.
 Each entry is one line: `- [Title](absolute-md-url): summary`.
+With `ai.markdown_variants` off, the link is the page's absolute HTML URL, which ends in `/`.
 The summary is the page description, else its excerpt, else its title, with whitespace runs collapsed to single spaces.
 
 `llms-full.txt` has the same header, then one block per published page.
@@ -62,7 +64,7 @@ Both files list published pages only, in source-path order.
 | `taxonomies` | Each taxonomy with its `name`, `slug_format`, and the `terms` in use with their `count` |
 | `authors` | The public author list, in the shape of `bartleby schema authors` |
 | `theme` | The active theme, described below |
-| `resources` | Absolute URLs for `sitemap`, `llms_txt`, `content_index`, and a `feeds` list |
+| `resources` | Absolute URLs for `sitemap`, `llms_txt`, `content_index`, and a `feeds` list. `llms_txt` is left out when `ai.llms_txt` is off. |
 
 Each entry in `resources.feeds` has `content_type` (`null` for the site-wide feed), `format` (`rss` or `atom`), and `url`.
 The file uses sorted keys and two-space indentation, so its output is stable between builds.
@@ -127,7 +129,8 @@ Each entry in `content` carries only fields that describe the page:
 |-----|--------------|
 | `title` | Always |
 | `type` | Always. The content type name, or `null` for a static page. |
-| `url`, `md_url` | Always. Both are absolute. |
+| `url` | Always. Absolute. |
+| `md_url` | Always. Absolute, or `null` when `ai.markdown_variants` is off. |
 | `description` | The page sets one |
 | `date` | The page has a date, in ISO format |
 | `authors` | The page lists author keys |
@@ -169,16 +172,18 @@ Each author has `id` and `name`, plus `url`, `image`, and `bio` when set.
 For `taxonomies`, the JSON is `{"taxonomies": [...]}`.
 Each taxonomy has `name`, `slug_format`, and `terms`, a list of `{term, count}` objects that counts published pages only.
 
-An unknown content type is a usage error and exits 2.
+An unknown content type is a usage error (exit 2) whose hint lists the defined types, `authors`, and `taxonomies`.
 
 ## `bartleby content`
 
 `bartleby content list --output json` returns `{"count": N, "content": [...]}`.
 Each entry has `path`, `title`, `date`, `type`, `url`, and `draft`.
 Only published pages appear.
+An unknown `--type` is a usage error (exit 2) whose hint lists the defined types; it is never an empty list.
 
 `bartleby content get PATH --output json` returns one object with `path`, `url`, `content_type`, `metadata`, `content` (the raw Markdown body), and `word_count`.
 `metadata` holds the title, date, description, authors, taxonomy terms, and draft flag.
+A path that names no page is a usage error (exit 2) whose hint names the closest path and `bartleby content list`.
 
 ## `bartleby export`
 

@@ -425,6 +425,9 @@ class DevServer:
     :meth:`dispatch_change`) which exercise the rebuild path without touching
     the network.
 
+    :ivar events: Whether to print JSON event lines on stdout in place of text.
+    :ivar quiet: Whether to leave out the text lines that only confirm progress: the startup
+        lines, ``Rebuilt``, and an output directory change. Errors and events still print.
     :ivar quiet_window: Seconds the change queue must stay quiet before the
         worker runs one rebuild for everything queued.
     :ivar last_result: The most recent successful build's summary.
@@ -437,6 +440,7 @@ class DevServer:
         host: str,
         port: int,
         events: bool = False,
+        quiet: bool = False,
         overrides: list[str] | None = None,
         quiet_window: float = DEFAULT_QUIET_WINDOW,
     ) -> None:
@@ -445,6 +449,7 @@ class DevServer:
         self.host = host
         self.port = port
         self.events = events
+        self.quiet = quiet
         self.quiet_window = quiet_window
         self.last_result: BuildResult | None = None
         # What failed the latest rebuild when it was code, a hook's or Bartleby's own, so
@@ -623,9 +628,9 @@ class DevServer:
         Under ``events`` this emits a ``change`` event per path, then either a
         ``rebuild`` event carrying the output directory or an ``error`` event
         listing the collected failures. In text mode each error goes to stderr
-        as ``error: <path>: <message>`` and a success prints one summary line.
-        In both modes a failure in a hook's or Bartleby's own code prints its
-        traceback to stderr after that.
+        as ``error: <path>: <message>`` and a success prints one summary line,
+        unless the server is quiet. In every mode a failure in a hook's or Bartleby's
+        own code prints that error line and then its traceback to stderr.
 
         :param rel_paths: The watched paths that changed, in order, without repeats.
         :param events: Whether to report as JSON events or as text.
@@ -640,7 +645,7 @@ class DevServer:
             if events:
                 lines = [format_page_error(error) for error in errors]
                 self.emit_event({"type": "error", "errors": lines})
-            else:
+            if not events or self._code_failure is not None:
                 for error in errors:
                     print(f"error: {format_page_error(error)}", file=sys.stderr, flush=True)
             if self._code_failure is not None:
@@ -655,7 +660,7 @@ class DevServer:
                 self.emit_event(
                     {"type": "rebuild", "status": "ok", "output_dir": result.output_dir}
                 )
-            else:
+            elif not self.quiet:
                 duration_ms = round(result.duration_seconds * 1000)
                 print(f"Rebuilt {result.page_count} pages in {duration_ms} ms", flush=True)
         return errors
@@ -669,7 +674,7 @@ class DevServer:
         if self._files is None:
             return
         site_dir = self.config_path.parent / result.config.output_dir
-        if self._files.serve_from(site_dir) and not events:
+        if self._files.serve_from(site_dir) and not events and not self.quiet:
             print(f"Output directory changed to {result.output_dir}", flush=True)
 
     def watch_theme(self, config: BartlebyConfig) -> None:
@@ -789,7 +794,7 @@ class DevServer:
 
         Once the watcher is running, prints the startup summary (build counts, the
         bound URL, how to stop): one ``ready`` JSON object line under ``--events``,
-        text otherwise.
+        nothing when quiet, text otherwise.
         """
         channel.loop = asyncio.get_running_loop()
         self._stop_worker.clear()
@@ -805,7 +810,7 @@ class DevServer:
             )
             if self.events:
                 self.emit_event(startup.to_dict())
-            else:
+            elif not self.quiet:
                 print(render(startup, "text"), flush=True)
             if ready is not None:
                 ready(port)

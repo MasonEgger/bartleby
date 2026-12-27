@@ -311,6 +311,89 @@ def test_serve_command_constructs_devserver(
     assert captured["ran"] is True
 
 
+@pytest.mark.parametrize(
+    ("flags", "events", "quiet"),
+    [
+        ([], False, False),
+        (["--events"], True, False),
+        (["--output", "json"], True, False),
+        (["--quiet"], False, True),
+        (["--quiet", "--output", "json"], True, True),
+    ],
+)
+def test_serve_maps_the_output_flags_to_the_server(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    flags: list[str],
+    events: bool,
+    quiet: bool,
+) -> None:
+    """``--output json`` is the server's events mode, and ``--quiet`` reaches the server."""
+    _enter_site(tmp_path, monkeypatch, {})
+    captured: dict[str, object] = {}
+
+    class FakeDevServer:
+        def __init__(self, _config_path: Path, **kwargs: object) -> None:
+            captured.update(kwargs)
+
+        def run(self) -> None:
+            """Return at once: only the constructor's arguments matter here."""
+
+    monkeypatch.setattr("bartleby.server.DevServer", FakeDevServer)
+    main(["serve", *flags])
+    assert captured["events"] is events
+    assert captured["quiet"] is quiet
+
+
+@pytest.mark.parametrize("quiet", [(), ("--quiet",)], ids=["default", "quiet"])
+def test_failed_first_build_ends_serve_with_the_normal_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    quiet: tuple[str, ...],
+) -> None:
+    """A site that does not build exits 1 with the error object, or the error line in text."""
+    _enter_site(tmp_path, monkeypatch, {"content/index.md": "[% nope %]\n"})
+
+    out, err = _run_failing(capsys, "serve", "--port", "0", "--output", "json", *quiet)
+    payload = json.loads(out)
+    assert payload["code"] == "build_error"
+    assert payload["file"] == "index.md"
+    assert err == ""
+
+    out, err = _run_failing(capsys, "serve", "--port", "0", *quiet)
+    assert out == ""
+    assert err.startswith("error [build_error] index.md: ")
+
+
+@pytest.mark.parametrize(
+    "flags", [[], ["--quiet"], ["--output", "json"], ["--quiet", "--output", "json"]]
+)
+@pytest.mark.parametrize("event", ["on_env(env, config)", "on_serve(server, config)"])
+def test_hook_failure_as_serve_starts_prints_its_traceback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    event: str,
+) -> None:
+    """No output flag hides the labeled line or the traceback of a hook that raises."""
+    hook = f"def {event}:\n    raise KeyError('x')\n"
+    _enter_site(tmp_path, monkeypatch, {"hooks/seo.py": hook})
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        main(["serve", "--port", "0", *flags])
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    line, _newline, rest = captured.err.partition("\n")
+    assert line.startswith("error [plugin_error] hooks/seo.py: ")
+    assert rest.startswith("Traceback (most recent call last):")
+    if "json" in flags:
+        assert json.loads(captured.out)["code"] == "plugin_error"
+    else:
+        assert captured.out == ""
+
+
 def test_serve_on_a_busy_port_fails_fast_with_a_labeled_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2817,29 +2900,51 @@ def test_render_formats_of_a_draft(
     assert _json_result(capsys, "render", "wip.md", "--format", "metadata") == shared
 
 
+@pytest.mark.parametrize("command", [["render"], ["content", "get"]], ids=["render", "get"])
 @pytest.mark.parametrize(
     ("path", "hint"),
     [
-        ("content/abuot.md", "did you mean 'about.md'?"),
-        ("zzz", "name a Markdown file under content/, such as 'about.md'"),
+        (
+            "content/abuot.md",
+            "did you mean 'about.md'? run `bartleby content list` for every published path",
+        ),
+        (
+            "zzz",
+            "run `bartleby content list` for every published path; one page here is 'about.md'",
+        ),
     ],
     ids=["close", "far"],
 )
-def test_render_missing_page_carries_a_hint(
+def test_missing_page_error_carries_a_hint(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    command: list[str],
     path: str,
     hint: str,
 ) -> None:
-    """The usage error names the path as typed and a page that exists."""
+    """The usage error names the path as typed, a page that exists, and how to list them."""
     _enter_site(tmp_path, monkeypatch, {"content/about.md": "About.\n"})
     with pytest.raises(SystemExit) as exc:
-        main(["render", path])
+        main([*command, path])
     assert exc.value.code == 2
     assert capsys.readouterr().err == (
         f"error [usage_error] no content page at {path!r} (fix: {hint})\n"
     )
+
+
+@pytest.mark.parametrize("command", [["render"], ["content", "get"]], ids=["render", "get"])
+def test_missing_page_on_a_site_with_no_pages_says_to_add_one(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    """An empty ``content/`` has no path to suggest and nothing to list."""
+    _enter_site(tmp_path, monkeypatch, {})
+    (tmp_path / "content" / "index.md").unlink()
+    payload = _usage_failure(capsys, *command, "a.md", "--output", "json")
+    assert payload["error"].endswith("(fix: add a Markdown file under content/)")
 
 
 def test_render_is_deterministic_and_writes_nothing(
@@ -3312,6 +3417,70 @@ def test_every_command_reports_an_unknown_flag_as_json(
     for path in paths:
         payload = _usage_failure(capsys, "--output", "json", *path, "--no-such-flag")
         assert payload["error"], path
+
+
+# --- the agent commands' own usage errors ------------------------------------
+
+_TYPE_HINT = "use one of the content types in bartleby.yml (blog)"
+
+
+@pytest.mark.parametrize(
+    ("argv", "message", "hint"),
+    [
+        (["content", "list", "--type", "nope"], "unknown content type 'nope'", _TYPE_HINT),
+        (
+            ["schema", "nope"],
+            "unknown content type 'nope'",
+            f"{_TYPE_HINT}, or use authors or taxonomies",
+        ),
+        (
+            ["content", "get", "indx.md"],
+            "no content page at 'indx.md'",
+            "did you mean 'index.md'?",
+        ),
+        (["render", "indx.md"], "no content page at 'indx.md'", "did you mean 'index.md'?"),
+    ],
+    ids=["list", "schema", "get", "render"],
+)
+def test_agent_command_usage_error_is_one_json_object_with_a_hint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    message: str,
+    hint: str,
+) -> None:
+    """An agent that misnames a type or a page learns what exists from the error itself."""
+    _enter_site(tmp_path, monkeypatch, {})
+    error = _usage_failure(capsys, *argv, "--output", "json")["error"]
+    assert error.startswith(f"{message} (fix: {hint}")
+
+
+@pytest.mark.parametrize("argv", [["content", "list", "--type", "nope"], ["schema", "nope"]])
+def test_unknown_type_hint_without_content_types_names_a_command_that_works(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+) -> None:
+    """With no type to list, the hint is the command that adds one."""
+    site = "site:\n  title: T\n  url: https://example.com\n"
+    _enter_site(tmp_path, monkeypatch, {"bartleby.yml": site})
+    error = _usage_failure(capsys, *argv, "--output", "json")["error"]
+    command = re.search(r"run `bartleby ([^`]+)`", error)
+    assert command is not None
+    main(command.group(1).split())
+    assert "blog" in load_config(tmp_path / "bartleby.yml").content_types
+
+
+def test_content_list_with_a_defined_type_or_none_lists_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The type check refuses nothing that bartleby.yml defines."""
+    _enter_site(tmp_path, monkeypatch, {"content/blog/post.md": "Post.\n"})
+    blog = _json_result(capsys, "content", "list", "--type", "blog")
+    assert [entry["path"] for entry in blog["content"]] == ["blog/post.md"]
+    assert _json_result(capsys, "content", "list")["count"] == 2
 
 
 # --- every page error of a failed build in JSON ------------------------------

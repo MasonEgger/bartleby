@@ -23,14 +23,15 @@ They describe published pages only.
   ``active`` is the intersection, which is what the built site can actually do.
   An agent reads ``active`` to know what to rely on; a name in ``enabled`` but not in
   ``implemented`` is a feature the build warned about and did not render.
-* ``resources``: absolute URLs for ``sitemap``, ``llms_txt``, ``content_index``, and a
-  ``feeds`` list of ``{content_type, format, url}`` objects.
+* ``resources``: absolute URLs for ``sitemap``, ``llms_txt`` (left out when ``ai.llms_txt``
+  is off), ``content_index``, and a ``feeds`` list of ``{content_type, format, url}`` objects.
 
 ``content-index.json`` is ``{"count": N, "content": [...]}``, one entry per published page
 in discovery order (sorted by source path).
 Each entry carries ``title``, ``type`` (``null`` for a page with no content type), absolute
-``url`` and ``md_url``, then ``description``, ``date``, ``authors``, one key per taxonomy,
-and one key per custom metadata field when the page sets them.
+``url`` and ``md_url`` (``null`` when ``ai.markdown_variants`` is off), then ``description``,
+``date``, ``authors``, one key per taxonomy, and one key per custom metadata field when the
+page sets them.
 Fields that configure the build (template, draft, URL overrides) are left out.
 
 Error-message contract: an :class:`AgentSurfaceError` names the colliding page source
@@ -48,7 +49,7 @@ from typing import TYPE_CHECKING
 from bartleby.content_query import select_published
 from bartleby.errors import format_error
 from bartleby.feeds import aggregate_feed_path, feed_path, writes_aggregate_feed
-from bartleby.llm import markdown_variant_url
+from bartleby.llm import absolute_variant_url
 from bartleby.schema_introspection import (
     derive_authors_schema,
     derive_content_type_schema,
@@ -170,7 +171,7 @@ def build_content_index(pages: list[Page], config: BartlebyConfig) -> dict[str, 
     for page in published:
         entry = curate_page_fields(page)
         entry["url"] = absolute_url(config.site.url, page.output_url)
-        entry["md_url"] = absolute_url(config.site.url, markdown_variant_url(page.output_url))
+        entry["md_url"] = absolute_variant_url(page, config)
         entries.append(entry)
     return {"count": len(entries), "content": entries}
 
@@ -268,12 +269,14 @@ def _resource_locations(config: BartlebyConfig) -> dict[str, object]:
                     "url": absolute_url(config.site.url, aggregate_feed_path("atom")),
                 }
             )
-    return {
+    resources: dict[str, object] = {
         "sitemap": absolute_url(config.site.url, "/sitemap.xml"),
-        "llms_txt": absolute_url(config.site.url, "/llms.txt"),
         "content_index": absolute_url(config.site.url, f"/{CONTENT_INDEX_PATH}"),
         "feeds": feeds,
     }
+    if config.ai.llms_txt:
+        resources["llms_txt"] = absolute_url(config.site.url, "/llms.txt")
+    return resources
 
 
 def schema_json_url(site: SiteConfig) -> str:

@@ -31,6 +31,7 @@ from watchdog.events import (
 )
 from websockets.exceptions import ConnectionClosed
 
+from bartleby.cli import main
 from bartleby.plugins import PluginError
 from bartleby.server import (
     RELOAD_WS_PATH,
@@ -749,12 +750,15 @@ def test_rebuild_reports_a_hook_syntax_error_as_a_page_error(project: Path) -> N
     assert errors[0].file_path == "hooks/broken.py"
 
 
+@pytest.mark.parametrize("quiet", [False, True], ids=["default", "quiet"])
 @pytest.mark.parametrize("events", [False, True], ids=["text", "events"])
 def test_hook_failure_during_a_rebuild_is_reported_and_serving_continues(
-    project: Path, capsys: pytest.CaptureFixture[str], events: bool
+    project: Path, capsys: pytest.CaptureFixture[str], events: bool, quiet: bool
 ) -> None:
-    """The error names the hook, its traceback goes to stderr, and the last build stays."""
-    server = DevServer(project / "bartleby.yml", host="127.0.0.1", port=0, events=events)
+    """The error line and its traceback go to stderr in every mode, and the last build stays."""
+    server = DevServer(
+        project / "bartleby.yml", host="127.0.0.1", port=0, events=events, quiet=quiet
+    )
     worker, port = start_running_server(server)
     try:
         capsys.readouterr()
@@ -771,12 +775,11 @@ def test_hook_failure_during_a_rebuild_is_reported_and_serving_continues(
 
         assert _wait_for(traceback_printed)
         line = "hooks/seo.py: on_env: KeyError: 'x' (fix: "
-        if events:
-            assert line in printed["out"]
-            assert printed["err"].startswith("Traceback (most recent call last):")
-        else:
-            assert printed["err"].startswith(f"error: {line}")
-        assert "raise KeyError('x')" in printed["err"]
+        assert (line in printed["out"]) == events
+        error_line, _newline, rest = printed["err"].partition("\n")
+        assert error_line.startswith(f"error: {line}")
+        assert rest.startswith("Traceback (most recent call last):")
+        assert "raise KeyError('x')" in rest
         assert "Welcome" in _fetch(port)
     finally:
         stop_running_server(server, worker)
@@ -804,17 +807,23 @@ def test_hook_cannot_end_a_rebuild_in_silence(
         stop_running_server(server, worker)
 
 
+@pytest.mark.parametrize("quiet", [False, True], ids=["default", "quiet"])
+@pytest.mark.parametrize("events", [False, True], ids=["text", "events"])
 def test_unlabeled_rebuild_failure_prints_its_traceback(
-    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    events: bool,
+    quiet: bool,
 ) -> None:
     """A bug met during a rebuild is one error line and then the full traceback."""
-    server = DevServer(project / "bartleby.yml", host="127.0.0.1", port=0)
+    server = DevServer(project / "bartleby.yml", host="127.0.0.1", port=0, quiet=quiet)
 
     def boom() -> None:
         raise ValueError("boom")
 
     monkeypatch.setattr(server, "build_once", boom)
-    server._rebuild_for(["content/index.md"], events=False)
+    server._rebuild_for(["content/index.md"], events=events)
     line, _newline, rest = capsys.readouterr().err.partition("\n")
     assert line == "error: bartleby.yml: ValueError: boom"
     assert rest.startswith("Traceback (most recent call last):")
@@ -904,6 +913,74 @@ def test_run_prints_rebuild_outcomes_in_text_mode(
         assert " ms" in stdout_seen
     finally:
         stop_running_server(server, worker)
+
+
+def test_quiet_server_prints_only_errors(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``quiet`` drops the startup, ``Rebuilt``, and output directory lines; errors still print."""
+    config_path = project / "bartleby.yml"
+    server = DevServer(config_path, host="127.0.0.1", port=0, quiet=True)
+    calls = _count_rebuilds(server)
+    worker, _port = start_running_server(server)
+    page = project / "content" / "index.md"
+    try:
+        page.write_text("---\ntitle: Home\n---\n\nEdited.\n", encoding="utf-8")
+        assert _wait_for(lambda: len(calls) == 1)
+        config = config_path.read_text(encoding="utf-8")
+        config_path.write_text(f"{config}\noutput_dir: public\n", encoding="utf-8")
+        assert _wait_for(lambda: len(calls) == 2)
+        page.write_text("---\ntitle: [unclosed\n---\n\nBody.\n", encoding="utf-8")
+        assert _wait_for(lambda: len(calls) == 3)
+    finally:
+        stop_running_server(server, worker)
+    assert [bool(errors) for errors in calls] == [False, False, True]
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("error: index.md: ")
+    assert len(captured.err.splitlines()) == 1
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--events"],
+        ["--output", "json"],
+        ["--quiet", "--output", "json"],
+        ["--quiet", "--events"],
+    ],
+    ids=" ".join,
+)
+def test_serve_command_prints_one_json_object_per_line(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+) -> None:
+    """``--output json`` and ``--events`` print the same stream, whatever ``--quiet`` says."""
+    servers: list[DevServer] = []
+
+    class RecordedServer(DevServer):
+        def run(self, *, ready: Callable[[int], None] | None = None) -> None:
+            servers.append(self)
+            super().run(ready=ready)
+
+    monkeypatch.setattr("bartleby.server.DevServer", RecordedServer)
+    argv = ["serve", "--config", str(project / "bartleby.yml"), "--port", "0", *flags]
+    worker = threading.Thread(target=main, args=(argv,), daemon=True)
+    worker.start()
+    page = project / "content" / "index.md"
+    try:
+        seen = _events_until(capsys, '"type": "ready"')
+        page.write_text("---\ntitle: Home\n---\n\nEdited.\n", encoding="utf-8")
+        seen += _events_until(capsys, '"type": "rebuild"')
+        page.write_text("---\ntitle: [unclosed\n---\n\nBody.\n", encoding="utf-8")
+        seen += _events_until(capsys, '"type": "error"')
+    finally:
+        stop_running_server(servers[0], worker)
+    events = [json.loads(line) for line in seen.splitlines()]
+    assert [event["type"] for event in events] == ["ready", "change", "rebuild", "change", "error"]
+    assert set(events[0]) == {"type", "url", "pages", "static_files", "output_dir", "stop_hint"}
 
 
 def test_rebuild_with_warnings_prints_one_summary_line(

@@ -63,6 +63,7 @@ Voice, audience, and constraints appear in the skills only when you declare them
 
 Three toggles under `ai` control what Bartleby publishes: `llms_txt`, `llms_full_txt`, and `markdown_variants`.
 A fourth, `agent_surface`, controls `schema.json` and `content-index.json`.
+The files that remain link only to what exists: without Markdown variants, `llms.txt` links to each page's HTML.
 Whether crawlers may index the site is a different decision, and `robots.txt` handles it.
 Keeping the two apart lets you publish `llms.txt` for agents that act on a person's request while still blocking opportunistic crawlers.
 The [crawler directives guide](../guides/posts/ai-crawler-directives.md) shows how.

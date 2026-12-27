@@ -216,7 +216,7 @@ def _ops_skill(pages: list[Page], config: BartlebyConfig, theme: ResolvedTheme) 
         "```",
         "",
         "`--strict` fails the build on unresolved cross-references.",
-        "`serve` runs until stopped, and `serve --events` prints one JSON event per line.",
+        "`serve` runs until stopped, and `serve --output json` prints one JSON event per line.",
         "`--quiet` and `--verbose` work on every command.",
         "",
         "## Discover existing content",

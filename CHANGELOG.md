@@ -456,6 +456,13 @@ Before, neither type-checked the tests, and the release build could start before
   A command group with no command, such as `bartleby --output json theme`, prints a JSON error object too, with the help on stderr.
 - A failed build with `--output json` lists every page error under `errors`, each with `file` and `message`; it reported only the first.
 - `bartleby build --output json` lists every warning the build logged under `warnings`, `--quiet` included; the array was always empty.
+- `bartleby content list --type <unknown>` is a usage error that lists the defined types, where it printed an empty list.
+  The errors for an unknown `schema` target and for a missing `content get` or `render` page now carry a fix hint.
+- The agent files follow the `ai` switches.
+  With `ai.markdown_variants: false`, `llms.txt` links to each page's HTML and every `md_url` in `content-index.json` is `null`; with `ai.llms_txt: false`, `schema.json` lists no `llms_txt`.
+  Before, they pointed at files the build had not written.
+- `bartleby serve` honors the global flags: `--output json` prints the `--events` lines, and `--quiet` drops the startup and `Rebuilt` lines while errors still print.
+  A rebuild that fails in a hook or in Bartleby's own code prints its error line on stderr before the traceback under `--events` too.
 
 ### Dependencies
 

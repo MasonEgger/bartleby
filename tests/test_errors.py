@@ -224,6 +224,14 @@ _FAILURES: dict[str, tuple[str, dict[str, str], tuple[str, ...]]] = {
         {"bartleby.yml": _BLOG},
         ("new", "post", "--type", "nope", "Title"),
     ),
+    "usage-list-type": (
+        "usage_error",
+        {"bartleby.yml": _BLOG},
+        ("content", "list", "--type", "nope"),
+    ),
+    "usage-schema": ("usage_error", {}, ("schema", "nope")),
+    "usage-get": ("usage_error", {}, ("content", "get", "nope.md")),
+    "usage-render": ("usage_error", {}, ("render", "nope.md")),
 }
 
 
@@ -346,7 +354,7 @@ def test_no_labeled_error_is_built_from_a_message_alone() -> None:
     labeled types is ``<Type>: <message>`` and prints a traceback instead.
     """
     error_types = {kind.__name__ for kind in LABELED_ERRORS}
-    error_types |= {"PageError", "ShortcodeError", "ValidationError"}
+    error_types |= {"PageError", "ShortcodeError", "UsageError", "ValidationError"}
     package = Path(bartleby.__file__).parent
     bare: list[str] = []
     for module in sorted(package.glob("*.py")):

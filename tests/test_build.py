@@ -680,6 +680,25 @@ def test_build_collects_all_page_errors_into_one_build_error(project: Path) -> N
     assert "second-post.md" in reported
 
 
+def test_build_collects_broken_shortcode_fragments(project: Path) -> None:
+    """Two pages that call a fragment with a Jinja error give two page errors in one report."""
+    (project / "shortcodes").mkdir()
+    (project / "shortcodes" / "broken.html").write_text("{{ missing.attr }}", encoding="utf-8")
+    posts = project / "content" / "blog" / "posts"
+    for name in ("first-post.md", "second-post.md"):
+        text = (posts / name).read_text(encoding="utf-8")
+        (posts / name).write_text(f"{text}\n[% broken %]\n", encoding="utf-8")
+
+    with pytest.raises(BuildError) as exc:
+        build(project / "bartleby.yml")
+
+    assert [error.file_path for error in exc.value.errors] == [
+        "blog/posts/first-post.md",
+        "blog/posts/second-post.md",
+    ]
+    assert all("shortcode 'broken' failed" in error.message for error in exc.value.errors)
+
+
 def test_failed_build_leaves_existing_site_untouched(project: Path) -> None:
     """A failing build never deletes or partially overwrites a pre-existing site/."""
     site_dir = project / "site"

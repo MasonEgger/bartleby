@@ -8,6 +8,10 @@ from typing import TYPE_CHECKING
 
 from slugify import slugify as _raw_slugify
 
+from bartleby.content import ContentError
+from bartleby.errors import format_error
+from bartleby.metadata import validate_standard_fields
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -16,6 +20,17 @@ if TYPE_CHECKING:
 
 
 _SLUG_REPLACEMENTS: list[list[str]] = [["&", " and "]]
+
+
+class URLGenerationError(Exception):
+    """Raised by :func:`generate_all_urls` when one or more pages cannot be given a URL.
+
+    :ivar errors: The :class:`ContentError` for each such page, keyed by its source path.
+    """
+
+    def __init__(self, errors: dict[str, ContentError]) -> None:
+        super().__init__("; ".join(f"{path}: {error}" for path, error in errors.items()))
+        self.errors = errors
 
 
 def absolute_url(site_url: str, path: str) -> str:
@@ -40,8 +55,8 @@ def generate_url(page: Page, content_type: ContentTypeConfig | None) -> str:
     :param content_type: The page's content type config, or ``None`` for
         pages that do not belong to one.
     :returns: A URL string starting with ``/`` and ending with ``/``.
-    :raises ValueError: When ``url_format`` references ``{date}`` but the
-        page has no date.
+    :raises ContentError: When ``url_format`` references ``{date}`` but the
+        page has no date, or one that is not a date.
     """
     if page.url_override is not None:
         return _normalise(page.url_override)
@@ -70,12 +85,19 @@ def generate_all_urls(pages: list[Page], config: BartlebyConfig) -> None:
     :param pages: Pages discovered by content discovery.
     :param config: Parsed Bartleby config (used to look up content type
         configs by ``page.content_type_name``).
+    :raises URLGenerationError: When any page has no URL, after every page was tried.
     """
+    errors: dict[str, ContentError] = {}
     for page in pages:
         content_type = (
             config.content_types.get(page.content_type_name) if page.content_type_name else None
         )
-        page.output_url = generate_url(page, content_type)
+        try:
+            page.output_url = generate_url(page, content_type)
+        except ContentError as exc:
+            errors[str(page.source_path)] = exc
+    if errors:
+        raise URLGenerationError(errors)
 
 
 def _format_url(format_str: str, page: Page) -> str:
@@ -90,9 +112,20 @@ def _format_url(format_str: str, page: Page) -> str:
 
 def _format_date(page: Page, spec: str | None) -> str:
     """Format the page's date with ``spec`` (defaults to ISO ``%Y-%m-%d``)."""
+    for error in validate_standard_fields(page):
+        if error.field == "date":
+            raise ContentError(error.message, source_path=error.file_path)
     if page.date is None:
-        raise ValueError(
-            f"page {page.source_path!s} has no date but url_format references {{date}}"
+        url_format_key = f"`content_types.{page.content_type_name}.url_format`"
+        raise ContentError(
+            format_error(
+                f"{url_format_key} uses `{{date}}`, but this page has no date",
+                hint=(
+                    "add a `date` to the page's front matter, "
+                    f"or remove `{{date}}` from {url_format_key}"
+                ),
+            ),
+            source_path=str(page.source_path),
         )
     return page.date.strftime(spec or "%Y-%m-%d")
 

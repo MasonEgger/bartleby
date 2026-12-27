@@ -236,3 +236,21 @@ def test_null_custom_metadata_reads_as_an_absent_key(tmp_path: Path, front_matte
 def test_null_inside_a_mapping_reads_as_an_absent_key(tmp_path: Path) -> None:
     """The null rule holds inside a mapping too."""
     assert _custom_metadata(tmp_path, "links: {repo: a, docs: null}") == {"links": {"repo": "a"}}
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["2026-03-01", "2026-03-01 10:30:00", '"2026-03-01"'],
+    ids=["yaml-date", "yaml-datetime", "iso-string"],
+)
+def test_usable_dates_reach_the_page(tmp_path: Path, value: str) -> None:
+    """A YAML date, a YAML datetime, and an ISO string give the same ``page.date``."""
+    (tmp_path / "bartleby.yml").write_text(
+        "site:\n  title: T\n  url: https://example.com\n", encoding="utf-8"
+    )
+    content = tmp_path / "content"
+    content.mkdir()
+    (content / "page.md").write_text(f"---\ndate: {value}\n---\n", encoding="utf-8")
+    pages, _assets = discover_content(load_config(tmp_path / "bartleby.yml"), content)
+    assert pages[0].date == datetime.date(2026, 3, 1)
+    assert pages[0].rejected_fields == {}

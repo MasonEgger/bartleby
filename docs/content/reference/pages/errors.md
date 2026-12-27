@@ -44,8 +44,12 @@ See [CLI commands](cli.md) for the codes and exit codes.
 | `author_error` | `missing required field 'name'` | Add `name:` under the author id. |
 | `build_error` | `unknown author key` | Use one of the ids the message lists, or add the id to `.authors.yml`. |
 | `build_error` | `content_types.<type>.metadata.<field>` | Fix the page's front matter, or relax the schema line the message names. |
+| `build_error` | `is not a calendar date` | Write the page's `date` as `YYYY-MM-DD`, with a day the month has. |
+| `build_error` | `is not a boolean` | Write the page's `draft` as `true` or `false`, without quotes. |
+| `build_error` | `but this page has no date` | Add a `date` to the page, or remove `{date}` from the content type's `url_format`. `content list`, `content get`, and `export` without `--include-html` report it as a `content_error`. |
 | `build_error` | `content directory does not exist` | Run from the directory that holds `bartleby.yml`, or create `content/`. |
 | `build_error` | `unknown shortcode` | Create `shortcodes/<name>.html` under `templates/`, or fix the name. |
+| `build_error` | `shortcode '<name>' failed` | Fix the Jinja2 error in `shortcodes/<name>.html`. For a syntax error, the hint names the line. |
 | `theme_error` | `missing theme.yml` | A theme directory needs a `theme.yml` with a `name`. `bartleby theme eject` copies a working one. |
 | `theme_error` | `theme path does not exist` | Point `theme.path` at an existing directory, relative to the project. |
 | `theme_error` | `unknown bundled theme` | Use `base`, `material`, or `scrivener`, or use `theme.path`. |

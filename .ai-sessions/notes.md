@@ -54,6 +54,30 @@
   A null inside a mapping is dropped like a top-level null, and `_jsonable` writes NaN and infinity as the strings `nan` and `inf`.
 - Impact: `content-index.json` stays valid JSON for every float YAML can hold.
 
+### Section 3, Step 1
+
+- Plan said: record a `date` string that is not ISO and a `draft` that is not a boolean on the page, and report them in `validate_page_metadata`.
+- Deviated: `Page.rejected_fields` also takes a `date` of another type (`20261224`, a list), which used to be dropped in silence.
+  `parse_front_matter` loads with a `SafeLoader` subclass that keeps an impossible date (`2026-02-30`) as text, because PyYAML raises a `ValueError` for it during discovery.
+  A null `date` or `draft` reads as an absent key, the rule custom metadata follows.
+  The commands that read pages without validating them (`content list`, `content get`, `render`, `export`, `schema taxonomies`, `generate-skill`) go through `_discover_pages` in src/bartleby/cli.py, which logs one warning per rejected value and sets `page.draft` to `True` when the `draft` value was rejected.
+- Impact: a page with `draft: "true"` stays hidden from those commands, `--quiet` included, while discovery leaves `page.draft` as `False` so the build and `validate` still reach the error.
+
+### Section 3, Step 2
+
+- Plan said: the URL phase raises its own `BuildError` after metadata validation, and `_validate_urls` reports each problem.
+- Deviated: the spec sentence says the error is "collected with the metadata errors", so one `BuildError` holds both.
+  `assign_urls` in src/bartleby/build.py wraps `generate_all_urls` for `build`, `validate`, and `render`, and `_validate_urls` is gone.
+  A page whose `date` was rejected gets that one error and no second one for the missing date.
+  `generate-skill` places no pages, since no skill holds a page URL.
+- Impact: `render` reports a dateless page as `build_error`; `content list`, `content get`, and `export` without `--include-html` place one page at a time and report it as `content_error`.
+
+### Section 3, Step 3
+
+- Plan said: catch `TemplateNotFound` first, then `TemplateError`, around `get_template` and `render`.
+- Deviated: the "unknown shortcode" branch covers `get_template` only, since a `TemplateNotFound` from `render` is a missing include inside a fragment that exists.
+- Interim, for Section 4, Step 2: `_validate_crossrefs` still skips a page on `ShortcodeError`, so `validate` passes a site whose fragment has a Jinja error until it reports `E005`.
+
 ## Owner Items
 
 - src/bartleby/cli.py (simplify-dropped, decision): a path argument whose name is not valid UTF-8 (--config, export --file, theme eject --to) is refused with a labeled usage error. The last validator pass upheld it and notes one regression: --config under a non-UTF-8 directory built before; building from inside that directory still works.

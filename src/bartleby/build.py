@@ -49,7 +49,7 @@ from bartleby.markdown_pipeline import (
     html_to_plain_text,
     render_markdown,
 )
-from bartleby.metadata import validate_all_metadata
+from bartleby.metadata import ValidationError, validate_all_metadata
 from bartleby.navigation import Navigation, build_navigation, link_pages
 from bartleby.plugins import PluginCollection, discover_hooks, discover_plugins
 from bartleby.search import build_search_index, write_search_index
@@ -70,7 +70,7 @@ from bartleby.templates import (
     resolve_template_name,
 )
 from bartleby.theme_loader import select_theme
-from bartleby.urls import generate_all_urls
+from bartleby.urls import URLGenerationError, generate_all_urls
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -453,6 +453,29 @@ def _warn_ignored_markwright_config(project_dir: Path, config_name: str) -> None
         )
 
 
+def assign_urls(
+    pages: list[Page], config: BartlebyConfig, metadata_errors: list[ValidationError]
+) -> list[PageError]:
+    """Set every page's output URL and report each page that cannot have one.
+
+    :param pages: The pages to place.
+    :param config: The parsed Bartleby config.
+    :param metadata_errors: What metadata validation already reported for ``pages``. A page
+        whose ``date`` it reported is left out here, since fixing that value fixes the URL.
+    :returns: One :class:`PageError` per page without a URL.
+    """
+    try:
+        generate_all_urls(pages, config)
+    except URLGenerationError as exc:
+        reported = {error.file_path for error in metadata_errors if error.field == "date"}
+        return [
+            PageError(file_path=path, message=str(error))
+            for path, error in exc.errors.items()
+            if path not in reported
+        ]
+    return []
+
+
 def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     """Phase 2: drop drafts, validate metadata, and build the page/nav graph.
 
@@ -460,7 +483,7 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     pages), navigation, the Jinja environment, the markdown renderer, data
     files, build info, and the temp/final output directories.
 
-    :raises BuildError: When metadata validation fails.
+    :raises BuildError: When metadata validation fails, or a page cannot be given a URL.
     """
     config = state.config
     plugins = state.plugins
@@ -477,15 +500,13 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     state.pages = pages
 
     metadata_errors = validate_all_metadata(pages, config, state.authors)
-    if metadata_errors:
-        raise BuildError(
-            [
-                PageError(file_path=error.file_path, message=error.message)
-                for error in metadata_errors
-            ]
-        )
+    page_errors = [
+        PageError(file_path=error.file_path, message=error.message) for error in metadata_errors
+    ]
+    page_errors += assign_urls(pages, config, metadata_errors)
+    if page_errors:
+        raise BuildError(page_errors)
 
-    generate_all_urls(pages, config)
     state.taxonomy_data = build_taxonomies(pages, config)
     taxonomy_pages = generate_taxonomy_pages(state.taxonomy_data, config)
     # Built before listing generation so listing intro content (content/{type}/index.md)

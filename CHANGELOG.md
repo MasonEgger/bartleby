@@ -323,6 +323,12 @@ Before, neither type-checked the tests, and the release build could start before
 
 ### Fixed
 
+- A `date` that is not a calendar date (`12/24/2026`, `2026-02-30`) and a `draft` that is not a boolean (`"false"`) are metadata errors on their page, collected with the others.
+  Before, a bad `date` was a `ValueError` traceback or was dropped in silence, and any non-empty `draft` text, `"false"` included, hid the page.
+- A page without a `date` in a content type whose `url_format` uses `{date}` is a page error with a fix, collected with the metadata errors, and `validate` names the file on its `E002` line.
+  Before, the build stopped at the first such page with a `ValueError` traceback.
+- A Jinja error inside a shortcode's template is a page error that names the page, the shortcode, and the file to fix, collected with the other page errors.
+  Before, an attribute of an undefined name or a syntax error in `shortcodes/<name>.html` ended the build in a Jinja traceback.
 - A `markdown_extensions` entry Bartleby cannot use is a `config_error` when the config loads, so `validate` and `config set` report it.
   The mkdocs shape (`- toc: {permalink: true}`) is refused with the native shape in the hint, and so are an extra key beside `name` and `config` and a `config` that is not a mapping.
   Before, each of these was ignored in silence.

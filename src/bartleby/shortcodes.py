@@ -4,7 +4,8 @@
 """Shortcode preprocessing.
 
 Error-message contract: a :class:`ShortcodeError` names the shortcode and the template
-file that would define it, as ``unknown shortcode 'x' (fix: create shortcodes/x.html ...)``
+file that would define it, as ``unknown shortcode 'x' (fix: create shortcodes/x.html ...)``,
+and a Jinja error inside that file as ``shortcode 'x' failed: <error> (fix: ...)``
 (see :func:`bartleby.errors.format_error`). The build prefixes the page file, so the
 reader sees which page used it and which template to add.
 """
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
 
 
 class ShortcodeError(Exception):
-    """Raised when a shortcode references a missing template or invalid syntax."""
+    """Raised when a shortcode's template is missing or fails to parse or render."""
 
 
 _OPEN_TAG_RE = re.compile(r"\[%\s*([a-zA-Z_][\w-]*)((?:\s+[^%]*?)?)\s*%\]")
@@ -49,7 +50,7 @@ def process_shortcodes(
     :param jinja_env: Bartleby's Jinja2 environment (used to load
         ``shortcodes/{name}.html`` templates).
     :returns: The source with every shortcode replaced by its rendered output.
-    :raises ShortcodeError: When a shortcode's template cannot be loaded.
+    :raises ShortcodeError: When a shortcode's template cannot be loaded or rendered.
     """
     protected_spans = _collect_protected_spans(markdown_source)
     result_chars: list[str] = []
@@ -156,7 +157,10 @@ def _render_shortcode(
     context: Mapping[str, object],
     jinja_env: jinja2.Environment,
 ) -> str:
-    """Load and render one shortcode template fragment."""
+    """Load and render one shortcode template fragment.
+
+    :raises ShortcodeError: When the fragment is missing, or Jinja cannot parse or render it.
+    """
     try:
         template = jinja_env.get_template(f"shortcodes/{name}.html")
     except jinja2.TemplateNotFound as exc:
@@ -169,7 +173,30 @@ def _render_shortcode(
                 ),
             )
         ) from exc
+    except jinja2.TemplateError as exc:
+        raise _fragment_error(name, exc) from exc
+
     render_context: dict[str, object] = dict(context)
     render_context.update(arguments)
     render_context["content"] = content
-    return template.render(**render_context)
+    try:
+        return template.render(**render_context)
+    except jinja2.TemplateError as exc:
+        raise _fragment_error(name, exc) from exc
+
+
+def _fragment_error(name: str, error: jinja2.TemplateError) -> ShortcodeError:
+    """Describe a Jinja error raised while parsing or rendering the fragment for ``name``.
+
+    A syntax error is located at its line, in an included template when that is where it is.
+    """
+    fragment = f"shortcodes/{name}.html"
+    if isinstance(error, jinja2.TemplateSyntaxError):
+        hint = f"correct the template syntax at line {error.lineno} of {error.name or fragment}"
+    else:
+        hint = f"correct the expression or tag in {fragment} that raises this"
+    return ShortcodeError(
+        format_error(
+            f"shortcode {name!r} failed: {type(error).__name__}: {error.message}", hint=hint
+        )
+    )

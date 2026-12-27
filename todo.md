@@ -22,9 +22,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 3: No Tracebacks
 
-- [ ] Step 1: A bad `date` or `draft` is a metadata error
-- [ ] Step 2: `{date}` on a dateless page is a page error
-- [ ] Step 3: A Jinja error inside a shortcode is a labeled page error
+- [x] Step 1: A bad `date` or `draft` is a metadata error
+- [x] Step 2: `{date}` on a dateless page is a page error
+- [x] Step 3: A Jinja error inside a shortcode is a labeled page error
 - [ ] Step 4: A hook exception is a `plugin_error`
 - [ ] Step 5: Anything else is an `internal_error`
 - [ ] Step 6: Every labeled error carries a fix hint

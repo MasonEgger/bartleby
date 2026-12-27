@@ -24,6 +24,7 @@ from bartleby.agent_surface import AgentSurfaceError
 from bartleby.authors import AuthorError, load_authors
 from bartleby.build import (
     BuildError,
+    assign_urls,
     async_build,
     build_dry_run,
     calculate_readtime,
@@ -53,7 +54,7 @@ from bartleby.errors import format_error
 from bartleby.export import export_content
 from bartleby.linting import RULES, RULES_BY_ID, lint_site
 from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
-from bartleby.metadata import validate_all_metadata
+from bartleby.metadata import validate_all_metadata, validate_standard_fields
 from bartleby.navigation import build_navigation, content_type_dirs, nav_lists_source
 from bartleby.output import (
     BuildOutput,
@@ -97,7 +98,6 @@ from bartleby.theme_loader import (
     inspect_chain,
     select_theme,
 )
-from bartleby.urls import generate_all_urls
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -1015,25 +1015,21 @@ def _cmd_validate(args: argparse.Namespace) -> ValidateOutput:
         if not {"on_startup", "on_config", "on_pre_build", "on_files"} & plugins.events.keys():
             raise
 
+    metadata_errors = validate_all_metadata(pages, config, authors)
     errors: list[ValidationError] = [
         ValidationError(file=error.file_path, line=0, field="", message=error.message, code="E001")
-        for error in validate_all_metadata(pages, config, authors)
+        for error in metadata_errors
     ]
-    errors += _validate_urls(pages, config)
+    errors += [
+        ValidationError(
+            file=error.file_path, line=0, field="url", message=error.message, code="E002"
+        )
+        for error in assign_urls(pages, config, metadata_errors)
+    ]
     errors += _validate_template_overrides(pages, config, project_dir)
     errors += _validate_crossrefs(pages, config, project_dir, content_dir)
 
     return ValidateOutput(valid=not errors, files_checked=len(pages), errors=errors)
-
-
-def _validate_urls(pages: list[Page], config: BartlebyConfig) -> list[ValidationError]:
-    """Dry-run URL generation, reporting any page whose URL cannot be built."""
-    errors: list[ValidationError] = []
-    try:
-        generate_all_urls(pages, config)
-    except ValueError as exc:
-        errors.append(ValidationError(file="", line=0, field="url", message=str(exc), code="E002"))
-    return errors
 
 
 def _validate_template_overrides(
@@ -1091,6 +1087,23 @@ def _validate_crossrefs(
     return errors
 
 
+def _discover_pages(config: BartlebyConfig) -> list[Page]:
+    """Read the site's pages for a command that does not validate their metadata.
+
+    Each front matter value a page cannot use, such as a ``date`` that is not a date, is
+    logged as a warning, since the command goes on without it. A page whose ``draft`` value
+    cannot be read counts as a draft here, so it is never published by a command that would
+    not report the value as an error.
+    """
+    pages, _assets = discover_content(config, config.config_dir / "content")
+    for page in pages:
+        for error in validate_standard_fields(page):
+            logging.getLogger("bartleby").warning("%s: %s", error.file_path, error.message)
+        if "draft" in page.rejected_fields:
+            page.draft = True
+    return pages
+
+
 def _cmd_schema(args: argparse.Namespace) -> Result:
     """Introspect a schema: ``schema <content-type|authors|taxonomies>``.
 
@@ -1106,7 +1119,7 @@ def _cmd_schema(args: argparse.Namespace) -> Result:
         authors = load_authors(config.config_dir / config.authors_file)
         return derive_authors_schema(authors)
     if target == "taxonomies":
-        pages, _assets = discover_content(config, config.config_dir / "content")
+        pages = _discover_pages(config)
         return derive_taxonomies_schema(pages, config)
     try:
         return derive_content_type_schema(target, config)
@@ -1118,7 +1131,7 @@ def _cmd_content_list(args: argparse.Namespace) -> ContentList:
     """List published content (``content list``) with curated fields."""
     config_path = _resolve_config_path(args)
     config = load_config(config_path)
-    pages, _assets = discover_content(config, config.config_dir / "content")
+    pages = _discover_pages(config)
     return list_content(
         pages,
         config,
@@ -1135,7 +1148,7 @@ def _cmd_content_get(args: argparse.Namespace) -> ContentGet:
     """
     config_path = _resolve_config_path(args)
     config = load_config(config_path)
-    pages, _assets = discover_content(config, config.config_dir / "content")
+    pages = _discover_pages(config)
     try:
         return get_content(args.path, pages, config)
     except ContentQueryError as exc:
@@ -1155,12 +1168,13 @@ def _cmd_render(args: argparse.Namespace) -> RenderOutput:
     project_dir = config_path.parent
     config = load_config(config_path)
     content_dir = project_dir / "content"
-    pages, _assets = discover_content(config, content_dir)
+    pages = _discover_pages(config)
     page = _find_page(args.path, pages)
     if page is None:
         raise UsageError(f"no content page at {args.path!r}")
 
-    generate_all_urls(pages, config)
+    if url_errors := assign_urls(pages, config, []):
+        raise BuildError(url_errors)
     metadata = _render_metadata(page)
     word_count = len(page.raw_content.split())
     read_time = calculate_readtime(page.raw_content)
@@ -1254,7 +1268,7 @@ def _cmd_export(args: argparse.Namespace) -> RawOutput:
         config, pages = rendered.config, rendered.pages
     else:
         config = load_config(config_path)
-        pages, _assets = discover_content(config, config.config_dir / "content")
+        pages = _discover_pages(config)
     if args.type is not None and args.type not in config.content_types:
         raise _unknown_content_type(args.type, config)
     payload = export_content(
@@ -1286,8 +1300,7 @@ def _write_skills(config_path: Path, config: BartlebyConfig) -> GenerateSkillOut
     """Render the agent skills for the site at ``config_path`` and write them to disk."""
     project_dir = config_path.parent
     authors = load_authors(project_dir / config.authors_file)
-    pages, _assets = discover_content(config, project_dir / "content")
-    generate_all_urls(pages, config)
+    pages = _discover_pages(config)
 
     shortcodes = _discover_shortcode_names(project_dir)
     style_guide_text = _load_style_guide(project_dir, config.ai.skills.style_guide)

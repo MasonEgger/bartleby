@@ -2209,3 +2209,261 @@ def test_new_site_removes_its_directory_when_scaffolding_fails(
     with pytest.raises(RuntimeError, match="disk full"):
         main(["new", "site", "mysite"])
     assert not (tmp_path / "mysite").exists()
+
+
+def _enter_site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str]) -> None:
+    """Write a small site with a ``blog`` type, plus ``files``, and chdir into it."""
+    config = (
+        "site:\n  title: T\n  url: https://example.com\ncontent_types:\n  blog:\n    path: blog\n"
+    )
+    for name, text in {"bartleby.yml": config, "content/index.md": "Home.\n", **files}.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+
+def _run_failing(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[str, str]:
+    """Run a command that must exit 1 and return its stdout and stderr."""
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        main(list(argv))
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert "Traceback" not in captured.err
+    return captured.out, captured.err
+
+
+@pytest.mark.parametrize(
+    ("front_matter", "message"),
+    [
+        ("date: 12/24/2026", "date: '12/24/2026' is not a calendar date (fix: use YYYY-MM-DD)"),
+        (
+            'draft: "true"',
+            "draft: 'true' is not a boolean (fix: use true or false without quotes)",
+        ),
+    ],
+    ids=["date", "draft"],
+)
+def test_unusable_front_matter_fails_build_and_validate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    front_matter: str,
+    message: str,
+) -> None:
+    """``build`` and ``validate`` each report the value once, naming the page."""
+    _enter_site(tmp_path, monkeypatch, {"content/blog/a.md": f"---\n{front_matter}\n---\n"})
+
+    _out, err = _run_failing(capsys, "build")
+    assert err.splitlines() == [f"error [build_error] blog/a.md: {message}"]
+
+    out, _err = _run_failing(capsys, "validate")
+    assert [line for line in out.splitlines() if "[E0" in line] == [
+        f"blog/a.md:0 [E001] : {message}"
+    ]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("content", "list"),
+        ("content", "get", "blog/a.md"),
+        ("render", "blog/a.md"),
+        ("export",),
+        ("schema", "taxonomies"),
+        ("generate-skill",),
+    ],
+    ids=" ".join,
+)
+def test_commands_that_skip_validation_warn_about_unusable_front_matter(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    command: tuple[str, ...],
+) -> None:
+    """A command that reads pages without validating them names the value it cannot use."""
+    _enter_site(tmp_path, monkeypatch, {"content/blog/a.md": "---\ndate: 12/24/2026\n---\n"})
+    main(list(command))
+    assert [record.getMessage() for record in caplog.records] == [
+        "blog/a.md: date: '12/24/2026' is not a calendar date (fix: use YYYY-MM-DD)"
+    ]
+
+
+_DATED_CONFIG = (
+    "site: {title: T, url: https://example.com}\n"
+    "content_types: {blog: {path: blog, url_format: '{date}/{slug}'}}\n"
+)
+_DATELESS_MESSAGE = (
+    "`content_types.blog.url_format` uses `{date}`, but this page has no date "
+    "(fix: add a `date` to the page's front matter, "
+    "or remove `{date}` from `content_types.blog.url_format`)"
+)
+
+
+def test_validate_reports_each_dateless_page_with_its_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``E002`` names the page, once per page, and leaves out a page whose date was rejected."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "bartleby.yml": _DATED_CONFIG,
+            "content/blog/a.md": "A.\n",
+            "content/blog/b.md": "B.\n",
+            "content/blog/c.md": "---\ndate: 12/24/2026\n---\n",
+        },
+    )
+    out, _err = _run_failing(capsys, "validate")
+    assert [line for line in out.splitlines() if "[E0" in line] == [
+        "blog/c.md:0 [E001] : date: '12/24/2026' is not a calendar date (fix: use YYYY-MM-DD)",
+        f"blog/a.md:0 [E002] url: {_DATELESS_MESSAGE}",
+        f"blog/b.md:0 [E002] url: {_DATELESS_MESSAGE}",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("command", "code"),
+    [
+        (("build",), "build_error"),
+        (("render", "index.md"), "build_error"),
+        (("content", "list"), "content_error"),
+        (("content", "get", "blog/a.md"), "content_error"),
+        (("export",), "content_error"),
+    ],
+    ids=["build", "render", "content-list", "content-get", "export"],
+)
+def test_dateless_page_is_a_labeled_json_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: tuple[str, ...],
+    code: str,
+) -> None:
+    """Every command that places pages reports the page in its JSON error object."""
+    _enter_site(
+        tmp_path, monkeypatch, {"bartleby.yml": _DATED_CONFIG, "content/blog/a.md": "A.\n"}
+    )
+    out, _err = _run_failing(capsys, *command, "--output", "json")
+    assert json.loads(out) == {"error": _DATELESS_MESSAGE, "code": code, "file": "blog/a.md"}
+
+
+def test_build_labels_a_jinja_error_inside_a_shortcode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each page that calls a broken fragment prints one labeled line and no traceback."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "shortcodes/broken.html": "{{ missing.attr }}",
+            "shortcodes/unclosed.html": "{% if %}",
+            "content/a.md": "[% broken %]\n",
+            "content/b.md": "[% unclosed %]\n",
+        },
+    )
+    _out, err = _run_failing(capsys, "build")
+    first, second = err.splitlines()
+    assert first.startswith(
+        "error [build_error] a.md: shortcode 'broken' failed: UndefinedError: "
+    )
+    assert second.startswith("error [build_error] b.md: shortcode 'unclosed' failed: ")
+    assert "line 1 of shortcodes/unclosed.html" in second
+
+
+@pytest.mark.parametrize("quiet", [(), ("--quiet",)], ids=["default", "quiet"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("export", "--include-content"),
+        ("content", "list", "--output", "json"),
+        ("schema", "taxonomies", "--output", "json"),
+        ("generate-skill",),
+    ],
+    ids=["export", "content-list", "schema-taxonomies", "generate-skill"],
+)
+def test_page_with_an_unreadable_draft_value_is_never_published(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: tuple[str, ...],
+    quiet: tuple[str, ...],
+) -> None:
+    """A ``draft`` that cannot be read counts as a draft wherever nothing validates it."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "bartleby.yml": "site: {title: T, url: https://example.com}\n"
+            "taxonomies: {tags: {}}\n"
+            "content_types: {blog: {path: blog, taxonomies: [tags]}}\n",
+            "content/blog/shown.md": "---\ntags: [visible]\n---\n\nPublic.\n",
+            "content/blog/hidden.md": '---\ndraft: "true"\ntags: [leak]\n---\n\nleak body\n',
+        },
+    )
+    main([*command, *quiet])
+    output = capsys.readouterr().out
+    skills = "".join(
+        path.read_text(encoding="utf-8") for path in (tmp_path / ".claude").rglob("*.md")
+    )
+    assert "visible" in output + skills or "shown.md" in output
+    assert "leak" not in output + skills
+    assert "hidden.md" not in output + skills
+
+
+def test_content_get_reports_an_unreadable_draft_value_as_a_draft(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``content get`` still returns the page, marked as a draft."""
+    _enter_site(tmp_path, monkeypatch, {"content/blog/a.md": '---\ndraft: "false"\n---\n'})
+    main(["content", "get", "blog/a.md", "--output", "json"])
+    assert _last_json(capsys.readouterr().out)["metadata"]["draft"] is True
+
+
+def test_dateless_draft_does_not_stop_skills_after_a_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The build drops the draft, and the skills it regenerates need no URL for it."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "bartleby.yml": _DATED_CONFIG + "ai: {skills: {regenerate_on_build: true}}\n",
+            "content/blog/a.md": "---\ndate: 2026-03-01\n---\n",
+            "content/blog/d.md": "---\ndraft: true\n---\n",
+        },
+    )
+    main(["build"])
+    assert list((tmp_path / ".claude" / "skills").rglob("*.md"))
+
+
+@pytest.mark.parametrize(
+    ("command", "code"),
+    [
+        (("content", "list"), "content_error"),
+        (("content", "get", "blog/a.md"), "content_error"),
+        (("export",), "content_error"),
+        (("render", "index.md"), "build_error"),
+    ],
+    ids=["content-list", "content-get", "export", "render"],
+)
+def test_rejected_date_in_a_dated_url_names_the_value(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: tuple[str, ...],
+    code: str,
+) -> None:
+    """A page whose ``date`` is not a date is not told that it has none."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {"bartleby.yml": _DATED_CONFIG, "content/blog/a.md": "---\ndate: 12/24/2026\n---\n"},
+    )
+    out, _err = _run_failing(capsys, *command, "--quiet", "--output", "json")
+    assert json.loads(out) == {
+        "error": "date: '12/24/2026' is not a calendar date (fix: use YYYY-MM-DD)",
+        "code": code,
+        "file": "blog/a.md",
+    }

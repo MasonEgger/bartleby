@@ -68,6 +68,9 @@ class Page:
     author_keys: list[str] = field(default_factory=list)
     taxonomy_values: dict[str, list[str]] = field(default_factory=dict)
     custom_metadata: dict[str, PageMetadataValue] = field(default_factory=dict)
+    #: Standard fields whose front matter value could not be used, with the value as YAML
+    #: read it. The field itself keeps its default, and metadata validation reports each one.
+    rejected_fields: dict[str, object] = field(default_factory=dict)
     raw_content: str = ""
     content_type_name: str | None = None
     output_url: str = ""
@@ -154,6 +157,21 @@ STANDARD_FRONT_MATTER_FIELDS: dict[str, str] = {
 }
 
 
+class _FrontMatterLoader(yaml.SafeLoader):
+    """A SafeLoader that reads a date no calendar holds, such as ``2026-02-30``, as its text."""
+
+
+def _construct_timestamp(loader: _FrontMatterLoader, node: yaml.ScalarNode) -> object:
+    """Build the date or datetime, or keep the text so metadata validation can report it."""
+    try:
+        return loader.construct_yaml_timestamp(node)
+    except ValueError:
+        return loader.construct_scalar(node)
+
+
+_FrontMatterLoader.add_constructor("tag:yaml.org,2002:timestamp", _construct_timestamp)
+
+
 def parse_front_matter(text: str) -> tuple[dict[str, Any], str]:
     """Split a markdown document into (front matter dict, body).
 
@@ -187,7 +205,7 @@ def parse_front_matter(text: str) -> tuple[dict[str, Any], str]:
         return {}, body
 
     try:
-        parsed: Any = yaml.safe_load(front_matter_block)
+        parsed: Any = yaml.load(front_matter_block, Loader=_FrontMatterLoader)
     except yaml.YAMLError as exc:
         mark = getattr(exc, "problem_mark", None)
         where = f" at front matter line {mark.line + 1}" if mark is not None else ""
@@ -302,13 +320,23 @@ def _build_page(
     title = str(metadata.get("title", abs_path.stem))
     taxonomy_values, custom_metadata = _split_metadata(metadata, taxonomy_names)
 
+    # A null reads as an absent key; any other value the field cannot hold is kept for
+    # metadata validation to report.
+    raw_date, raw_draft = metadata.get("date"), metadata.get("draft")
+    date = _coerce_date(raw_date)
+    rejected_fields: dict[str, object] = {}
+    if raw_date is not None and date is None:
+        rejected_fields["date"] = raw_date
+    if raw_draft is not None and not isinstance(raw_draft, bool):
+        rejected_fields["draft"] = raw_draft
+
     return Page(
         source_path=relative,
         abs_source_path=abs_path,
         title=title,
         description=_optional_str(metadata.get("description")),
-        date=_coerce_date(metadata.get("date")),
-        draft=bool(metadata.get("draft", False)),
+        date=date,
+        draft=raw_draft is True,
         template_override=_optional_str(metadata.get("template")),
         url_override=_optional_str(metadata.get("url")),
         url_base_override=_optional_str(metadata.get("url_base")),
@@ -316,6 +344,7 @@ def _build_page(
         author_keys=_coerce_str_list(metadata.get("authors")),
         taxonomy_values=taxonomy_values,
         custom_metadata=custom_metadata,
+        rejected_fields=rejected_fields,
         raw_content=body,
         content_type_name=content_type_name,
     )
@@ -358,15 +387,16 @@ def _coerce_str_list(value: Any) -> list[str]:
 
 
 def _coerce_date(value: Any) -> datetime.date | None:
-    """Coerce a YAML scalar into a :class:`datetime.date` when possible."""
-    if value is None:
-        return None
+    """Coerce a YAML value into a :class:`datetime.date`, or ``None`` when it is not one."""
     if isinstance(value, datetime.datetime):
         return value.date()
     if isinstance(value, datetime.date):
         return value
     if isinstance(value, str):
-        return datetime.date.fromisoformat(value)
+        try:
+            return datetime.date.fromisoformat(value)
+        except ValueError:
+            return None
     return None
 
 

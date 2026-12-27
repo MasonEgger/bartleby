@@ -26,6 +26,13 @@ if TYPE_CHECKING:
     from bartleby.content import Page
 
 
+#: What is wrong with a value in ``Page.rejected_fields``, and the fix, for each such field.
+_REJECTED_FIELD_TEXT = {
+    "date": ("is not a calendar date", "use YYYY-MM-DD"),
+    "draft": ("is not a boolean", "use true or false without quotes"),
+}
+
+
 @dataclass(slots=True)
 class ValidationError:
     """A single metadata validation problem found on a page.
@@ -39,6 +46,20 @@ class ValidationError:
     file_path: str
     field: str
     message: str
+
+
+def validate_standard_fields(page: Page) -> list[ValidationError]:
+    """Report each standard field whose front matter value discovery could not use.
+
+    :param page: A page read by :func:`bartleby.content.discover_content`.
+    :returns: One :class:`ValidationError` per entry in ``page.rejected_fields``.
+    """
+    errors: list[ValidationError] = []
+    for field_name, value in page.rejected_fields.items():
+        problem, hint = _REJECTED_FIELD_TEXT[field_name]
+        message = format_error(f"{value!r} {problem}", key_path=field_name, hint=hint)
+        errors.append(ValidationError(str(page.source_path), field_name, message))
+    return errors
 
 
 def validate_page_metadata(
@@ -65,6 +86,8 @@ def validate_page_metadata(
                 message="required field 'title' is missing",
             )
         )
+
+    errors.extend(validate_standard_fields(page))
 
     for key in page.author_keys:
         if key not in authors:

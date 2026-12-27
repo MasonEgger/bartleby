@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from bartleby.build import BuildError, build
 from bartleby.config import (
     AIConfig,
     BartlebyConfig,
@@ -22,7 +23,7 @@ from bartleby.config import (
     ThemeConfig,
     load_config,
 )
-from bartleby.content import Page
+from bartleby.content import ContentError, Page
 from bartleby.urls import URL_PLACEHOLDERS, generate_all_urls, generate_url
 
 
@@ -217,9 +218,67 @@ def test_missing_date_with_date_format_raises() -> None:
     """A ``url_format`` referencing ``{date}`` raises when the page has no date."""
     page = _page(source="blog/posts/my-post.md", content_type_name="blog")
     ctype = _content_type(url_format="{date:%Y/%m/%d}/{slug}")
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(ContentError) as exc:
         generate_url(page, ctype)
-    assert "date" in str(exc.value).lower()
+    assert exc.value.source_path == "blog/posts/my-post.md"
+    assert "`content_types.blog.url_format` uses `{date}`" in str(exc.value)
+
+
+def _dated_site(tmp_path: Path, posts: dict[str, str]) -> Path:
+    """Write a site whose ``blog`` URLs use ``{date}``; ``posts`` maps a name to front matter."""
+    config_path = tmp_path / "bartleby.yml"
+    config_path.write_text(
+        "site: {title: T, url: https://example.com}\n"
+        "content_types: {blog: {path: blog, url_format: '{date}/{slug}'}}\n",
+        encoding="utf-8",
+    )
+    blog = tmp_path / "content" / "blog"
+    blog.mkdir(parents=True)
+    for name, front_matter in posts.items():
+        (blog / name).write_text(f"---\n{front_matter}\n---\n\nBody.\n", encoding="utf-8")
+    return config_path
+
+
+def test_dateless_page_is_a_page_error_with_both_fixes(tmp_path: Path) -> None:
+    """The build names the page and says to add a date or drop the placeholder."""
+    config_path = _dated_site(tmp_path, {"a.md": "title: A", "b.md": "date: 2026-03-01"})
+    with pytest.raises(BuildError) as exc:
+        build(config_path)
+    assert [error.file_path for error in exc.value.errors] == ["blog/a.md"]
+    hint = exc.value.errors[0].message.split("(fix: ")[1]
+    assert "add a `date`" in hint
+    assert "remove `{date}` from `content_types.blog.url_format`" in hint
+
+
+def test_every_dateless_page_is_reported_beside_the_metadata_errors(tmp_path: Path) -> None:
+    """One ``BuildError`` holds three dateless pages and an unrelated metadata error.
+
+    A page whose ``date`` was rejected is reported for that value alone.
+    """
+    config_path = _dated_site(
+        tmp_path,
+        {
+            "a.md": "title: A",
+            "b.md": "title: B",
+            "c.md": "title: C",
+            "d.md": "date: 12/24/2026",
+            "e.md": "date: 2026-03-01\nauthors: [nobody]",
+        },
+    )
+    with pytest.raises(BuildError) as exc:
+        build(config_path)
+    reported = {error.file_path: error.message for error in exc.value.errors}
+    assert len(exc.value.errors) == 5
+    assert all("uses `{date}`" in reported[f"blog/{name}.md"] for name in "abc")
+    assert "is not a calendar date" in reported["blog/d.md"]
+    assert "unknown author key" in reported["blog/e.md"]
+
+
+def test_dateless_page_with_its_own_url_is_not_reported(tmp_path: Path) -> None:
+    """Front matter ``url`` replaces the format, so the missing date does not matter."""
+    config_path = _dated_site(tmp_path, {"a.md": "url: /here/"})
+    build(config_path)
+    assert (tmp_path / "site" / "here" / "index.html").is_file()
 
 
 def test_every_placeholder_config_accepts_resolves(tmp_path: Path) -> None:

@@ -37,7 +37,14 @@ The placeholders are `{slug}`, `{date}`, `{date:FORMAT}`, `{title}`, and `{categ
 `{date}` alone is the ISO date, and `FORMAT` is a strftime format.
 Any other placeholder, such as `{year}`, is a config error at `content_types.<name>.url_format` when the config loads, and the hint lists the accepted ones.
 One placeholder cannot sit inside another: write `{date:%Y}/{slug}`, not `{date:%Y/{slug}}`.
-If `url_format` references `{date}` but a page has no date, the build fails with a clear error.
+If `url_format` uses `{date}`, every page of the type needs a `date`.
+The build fails with one error for each page without one, beside any front matter errors, and `validate` reports the same pages as `E002`:
+
+```text
+error [build_error] blog/posts/my-post.md: `content_types.blog.url_format` uses `{date}`, but this page has no date (fix: add a `date` to the page's front matter, or remove `{date}` from `content_types.blog.url_format`)
+```
+
+A page that sets `url` in its front matter needs no `date`, since the format is not used for it.
 
 ## The `url_base` Option
 

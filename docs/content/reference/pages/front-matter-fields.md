@@ -17,13 +17,18 @@ See [Front matter](../../concepts/front-matter.md) for how the three groups work
 |-------|------|---------|---------|
 | `title` | string | filename without extension | Page title. An empty title fails validation. |
 | `description` | string or null | `None` | Meta description, Open Graph description, and Twitter card text |
-| `date` | date | `None` | Publication date. It drives feeds, taxonomy sort order, and JSON-LD `datePublished`. |
-| `draft` | bool | `false` | When `true`, `bartleby build` skips the page unless you pass `--include-drafts` |
+| `date` | date | `None` | Publication date. It drives feeds, taxonomy sort order, and JSON-LD `datePublished`. Write it as `YYYY-MM-DD`; any other value fails validation. |
+| `draft` | bool | `false` | When `true`, `bartleby build` skips the page unless you pass `--include-drafts`. A value that is not a boolean, such as the quoted `"true"`, fails validation. |
 | `template` | string or null | `None` | Template to use for this page |
 | `url` | string or null | `None` | Replace the generated URL with a custom path |
 | `url_base` | string or null | `None` | Replace only the URL base prefix. `url_format` still applies. |
 | `slug` | string or null | `None` | Override the slug that `{slug}` placeholders use |
 | `authors` | list of strings | `[]` | Author keys from `.authors.yml` |
+
+A `date` or `draft` key with no value reads as an absent key.
+
+A command that reads pages without validating them (`content`, `render`, `export` without `--include-html`, `schema taxonomies`, and `generate-skill`) prints a warning for a `date` or `draft` it cannot use.
+It then treats the page as having no date, or as a draft, so a page with an unreadable `draft` value is never published.
 
 ## Taxonomy Values
 

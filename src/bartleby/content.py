@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from bartleby.errors import format_error
+from bartleby.errors import VALUE_ERRORS, describe_value_error, format_error
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -25,7 +25,7 @@ PageMetadataValue = str | int | bool | list[str] | datetime.date | object
 
 
 class ContentError(Exception):
-    """Raised when a content file's front matter is malformed.
+    """Raised when a content file's front matter is malformed or the file is not UTF-8.
 
     Message contract: ``<problem> (fix: <hint>)``. The file travels in
     :attr:`source_path`, and the CLI prints it ahead of the message.
@@ -215,6 +215,9 @@ def parse_front_matter(text: str) -> tuple[dict[str, Any], str]:
                 hint="fix the syntax (check indentation, quotes, and brackets)",
             )
         ) from exc
+    except VALUE_ERRORS as exc:
+        problem, hint = describe_value_error(exc)
+        raise ContentError(format_error(problem, hint=hint)) from exc
     if parsed is None:
         return {}, body
     if not isinstance(parsed, dict):
@@ -225,6 +228,24 @@ def parse_front_matter(text: str) -> tuple[dict[str, Any], str]:
             )
         )
     return parsed, body
+
+
+def read_page_file(path: Path, relative: Path) -> tuple[dict[str, Any], str]:
+    """Read one Markdown file and split it into front matter and body.
+
+    :param path: The file to read.
+    :param relative: The file's path under ``content/``, named in an error.
+    :raises ContentError: When the file is not UTF-8 or its front matter is malformed.
+    """
+    try:
+        return parse_front_matter(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as exc:
+        problem, hint = describe_value_error(exc)
+        raise ContentError(
+            format_error(problem, hint=hint), source_path=relative.as_posix()
+        ) from exc
+    except ContentError as exc:
+        raise ContentError(str(exc), source_path=relative.as_posix()) from exc
 
 
 def should_exclude(path_str: str, patterns: list[str]) -> bool:
@@ -310,11 +331,7 @@ def _build_page(
     taxonomy_names: set[str],
 ) -> Page:
     """Parse one markdown file into a :class:`Page` with front matter applied."""
-    raw_text = abs_path.read_text(encoding="utf-8")
-    try:
-        metadata, body = parse_front_matter(raw_text)
-    except ContentError as exc:
-        raise ContentError(str(exc), source_path=relative.as_posix()) from exc
+    metadata, body = read_page_file(abs_path, relative)
 
     content_type_name = _content_type_for(relative.as_posix(), config)
     title = str(metadata.get("title", abs_path.stem))

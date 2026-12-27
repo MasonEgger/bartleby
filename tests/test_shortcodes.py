@@ -178,8 +178,33 @@ def test_missing_include_is_not_an_unknown_shortcode() -> None:
     assert "unknown shortcode" not in str(error)
 
 
-def test_non_jinja_error_in_a_fragment_is_not_caught() -> None:
-    """An exception Jinja did not raise passes through unchanged."""
-    loader = jinja2.DictLoader({"shortcodes/broken.html": "{{ 1 // 0 }}"})
+def test_python_error_in_a_fragment_expression_is_the_fragments_error() -> None:
+    """An expression Python refuses is the author's mistake, named by its type."""
+    error = _failing_shortcode(broken="{{ 1 // 0 }}")
+    assert "shortcode 'broken' failed: ZeroDivisionError: " in str(error)
+    assert "TemplateCodeError" not in str(error)
+
+
+def test_error_in_code_a_fragment_calls_is_not_caught() -> None:
+    """An exception from a Python function, not the fragment itself, passes through unchanged."""
+    loader = jinja2.DictLoader({"shortcodes/broken.html": "{{ divide(1) }}"})
+
+    def divide(number: int) -> float:
+        return number / 0
+
+    environment = jinja2.Environment(loader=loader, autoescape=False)
     with pytest.raises(ZeroDivisionError):
-        process_shortcodes("[% broken %]", {}, jinja2.Environment(loader=loader, autoescape=False))
+        process_shortcodes("[% broken %]", {"divide": divide}, environment)
+
+
+def test_decode_error_in_a_filter_a_fragment_uses_is_not_caught() -> None:
+    """A registered filter that fails to decode is not blamed on the fragment's encoding."""
+    loader = jinja2.DictLoader({"shortcodes/broken.html": "{{ 'x' | decode }}"})
+
+    def decode(text: str) -> str:
+        return b"caf\xe9".decode("utf-8")
+
+    environment = jinja2.Environment(loader=loader, autoescape=False)
+    environment.filters["decode"] = decode
+    with pytest.raises(UnicodeDecodeError):
+        process_shortcodes("[% broken %]", {}, environment)

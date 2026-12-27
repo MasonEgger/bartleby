@@ -78,6 +78,38 @@
 - Deviated: the "unknown shortcode" branch covers `get_template` only, since a `TemplateNotFound` from `render` is a missing include inside a fragment that exists.
 - Interim, for Section 4, Step 2: `_validate_crossrefs` still skips a page on `ShortcodeError`, so `validate` passes a site whose fragment has a Jinja error until it reports `E005`.
 
+### Section 3, Step 4
+
+- Plan said: the guard wraps each handler call, `_load_inputs` sets `passthrough`, and `_pair_failure_hooks` skips re-firing the event that failed.
+- Deviated: the same guard also covers loading a hook file or an installed plugin, with `import` in place of the event.
+  `load_plugins` in src/bartleby/build.py builds the collection for the build, `on_serve`, and `validate`, and also sets `project_dir`, which the hook's name is relative to.
+  `on_startup` and `on_post_build` now run inside `_pair_failure_hooks` and the final `on_shutdown` runs after it, so neither failure event can be dispatched twice and no skip is needed.
+  src/bartleby/server.py reads `LABELED_ERRORS` from build.py, and a failed rebuild prints the traceback of a hook failure or an unlabeled exception after its error line.
+- Impact: a broken hook file is not blamed on Bartleby as an `internal_error`.
+  A `BuildError` from the output swap fires `on_build_error` and `on_shutdown`, as the spec sentence for `on_build_error` says.
+- Plan said: `_pair_failure_hooks` handles `PluginError` beside `BuildError`, and `except Exception` is allowed in four places.
+- Deviated: `_pair_failure_hooks` is a fifth place, because the spec says `on_shutdown` fires once at the end of every run that fired `on_startup`, and D-0025 fires both events for an `internal_error`.
+  It fires the two events and re-raises the original exception unchanged.
+  The plugin guard also catches `SystemExit`, and `BuildError` refuses an empty list.
+- Impact: `on_build_error` can receive any exception, and a hook can no longer end a build or the rebuild thread in silence.
+
+### Section 3, Step 5
+
+- Plan said: the hint says this is a bug in Bartleby.
+- Deviated: the hint says so "unless your own files, permissions, or network caused it", because an unreadable content file takes this path.
+  The render and template loops in src/bartleby/build.py and `DevServer.rebuild` no longer catch a bare `ValueError`, and printing the result happens inside the `try` in `main`.
+  A Python exception that a template's own code raises, or a template that is not UTF-8, is a `jinja2.TemplateError` through `template_errors` in src/bartleby/templates.py, for page templates, `404.html`, shortcode fragments, and `validate`.
+  That departs from Section 3, Step 3, which sent every non-Jinja exception from a fragment to `internal_error`; one from a Python function the fragment calls, a filter a hook registers included, still goes there.
+- Impact: a `ValueError` from a bug keeps its traceback, and a template author's mistake is a page error with a hint and no traceback, as the spec sentence says.
+
+### Section 3, Step 6
+
+- Plan said: three messages gain a hint.
+- Deviated: the table test and the search for sites without `hint=` also found the template page errors, the `404.html` template (a Jinja error there was a traceback), the `validate` `E003` line, and every `ThemeCompileError`, whose `hint` is now a required argument.
+  A second test reads the package's source and fails on a labeled error built from literal text with no hint.
+  Every file the author writes that is not UTF-8, or that holds a value YAML cannot convert (`2026-02-30`, `!!bool maybe`), is a labeled error naming the file, through `describe_value_error` in src/bartleby/errors.py; `_template_sources` and a `pyproject.toml` skip such bytes, since neither needs them.
+- Impact: the three Agent Surface usage errors still have no hint until Section 5, Step 4, and that test leaves `UsageError` out until then.
+
 ## Owner Items
 
 - src/bartleby/cli.py (simplify-dropped, decision): a path argument whose name is not valid UTF-8 (--config, export --file, theme eject --to) is refused with a labeled usage error. The last validator pass upheld it and notes one regression: --config under a non-UTF-8 directory built before; building from inside that directory still works.

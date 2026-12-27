@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from bartleby.errors import format_error
+from bartleby.errors import VALUE_ERRORS, describe_value_error, format_error
 from bartleby.themes import BUNDLED_THEME_NAMES, bundled_theme_root
 
 if TYPE_CHECKING:
@@ -305,6 +305,9 @@ def load_manifest(root: Path) -> ThemeManifest:
             source=manifest_path,
             hint="fix the syntax at that line (check indentation, quotes, and brackets)",
         ) from exc
+    except VALUE_ERRORS as exc:
+        problem, hint = describe_value_error(exc)
+        raise ThemeError(problem, source=manifest_path, hint=hint) from exc
     if not isinstance(parsed, dict):
         raise ThemeError(
             "the manifest must be a YAML mapping",

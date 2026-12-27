@@ -46,6 +46,7 @@ from markdown.treeprocessors import Treeprocessor
 from markdown.util import HTML_PLACEHOLDER_RE
 
 from bartleby.icons import DEFAULT_ICON_PACKS, get_icon_path
+from bartleby.theme_loader import ThemeError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -273,7 +274,10 @@ def _item_label(holder: etree.Element, start: int) -> str:
 
 
 def _load_icon(name: str, icons_dirs: list[Path] | None) -> etree.Element | None:
-    """The Octicon ``name`` as an inline element, or ``None`` when no chain ships it."""
+    """The Octicon ``name`` as an inline element, or ``None`` when no chain ships it.
+
+    :raises ThemeError: When the theme's SVG file is not UTF-8 or not well-formed XML.
+    """
     icon_name = f"octicons-{name}-16"
     path = get_icon_path(icon_name, DEFAULT_ICON_PACKS, icons_dirs)
     if path is None and icons_dirs is not None:
@@ -281,7 +285,14 @@ def _load_icon(name: str, icons_dirs: list[Path] | None) -> etree.Element | None
         path = get_icon_path(icon_name, DEFAULT_ICON_PACKS, None)
     if path is None:
         return None
-    svg = _without_namespace(etree.fromstring(path.read_text(encoding="utf-8")))
+    try:
+        svg = _without_namespace(etree.fromstring(path.read_text(encoding="utf-8")))
+    except (UnicodeDecodeError, etree.ParseError) as exc:
+        raise ThemeError(
+            f"the icon file cannot be read: {exc}",
+            source=path,
+            hint="save the icon as a well-formed SVG file in UTF-8",
+        ) from exc
     for sized in ("width", "height"):
         svg.attrib.pop(sized, None)
     svg.set("class", ICON_CLASS)

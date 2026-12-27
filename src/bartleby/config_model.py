@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from bartleby.errors import format_error
+from bartleby.errors import VALUE_ERRORS, describe_value_error, format_error
 from bartleby.theme_loader import DEFAULT_THEME_NAME
 
 if TYPE_CHECKING:
@@ -394,14 +394,19 @@ def parse_override_value(dotted_path: str, text: str) -> Any:
     :param dotted_path: The key the value is for; named in the error.
     :param text: The value as the user typed it.
     :returns: The parsed value.
-    :raises ConfigError: If ``text`` is not valid YAML.
+    :raises ConfigError: If ``text`` is not valid YAML, or holds a value it cannot convert.
     """
+    # The inner quotes reach YAML once the shell has taken the outer ones.
+    hint = "wrap the value in quotes, such as '\"Hello: World\"'"
     try:
         value = yaml.load(text, Loader=_StrictLoader)
     except yaml.YAMLError as exc:
         raise ConfigError(
             f"value {text!r} is not valid YAML{yaml_location(exc)}",
             key_path=dotted_path,
-            hint="wrap the value in quotes, such as '\"Hello: World\"'",
+            hint=hint,
         ) from exc
+    except VALUE_ERRORS as exc:
+        problem, _file_hint = describe_value_error(exc)
+        raise ConfigError(problem, key_path=dotted_path, hint=hint) from exc
     return value.isoformat() if isinstance(value, datetime.date) else value

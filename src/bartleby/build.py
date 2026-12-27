@@ -17,11 +17,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, overload
 
-from jinja2 import TemplateError
+from jinja2 import TemplateError, TemplateNotFound
 from markwright import ConfigWarning
 
 import bartleby
-from bartleby.agent_surface import write_agent_surface
+from bartleby.agent_surface import AgentSurfaceError, write_agent_surface
 from bartleby.assets import (
     AssetCollisionError,
     copy_colocated_assets,
@@ -29,9 +29,9 @@ from bartleby.assets import (
     copy_theme_static,
     drop_draft_only_assets,
 )
-from bartleby.authors import load_authors
-from bartleby.config import load_config, markwright_config
-from bartleby.content import discover_content, front_matter_lines
+from bartleby.authors import AuthorError, load_authors
+from bartleby.config import ConfigError, load_config, markwright_config
+from bartleby.content import ContentError, discover_content, front_matter_lines
 from bartleby.content_query import select_published
 from bartleby.crossrefs import resolve_all_crossrefs
 from bartleby.errors import format_error
@@ -51,7 +51,7 @@ from bartleby.markdown_pipeline import (
 )
 from bartleby.metadata import ValidationError, validate_all_metadata
 from bartleby.navigation import Navigation, build_navigation, link_pages
-from bartleby.plugins import PluginCollection, discover_hooks, discover_plugins
+from bartleby.plugins import PluginCollection, PluginError, discover_hooks, discover_plugins
 from bartleby.search import build_search_index, write_search_index
 from bartleby.shortcodes import ShortcodeError, process_shortcodes
 from bartleby.sitemap import write_robots_txt, write_sitemap
@@ -67,9 +67,13 @@ from bartleby.templates import (
     build_page_context,
     create_jinja_env,
     load_data_files,
+    missing_override_hint,
     resolve_template_name,
+    template_error_hint,
+    template_errors,
 )
-from bartleby.theme_loader import select_theme
+from bartleby.theme_compile import ThemeCompileError, active_theme_css
+from bartleby.theme_loader import ThemeError, select_theme
 from bartleby.urls import URLGenerationError, generate_all_urls
 
 if TYPE_CHECKING:
@@ -182,14 +186,31 @@ class BuildError(Exception):
     (``content_types.<type>.metadata.<field>``), an unreadable ``content/`` directory
     names its path, and a shortcode error names the template to create.
 
-    :ivar errors: Every :class:`PageError` collected during the build.
+    :ivar errors: Every :class:`PageError` collected during the build, at least one.
+    :raises ValueError: When ``errors`` is empty, since the failure would print nothing.
     """
 
     def __init__(self, errors: list[PageError]) -> None:
+        if not errors:
+            raise ValueError("BuildError needs at least one PageError")
         self.errors = errors
         summary = "; ".join(format_page_error(error) for error in errors)
         super().__init__(f"build failed with {len(errors)} error(s): {summary}")
 
+
+#: The author-facing error types, each reported as one labeled line. The CLI maps each to
+#: its error code, the dev server reports them as rebuild errors, and a hook may raise one
+#: on purpose.
+LABELED_ERRORS: tuple[type[Exception], ...] = (
+    BuildError,
+    ConfigError,
+    AuthorError,
+    ThemeCompileError,
+    ThemeError,
+    ContentError,
+    AgentSurfaceError,
+    PluginError,
+)
 
 _LOGGER = logging.getLogger("bartleby")
 
@@ -273,6 +294,7 @@ def build(
         :class:`DryRunResult` when ``dry_run`` is set.
     :raises BuildError: When metadata validation fails, or when ``strict``
         is on and any cross-reference cannot be resolved.
+    :raises PluginError: When a hook fails.
 
     The temp build directory created partway through this pipeline is removed
     on every exit path that does not swap it into place, regardless of which
@@ -287,8 +309,11 @@ def build(
             _filter_and_validate(state, include_drafts=include_drafts)
             rendered_html = _render_all_pages(state, strict=strict)
             _emit_outputs(state, rendered_html)
+            result = _finish_build(state, started=started, dry_run=dry_run)
 
-        return _finish_build(state, started=started, dry_run=dry_run)
+        # Outside the block: a failure in on_shutdown must not fire the hooks again.
+        state.plugins.run_lifecycle("on_shutdown")
+        return result
     finally:
         # Backstop for every exit path that did not swap or discard the temp
         # dir itself (a raised BuildError, or any other exception out of the
@@ -328,6 +353,7 @@ def render_content(config_path: Path, *, command: str = "export") -> RenderedCon
     :param command: The command name ``on_startup`` receives (``export`` or ``lint``).
     :returns: The final config and the published pages with ``rendered_content`` set.
     :raises BuildError: When metadata validation or a page's render fails.
+    :raises PluginError: When a hook fails.
     """
     state = _load_inputs(config_path, None, command=command)
     try:
@@ -337,7 +363,8 @@ def render_content(config_path: Path, *, command: str = "export") -> RenderedCon
     finally:
         if state.output_dir is not None:
             shutil.rmtree(state.output_dir, ignore_errors=True)
-    # A failed render already fired on_build_error and on_shutdown in _pair_failure_hooks.
+    # A failed render already fired on_build_error and on_shutdown in _pair_failure_hooks, and
+    # a failure in on_shutdown must not fire them again.
     state.plugins.run_lifecycle("on_shutdown")
     return RenderedContent(config=state.config, pages=state.published, nav=state.nav)
 
@@ -355,15 +382,11 @@ def _load_inputs(
     ``on_pre_build``) and returns a populated :class:`_BuildState` carrying the
     config, plugin collection, authors, and the discovered pages/assets.
     """
-    plugins = PluginCollection()
     config = load_config(config_path, overrides)
     project_dir = config.config_dir
-    # Registration order at equal priority: internal handlers (already on
-    # `plugins`), then installed plugins (alphabetical), then project hooks last.
-    plugins.merge(discover_plugins(config.disabled_plugins))
-    plugins.merge(discover_hooks(project_dir))
-    plugins.run_event("on_startup", command)
+    plugins = load_plugins(config)
     with _pair_failure_hooks(plugins):
+        plugins.run_event("on_startup", command)
         config = plugins.run_event("on_config", config)
         plugins.run_event("on_pre_build", config)
         authors = load_authors(project_dir / config.authors_file)
@@ -409,6 +432,22 @@ def _load_inputs(
         )
 
 
+def load_plugins(config: BartlebyConfig) -> PluginCollection:
+    """Load every handler the site registers, ready to dispatch.
+
+    :param config: The parsed Bartleby config.
+    :returns: Installed plugins (alphabetical), then the project's ``hooks/*.py``, which is
+        the order they run in at equal priority.
+    :raises PluginError: When a plugin or a hook file fails to load.
+    """
+    plugins = PluginCollection()
+    plugins.passthrough = LABELED_ERRORS
+    plugins.project_dir = config.config_dir
+    plugins.merge(discover_plugins(config.disabled_plugins))
+    plugins.merge(discover_hooks(config.config_dir))
+    return plugins
+
+
 def _warn_unimplemented_features(config: BartlebyConfig, theme: ResolvedTheme) -> None:
     """Warn once per enabled feature that no manifest in the theme chain declares."""
     implemented = theme.implemented_features()
@@ -439,7 +478,7 @@ def _warn_ignored_markwright_config(project_dir: Path, config_name: str) -> None
     if pyproject.is_file():
         try:
             tool_table = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool")
-        except tomllib.TOMLDecodeError:
+        except tomllib.TOMLDecodeError, UnicodeDecodeError:
             # Not Bartleby's file to validate; it cannot hold a markwright table we can read.
             tool_table = None
         if isinstance(tool_table, dict) and "markwright" in tool_table:
@@ -687,7 +726,7 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
             page.rendered_content = html_content
             page.toc = rendered.toc_tokens
             page.asset_usage = asset_usage_flags(html_content)
-        except (ShortcodeError, ValueError) as exc:
+        except ShortcodeError as exc:
             page_errors.append(PageError(file_path=str(page.source_path), message=str(exc)))
             continue
 
@@ -721,8 +760,11 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
                 [
                     PageError(
                         file_path=error.source_path,
-                        message=f"strict mode: unresolved cross-reference to "
-                        f"{error.target_path!r}: {error.message}",
+                        message=format_error(
+                            f"strict mode: unresolved cross-reference to "
+                            f"{error.target_path!r}: {error.message}",
+                            hint=error.hint,
+                        ),
                     )
                     for error in crossref_errors
                 ]
@@ -764,7 +806,8 @@ def _render_all_pages(state: _BuildState, *, strict: bool) -> list[str]:
             template_name = resolve_template_name(
                 page, template_type, state.project_dir, state.theme
             )
-            template = env.get_template(template_name)
+            with template_errors():
+                template = env.get_template(template_name)
             context = build_page_context(
                 page=page,
                 site_config=config.site,
@@ -778,12 +821,13 @@ def _render_all_pages(state: _BuildState, *, strict: bool) -> list[str]:
                 markdown_variant_urls=state.markdown_variant_urls,
             )
             context = plugins.run_event("on_page_context", context, page=page, config=config)
-            html = template.render(**context)
+            with template_errors():
+                html = template.render(**context)
             html = plugins.run_event("on_post_page", html, page=page, config=config)
             _write_page(output_dir, page, html)
             rendered_html.append(html)
-        except (TemplateError, ValueError) as exc:
-            page_errors.append(PageError(file_path=str(page.source_path), message=str(exc)))
+        except TemplateError as exc:
+            page_errors.append(_template_page_error(exc, page, template_name))
 
     if page_errors:
         raise BuildError(page_errors)
@@ -802,6 +846,22 @@ def _render_all_pages(state: _BuildState, *, strict: bool) -> list[str]:
     (output_dir / "404.html").write_text(not_found_html, encoding="utf-8")
     rendered_html.append(not_found_html)
     return rendered_html
+
+
+def _template_page_error(exc: TemplateError, page: Page, template_name: str) -> PageError:
+    """Build the page error for a template that Jinja2 could not load or render.
+
+    :param exc: What Jinja2 raised.
+    :param page: The page being rendered.
+    :param template_name: The template chosen for the page, which may extend or include the
+        one that failed.
+    """
+    override = page.template_override
+    if isinstance(exc, TemplateNotFound) and override is not None and exc.name == override:
+        hint = missing_override_hint(override)
+    else:
+        hint = template_error_hint(exc, template_name)
+    return PageError(file_path=str(page.source_path), message=format_error(str(exc), hint=hint))
 
 
 def _emit_outputs(state: _BuildState, rendered_html: list[str]) -> None:
@@ -830,9 +890,10 @@ def _emit_outputs(state: _BuildState, rendered_html: list[str]) -> None:
             [
                 PageError(
                     file_path=page_path,
-                    message=(
+                    message=format_error(
                         f"co-located asset in shared directory {exc.directory!r} cannot "
-                        "be assigned to one page; split it into one bundle directory per page"
+                        "be assigned to one page",
+                        hint="split it into one bundle directory per page",
                     ),
                 )
                 for page_path in exc.page_paths
@@ -871,11 +932,11 @@ def _emit_outputs(state: _BuildState, rendered_html: list[str]) -> None:
 def _finish_build(
     state: _BuildState, *, started: float, dry_run: bool
 ) -> BuildResult | DryRunResult:
-    """Phase 5: swap the temp output into place (or diff it) and fire shutdown hooks.
+    """Phase 5: swap the temp output into place (or diff it) and fire ``on_post_build``.
 
     On ``dry_run`` the temp tree is diffed against the existing output and
     discarded; otherwise it atomically replaces the previous output directory.
-    Either path fires ``on_post_build`` and ``on_shutdown`` before returning.
+    Either path fires ``on_post_build`` before returning.
     """
     plugins = state.plugins
     config = state.config
@@ -888,14 +949,12 @@ def _finish_build(
         diff = _diff_output_trees(build_dir, final_output_dir)
         shutil.rmtree(build_dir, ignore_errors=True)
         plugins.run_event("on_post_build", config)
-        plugins.run_lifecycle("on_shutdown")
         return diff
 
     _swap_output_into_place(
         build_dir, final_output_dir, must_keep=(state.config_path, state.content_dir)
     )
     plugins.run_event("on_post_build", config)
-    plugins.run_lifecycle("on_shutdown")
 
     duration = time.perf_counter() - started
     _LOGGER.debug(
@@ -940,8 +999,6 @@ def _apply_compiled_theme_css(project_dir: Path, output_dir: Path, theme: Resolv
     build never downloads the Tailwind binary; it only consumes an already
     compiled stylesheet produced by ``bartleby theme compile``.
     """
-    from bartleby.theme_compile import active_theme_css
-
     compiled = active_theme_css(project_dir, theme)
     if compiled is None:
         return
@@ -952,23 +1009,26 @@ def _apply_compiled_theme_css(project_dir: Path, output_dir: Path, theme: Resolv
 
 @contextmanager
 def _pair_failure_hooks(plugins: PluginCollection) -> Iterator[None]:
-    """Fire ``on_build_error`` then ``on_shutdown`` when a :class:`BuildError` leaves the block.
+    """Fire ``on_build_error`` then ``on_shutdown`` when any exception leaves the block.
 
-    Wrap every phase that runs after ``on_startup``. Phases raise a plain
-    :class:`BuildError`, and this is the single place that turns it into the
-    ``on_build_error`` hook (which receives the assembled error, so a plugin can
-    inspect every collected :class:`PageError` in one call) and the
+    Wrap ``on_startup`` and every phase after it. This is the single place that turns a
+    failure (a :class:`BuildError`, another labeled error, or a bug) into the
+    ``on_build_error`` hook (which receives the error, so a plugin can inspect every
+    :class:`PageError` a :class:`BuildError` collected in one call) and the
     ``on_shutdown`` that pairs ``on_startup``. A future raise cannot skip the hooks.
+    Nothing is handled here: the error is re-raised as it came.
+    The two events are dispatched outside the guarded block, so a failure in one of them
+    propagates and fires neither again.
     The block's own cleanup removes the temp build directory: :func:`build`'s
     ``finally`` block is the single removal site, so a failed build never leaves
     output behind.
 
     :param plugins: The active plugin collection to dispatch the hooks through.
-    :raises BuildError: Re-raised unchanged after the hooks fire.
+    :raises PluginError: When a handler of either event fails.
     """
     try:
         yield
-    except BuildError as error:
+    except Exception as error:
         plugins.run_event("on_build_error", error)
         plugins.run_lifecycle("on_shutdown")
         raise
@@ -1015,6 +1075,7 @@ def _render_404(
     cascade still applies.
 
     :returns: The fully rendered 404 HTML.
+    :raises BuildError: When the 404 template fails to load or render.
     """
     from bartleby.content import Page
 
@@ -1026,7 +1087,6 @@ def _render_404(
         description="The requested page could not be found.",
     )
     not_found_page.output_url = "/404.html"
-    template = env.get_template("404.html")
     context = build_page_context(
         page=not_found_page,
         site_config=config.site,
@@ -1038,7 +1098,11 @@ def _render_404(
         data=data,
         authors=authors,
     )
-    return template.render(**context)
+    try:
+        with template_errors():
+            return env.get_template("404.html").render(**context)
+    except TemplateError as exc:
+        raise BuildError([_template_page_error(exc, not_found_page, "404.html")]) from exc
 
 
 def _template_sources(project_dir: Path, theme: ResolvedTheme) -> list[str]:
@@ -1047,7 +1111,8 @@ def _template_sources(project_dir: Path, theme: ResolvedTheme) -> list[str]:
     Tree-shaking scans rendered HTML for icon references, but icons can also be
     referenced directly in template markup that never appears verbatim in any
     single rendered page (e.g. a partial included only on some pages). Reading
-    the template sources ensures those references are retained too.
+    the template sources ensures those references are retained too. An icon
+    name is ASCII, so bytes that are not UTF-8 are replaced and do not matter.
     """
     sources: list[str] = []
     template_roots = [*theme.templates_dirs(), project_dir / "templates"]
@@ -1055,7 +1120,7 @@ def _template_sources(project_dir: Path, theme: ResolvedTheme) -> list[str]:
         if not root.is_dir():
             continue
         for template_file in root.rglob("*.html"):
-            sources.append(template_file.read_text(encoding="utf-8"))
+            sources.append(template_file.read_text(encoding="utf-8", errors="replace"))
     return sources
 
 

@@ -52,6 +52,12 @@ A handler that returns `None` leaves the value unchanged.
 Any other return value replaces it for the handlers that run next.
 That rule makes a hook safe to write as "change this page if it matches, otherwise do nothing."
 
+## When a Hook Fails
+
+A hook that raises an exception stops the build with a `plugin_error` that names the hook file, the event, and the exception, and prints the full traceback.
+`on_build_error` and `on_shutdown` still fire, so a plugin that opened a resource in `on_startup` can release it.
+The [hook reference](../reference/pages/plugin-hooks.md#when-a-hook-fails) lists the exceptions to that rule.
+
 ## Ordering
 
 When several handlers register for the same event, the one with the highest priority runs first.

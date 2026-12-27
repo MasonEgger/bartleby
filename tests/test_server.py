@@ -30,6 +30,7 @@ from watchdog.events import (
 )
 from websockets.exceptions import ConnectionClosed
 
+from bartleby.plugins import PluginError
 from bartleby.server import (
     RELOAD_WS_PATH,
     WATCHED_PATHS,
@@ -734,7 +735,7 @@ def _count_rebuilds(server: DevServer) -> list[list[PageError]]:
 
 
 def test_rebuild_reports_a_hook_syntax_error_as_a_page_error(project: Path) -> None:
-    """An exception outside the labeled set becomes a page error naming its type."""
+    """A hook file that does not compile is one page error naming the file and the type."""
     hooks_dir = project / "hooks"
     hooks_dir.mkdir()
     (hooks_dir / "broken.py").write_text("def on_post_page(html, **_)\n    return html\n")
@@ -745,6 +746,88 @@ def test_rebuild_reports_a_hook_syntax_error_as_a_page_error(project: Path) -> N
     assert len(errors) == 1
     assert "SyntaxError" in errors[0].message
     assert errors[0].file_path == "hooks/broken.py"
+
+
+@pytest.mark.parametrize("events", [False, True], ids=["text", "events"])
+def test_hook_failure_during_a_rebuild_is_reported_and_serving_continues(
+    project: Path, capsys: pytest.CaptureFixture[str], events: bool
+) -> None:
+    """The error names the hook, its traceback goes to stderr, and the last build stays."""
+    server = DevServer(project / "bartleby.yml", host="127.0.0.1", port=0, events=events)
+    worker, port = start_running_server(server)
+    try:
+        capsys.readouterr()
+        hook = project / "hooks" / "seo.py"
+        hook.parent.mkdir()
+        hook.write_text("def on_env(env, config):\n    raise KeyError('x')\n", encoding="utf-8")
+        printed = {"out": "", "err": ""}
+
+        def traceback_printed() -> bool:
+            captured = capsys.readouterr()
+            printed["out"] += captured.out
+            printed["err"] += captured.err
+            return "PluginError: hooks/seo.py" in printed["err"]
+
+        assert _wait_for(traceback_printed)
+        line = "hooks/seo.py: on_env: KeyError: 'x' (fix: "
+        if events:
+            assert line in printed["out"]
+            assert printed["err"].startswith("Traceback (most recent call last):")
+        else:
+            assert printed["err"].startswith(f"error: {line}")
+        assert "raise KeyError('x')" in printed["err"]
+        assert "Welcome" in _fetch(port)
+    finally:
+        stop_running_server(server, worker)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["import sys; sys.exit(1)", "from bartleby.build import BuildError; raise BuildError([])"],
+    ids=["exit", "empty-build-error"],
+)
+def test_hook_cannot_end_a_rebuild_in_silence(
+    project: Path, capsys: pytest.CaptureFixture[str], statement: str
+) -> None:
+    """The rebuild worker reports the hook and outlives it, so the next edit rebuilds."""
+    server = DevServer(project / "bartleby.yml", host="127.0.0.1", port=0, events=True)
+    worker, _port = start_running_server(server)
+    try:
+        hook = project / "hooks" / "seo.py"
+        hook.parent.mkdir()
+        hook.write_text(f"def on_config(config):\n    {statement}\n", encoding="utf-8")
+        assert "hooks/seo.py: on_config: " in _events_until(capsys, '"type": "error"')
+        hook.unlink()
+        assert '"type": "rebuild"' in _events_until(capsys, '"type": "rebuild"')
+    finally:
+        stop_running_server(server, worker)
+
+
+def test_unlabeled_rebuild_failure_prints_its_traceback(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A bug met during a rebuild is one error line and then the full traceback."""
+    server = DevServer(project / "bartleby.yml", host="127.0.0.1", port=0)
+
+    def boom() -> None:
+        raise ValueError("boom")
+
+    monkeypatch.setattr(server, "build_once", boom)
+    server._rebuild_for(["content/index.md"], events=False)
+    line, _newline, rest = capsys.readouterr().err.partition("\n")
+    assert line == "error: bartleby.yml: ValueError: boom"
+    assert rest.startswith("Traceback (most recent call last):")
+
+
+def test_failing_on_serve_hook_is_a_plugin_error(project: Path) -> None:
+    """The dev server dispatches ``on_serve`` through the same guard as the build."""
+    (project / "hooks").mkdir()
+    (project / "hooks" / "seo.py").write_text(
+        "def on_serve(server, config):\n    raise KeyError('x')\n", encoding="utf-8"
+    )
+    server = DevServer(project / "bartleby.yml", host="127.0.0.1", port=0)
+    with pytest.raises(PluginError, match=r"^hooks/seo\.py: on_serve: KeyError: 'x'"):
+        server.dispatch_on_serve(object())
 
 
 def test_run_survives_a_hook_syntax_error_and_rebuilds_on_the_fix(

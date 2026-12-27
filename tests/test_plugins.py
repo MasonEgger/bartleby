@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import shutil
 import sys
@@ -13,10 +14,13 @@ from unittest.mock import patch
 
 import pytest
 
+from bartleby.build import LABELED_ERRORS, BuildError, PageError, build, render_content
+from bartleby.config import ConfigError
 from bartleby.plugins import (
     KNOWN_EVENTS,
     BasePlugin,
     PluginCollection,
+    PluginError,
     discover_hooks,
     discover_plugins,
     event_priority,
@@ -687,3 +691,238 @@ def test_combined_registration_order_internal_plugins_hooks() -> None:
 
     collection.run_event("on_files", None)
     assert order == ["internal", "plugin-alpha", "plugin-bravo", "project-hook"]
+
+
+def _hooked_site(tmp_path: Path, hook_source: str) -> Path:
+    """Write a one-page site whose ``hooks/seo.py`` is ``hook_source``; return its config path."""
+    (tmp_path / "content").mkdir()
+    (tmp_path / "content" / "index.md").write_text("Home.\n", encoding="utf-8")
+    (tmp_path / "hooks").mkdir()
+    (tmp_path / "hooks" / "seo.py").write_text(hook_source, encoding="utf-8")
+    config_path = tmp_path / "bartleby.yml"
+    config_path.write_text("site: {title: T, url: https://example.com}\n", encoding="utf-8")
+    return config_path
+
+
+#: Records the two failure events, with the type of the error on_build_error received.
+_RECORDER = """
+from pathlib import Path
+LOG = Path(__file__).parent.parent / "fired.log"
+def _record(text):
+    with LOG.open("a", encoding="utf-8") as log:
+        log.write(text + "\\n")
+def on_build_error(error):
+    _record(f"on_build_error {type(error).__name__}")
+def on_shutdown():
+    _record("on_shutdown")
+"""
+
+
+def _fired(tmp_path: Path) -> list[str]:
+    """The lines :data:`_RECORDER` logged."""
+    log = tmp_path / "fired.log"
+    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+
+@pytest.mark.parametrize(
+    ("event", "signature"),
+    [
+        ("on_page_content", "html, page, config"),
+        ("on_page_read_source", "page, config"),
+        ("on_shutdown", ""),
+    ],
+    ids=["threaded", "query", "lifecycle"],
+)
+def test_hook_failure_is_a_plugin_error(tmp_path: Path, event: str, signature: str) -> None:
+    """Each dispatch method names the hook file, the event, and the exception, with a hint."""
+    config_path = _hooked_site(tmp_path, f"def {event}({signature}):\n    raise KeyError('x')\n")
+
+    with pytest.raises(PluginError) as exc:
+        build(config_path)
+
+    text = str(exc.value)
+    assert text.startswith(f"hooks/seo.py: {event}: KeyError: 'x' (fix: ")
+    assert isinstance(exc.value.__cause__, KeyError)
+
+
+def test_hook_failure_names_the_hook_behind_a_decorator(tmp_path: Path) -> None:
+    """A ``functools.wraps`` decorator from another file does not take the blame."""
+    config_path = _hooked_site(
+        tmp_path,
+        "from _traced import traced\n@traced\ndef on_config(config):\n    raise KeyError('x')\n",
+    )
+    (tmp_path / "hooks" / "_traced.py").write_text(
+        "import functools\n"
+        "def traced(function):\n"
+        "    @functools.wraps(function)\n"
+        "    def wrapper(*args, **kwargs):\n"
+        "        return function(*args, **kwargs)\n"
+        "    return wrapper\n",
+        encoding="utf-8",
+    )
+
+    try:
+        with pytest.raises(PluginError, match=r"^hooks/seo\.py: on_config: "):
+            build(config_path)
+    finally:
+        sys.modules.pop("_traced", None)
+
+
+def test_handler_outside_the_project_is_named_by_its_full_path(tmp_path: Path) -> None:
+    """A handler from an installed plugin has no project-relative name."""
+
+    def on_config(config: object) -> None:
+        raise KeyError("x")
+
+    collection = PluginCollection()
+    collection.project_dir = tmp_path
+    collection.register("on_config", on_config)
+    with pytest.raises(PluginError) as exc:
+        collection.run_event("on_config", None)
+    assert exc.value.source == __file__
+
+
+@pytest.mark.parametrize(
+    "error",
+    [BuildError([PageError(file_path="a.md", message="no")]), ConfigError("no")],
+    ids=["build", "config"],
+)
+def test_labeled_error_from_a_hook_passes_through(error: Exception) -> None:
+    """A hook that raises a labeled Bartleby error on purpose keeps that error."""
+
+    def on_config(config: object) -> None:
+        raise error
+
+    collection = PluginCollection()
+    collection.passthrough = LABELED_ERRORS
+    collection.register("on_config", on_config)
+    with pytest.raises(type(error)) as exc:
+        collection.run_event("on_config", None)
+    assert exc.value is error
+
+
+@pytest.mark.parametrize(
+    "event", ["on_startup", "on_config", "on_page_content", "on_post_page", "on_post_build"]
+)
+def test_hook_failure_still_fires_the_failure_events(tmp_path: Path, event: str) -> None:
+    """``on_build_error`` gets the PluginError and ``on_shutdown`` fires once, in any phase."""
+    config_path = _hooked_site(
+        tmp_path, f"{_RECORDER}\ndef {event}(*args, **kwargs):\n    raise KeyError('x')\n"
+    )
+    with pytest.raises(PluginError):
+        build(config_path)
+    assert _fired(tmp_path) == ["on_build_error PluginError", "on_shutdown"]
+
+
+@pytest.mark.parametrize("run", [build, render_content], ids=["build", "render-content"])
+def test_failure_in_on_shutdown_does_not_fire_the_failure_events(
+    tmp_path: Path, run: Callable[[Path], object]
+) -> None:
+    """A failing ``on_shutdown`` is reported once and is not dispatched again."""
+    config_path = _hooked_site(
+        tmp_path,
+        f"{_RECORDER}\ndef on_shutdown():\n    _record('on_shutdown')\n    raise KeyError('x')\n",
+    )
+    with pytest.raises(PluginError, match="on_shutdown"):
+        run(config_path)
+    assert _fired(tmp_path) == ["on_shutdown"]
+
+
+def test_failure_in_on_build_error_does_not_fire_the_failure_events(tmp_path: Path) -> None:
+    """A failing ``on_build_error`` is the reported error and keeps the first one in its chain."""
+    config_path = _hooked_site(
+        tmp_path,
+        f"{_RECORDER}\ndef on_build_error(error):\n"
+        "    _record('on_build_error')\n    raise KeyError('x')\n",
+    )
+    (tmp_path / "content" / "index.md").write_text("[% nope %]\n", encoding="utf-8")
+    with pytest.raises(PluginError, match="on_build_error") as exc:
+        build(config_path)
+    assert _fired(tmp_path) == ["on_build_error"]
+    assert isinstance(exc.value.__cause__, KeyError)
+    assert isinstance(exc.value.__cause__.__context__, BuildError)
+
+
+def test_hook_file_that_does_not_load_is_a_plugin_error(tmp_path: Path) -> None:
+    """A failure at import time names the file, since no event was running yet."""
+    config_path = _hooked_site(tmp_path, "import not_a_real_module\n")
+    with pytest.raises(PluginError) as exc:
+        build(config_path)
+    assert str(exc.value).startswith("hooks/seo.py: import: ModuleNotFoundError: ")
+
+
+def test_plugin_that_does_not_import_is_a_plugin_error() -> None:
+    """The error names the installed plugin and the setting that turns it off."""
+    entry_point = importlib.metadata.EntryPoint("acme", "not_a_real_module", "bartleby.plugins")
+    with (
+        patch("importlib.metadata.entry_points", return_value=[entry_point]),
+        pytest.raises(PluginError) as exc,
+    ):
+        discover_plugins(set())
+    assert str(exc.value).startswith("plugin acme (not_a_real_module): import: ")
+    assert "set `acme: false` under `plugins` in bartleby.yml" in str(exc.value)
+
+
+def test_hook_file_that_exits_while_loading_is_a_plugin_error(tmp_path: Path) -> None:
+    """``sys.exit`` at a hook file's top level does not end the command in silence."""
+    config_path = _hooked_site(tmp_path, "import sys\nsys.exit(0)\n")
+    with pytest.raises(PluginError, match=r"^hooks/seo\.py: import: SystemExit: 0"):
+        build(config_path)
+
+
+def test_hook_that_wraps_a_callable_object_is_named(tmp_path: Path) -> None:
+    """``functools.wraps`` over an object with ``__call__`` leaves no function to unwrap to."""
+    config_path = _hooked_site(
+        tmp_path,
+        "import functools\n"
+        "class Check:\n"
+        "    def __call__(self, config):\n"
+        "        raise KeyError('x')\n"
+        "check = Check()\n"
+        "@functools.wraps(check)\n"
+        "def on_config(config):\n"
+        "    return check(config)\n",
+    )
+    with pytest.raises(PluginError, match=r"^hooks/seo\.py: on_config: KeyError: 'x'"):
+        build(config_path)
+
+
+def test_unlabeled_failure_fires_the_failure_events(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bug in a phase fires both events once and leaves unchanged, with its own traceback."""
+    config_path = _hooked_site(tmp_path, _RECORDER)
+    bug = RuntimeError("boom")
+
+    def boom(*args: object) -> None:
+        raise bug
+
+    monkeypatch.setattr("bartleby.build.render_markdown", boom)
+    with pytest.raises(RuntimeError) as exc:
+        build(config_path)
+    assert exc.value is bug
+    assert exc.traceback[-1].name == "boom"
+    assert _fired(tmp_path) == ["on_build_error RuntimeError", "on_shutdown"]
+
+
+@pytest.mark.parametrize(
+    ("hook", "nav"),
+    [
+        ("", "nav: [{A: gone.md}]\n"),
+        (
+            "from bartleby.config import ConfigError\n"
+            "def on_config(config):\n    raise ConfigError('no')\n",
+            "",
+        ),
+    ],
+    ids=["nav", "hook"],
+)
+def test_config_error_after_startup_fires_the_failure_events(
+    tmp_path: Path, hook: str, nav: str
+) -> None:
+    """A labeled error of any type after ``on_startup`` fires both events once."""
+    config_path = _hooked_site(tmp_path, _RECORDER + hook)
+    config_path.write_text(config_path.read_text(encoding="utf-8") + nav, encoding="utf-8")
+    with pytest.raises(ConfigError):
+        build(config_path)
+    assert _fired(tmp_path) == ["on_build_error ConfigError", "on_shutdown"]

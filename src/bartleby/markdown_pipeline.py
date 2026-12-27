@@ -28,6 +28,7 @@ import markdown
 from markwright import (
     ConfigWarning,
     Diagnostic,
+    OptionError,
     RenderWarning,
     extension_configs,
     selected_extensions,
@@ -352,12 +353,21 @@ def render_markdown(source: str, renderer: markdown.Markdown) -> RenderedContent
     :param renderer: Renderer built by :func:`create_markdown_renderer`.
     :returns: A :class:`RenderedContent` carrying the HTML, the TOC tokens, and the
         diagnostics, which are empty when every reporting extension is disabled.
+    :raises ConfigError: When an SVG file in an icon pack cannot be read as UTF-8.
     """
     # reset() empties markwright_diagnostics too, which a blank source would otherwise keep.
     renderer.reset()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RenderWarning)
-        html = renderer.convert(source)
+        try:
+            html = renderer.convert(source)
+        except OptionError as exc:
+            # The options were checked when the renderer was built, so only a pack's file is left.
+            raise ConfigError(
+                str(exc),
+                key_path="markwright.icons",
+                hint="save the icon file the message names as UTF-8 and make it readable",
+            ) from exc
     recorded: object = getattr(renderer, "markwright_diagnostics", [])
     diagnostics = (
         [entry for entry in recorded if isinstance(entry, Diagnostic)]

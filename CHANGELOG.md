@@ -323,6 +323,22 @@ Before, neither type-checked the tests, and the release build could start before
 
 ### Fixed
 
+- An exception inside a hook is a `plugin_error` that names the hook file, the event, and the exception, and a hook file or plugin that fails to load is one too.
+  The full traceback follows on stderr in both output formats, and `--output json` prints the error object.
+  `on_build_error` and `on_shutdown` still fire.
+  A hook that calls `sys.exit()` fails the same way; before, the build ended with exit code 0 and no output, and `serve` stopped rebuilding.
+  Before, the command ended in a bare traceback and neither event fired, and a `ValueError` from a hook was reported as the page's fault.
+- Any other unexpected exception is an `internal_error` with a hint to report it, the traceback on stderr, and an error object under `--output json`.
+  Before, it was a bare traceback with no JSON.
+- A failed rebuild in `serve` prints the traceback of a hook failure or a bug after its error line.
+- Every failure after the hooks load fires `on_build_error` and then `on_shutdown`: a `ConfigError` from `nav`, an output directory that cannot be replaced, and an `internal_error` too.
+  `on_build_error` can therefore receive any exception, and only a `BuildError` has `errors`.
+- A template or shortcode expression that Python refuses (`{{ page.title + 1 }}`) is a page error with a fix, and so is a template file that is not UTF-8.
+  A page, a listing intro, `bartleby.yml`, `.authors.yml`, `theme.yml`, a style guide, or an icon file that is not UTF-8 is a labeled error naming the file, and so is a value YAML cannot convert, such as the date `2026-02-30` or `!!bool maybe`, in a YAML file or `--set`.
+  A broken file under `data/` is a `config_error`, and `validate` reports a `template:` override that does not load as `E003`.
+  Before, most of these were tracebacks.
+- The errors for an empty title, a strict cross-reference, a shared asset directory, a template Jinja2 cannot load or render, and `theme compile`, and the `E003` and `E004` lines of `validate`, each carry a fix hint.
+  A Jinja2 error in `404.html` is a `build_error`; before, it was a traceback.
 - A `date` that is not a calendar date (`12/24/2026`, `2026-02-30`) and a `draft` that is not a boolean (`"false"`) are metadata errors on their page, collected with the others.
   Before, a bad `date` was a `ValueError` traceback or was dropped in silence, and any non-empty `draft` text, `"false"` included, hid the page.
 - A page without a `date` in a content type whose `url_format` uses `{date}` is a page error with a fix, collected with the metadata errors, and `validate` names the file on its `E002` line.

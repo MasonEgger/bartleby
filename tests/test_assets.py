@@ -13,6 +13,7 @@ from bartleby.assets import (
     copy_static_files,
     copy_theme_static,
 )
+from bartleby.build import BuildError, build
 from bartleby.content import ColocatedAsset, Page
 
 
@@ -199,3 +200,25 @@ def test_copy_theme_static_child_wins_over_parent(tmp_path: Path) -> None:
     assert (output / "child.txt").read_text(encoding="utf-8") == "child only\n"
     assert (output / "shared.txt").read_text(encoding="utf-8") == "child version\n"
     assert count == 3
+
+
+def test_shared_asset_directory_error_puts_its_advice_in_the_hint(tmp_path: Path) -> None:
+    """Each page sharing the directory gets the problem, then the fix in the hint part."""
+    shared = tmp_path / "content" / "shared"
+    shared.mkdir(parents=True)
+    for name in ("a.md", "b.md", "diagram.png"):
+        (shared / name).write_text("x\n", encoding="utf-8")
+    config_path = tmp_path / "bartleby.yml"
+    config_path.write_text("site: {title: T, url: https://example.com}\n", encoding="utf-8")
+
+    with pytest.raises(BuildError) as exc:
+        build(config_path)
+
+    assert {(error.file_path, error.message) for error in exc.value.errors} == {
+        (
+            page,
+            "co-located asset in shared directory 'shared' cannot be assigned to one page "
+            "(fix: split it into one bundle directory per page)",
+        )
+        for page in ("shared/a.md", "shared/b.md")
+    }

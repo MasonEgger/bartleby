@@ -7,7 +7,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from bartleby.content import Page, parse_front_matter
+from bartleby.content import Page, read_page_file
 from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
 from bartleby.pagination import paginate
 
@@ -117,7 +117,7 @@ def _read_intro_content(
     intro_path = content_dir / content_type_name / "index.md"
     if not intro_path.exists():
         return ""
-    _metadata, body = parse_front_matter(intro_path.read_text(encoding="utf-8"))
+    _metadata, body = read_page_file(intro_path, intro_path.relative_to(content_dir))
     return render_markdown(body, renderer).html
 
 

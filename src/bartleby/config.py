@@ -67,6 +67,7 @@ from bartleby.config_schema import (
     resolve_segments,
     schema_field,
 )
+from bartleby.errors import VALUE_ERRORS, describe_value_error
 from bartleby.theme_loader import DEFAULT_THEME_NAME, THEME_FEATURES
 from bartleby.urls import URL_PLACEHOLDERS
 
@@ -461,7 +462,7 @@ def read_config_text(config_path: Path) -> str:
 
     :param config_path: The file to read.
     :returns: The file text.
-    :raises ConfigError: If the path is a directory or cannot be read.
+    :raises ConfigError: If the path is a directory, cannot be read, or is not UTF-8 text.
     """
     try:
         with config_path.open(encoding="utf-8", newline="") as handle:
@@ -472,6 +473,9 @@ def read_config_text(config_path: Path) -> str:
             hint="pass --config with the path to a readable bartleby.yml file",
             source=config_path,
         ) from exc
+    except UnicodeDecodeError as exc:
+        problem, hint = describe_value_error(exc)
+        raise ConfigError(problem, hint=hint, source=config_path) from exc
 
 
 def _read_raw_config(config_path: Path) -> dict[str, Any]:
@@ -488,6 +492,9 @@ def _parse_raw_text(raw_text: str) -> dict[str, Any]:
             f"invalid YAML{yaml_location(exc)}",
             hint="fix the syntax at that line (check indentation, quotes, and brackets)",
         ) from exc
+    except VALUE_ERRORS as exc:
+        problem, hint = describe_value_error(exc)
+        raise ConfigError(problem, hint=hint) from exc
 
     if parsed is None:
         raise ConfigError(

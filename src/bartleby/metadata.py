@@ -83,7 +83,10 @@ def validate_page_metadata(
             ValidationError(
                 file_path=file_path,
                 field="title",
-                message="required field 'title' is missing",
+                message=format_error(
+                    "required field 'title' is missing",
+                    hint="set a non-empty `title` in the front matter, such as `title: My Page`",
+                ),
             )
         )
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
+import re
 import shutil
 import socket
 from typing import TYPE_CHECKING, Any
@@ -12,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from bartleby import cli
+from bartleby.build import LABELED_ERRORS
 from bartleby.cli import _discover_shortcode_names, main
 from bartleby.config import load_config
 from bartleby.content import parse_front_matter
@@ -272,7 +275,7 @@ def test_theme_compile_clean_error_when_binary_unavailable(
     _scaffold_and_enter(tmp_path, monkeypatch)
 
     def boom(*args: object, **kwargs: object) -> object:
-        raise ThemeCompileError("checksum mismatch")
+        raise ThemeCompileError("checksum mismatch", hint="download it again")
 
     monkeypatch.setattr("bartleby.cli.compile_theme_css", boom)
 
@@ -2197,7 +2200,7 @@ def test_new_page_title_keeps_printable_unicode_readable(
 
 
 def test_new_site_removes_its_directory_when_scaffolding_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A failure after the directory is made leaves nothing behind, so a retry can run."""
     monkeypatch.chdir(tmp_path)
@@ -2206,8 +2209,8 @@ def test_new_site_removes_its_directory_when_scaffolding_fails(
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(cli, "_copy_starter_tree", _fail)
-    with pytest.raises(RuntimeError, match="disk full"):
-        main(["new", "site", "mysite"])
+    _out, err = _run_code_failure(capsys, "new", "site", "mysite")
+    assert err.startswith("error [internal_error] RuntimeError: disk full ")
     assert not (tmp_path / "mysite").exists()
 
 
@@ -2467,3 +2470,256 @@ def test_rejected_date_in_a_dated_url_names_the_value(
         "code": code,
         "file": "blog/a.md",
     }
+
+
+_FAILING_HOOK = (
+    "def on_page_content(html, page, config):\n    raise KeyError('x')  # the hook line\n"
+)
+
+
+def _run_code_failure(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[str, str]:
+    """Run a command whose failure must print a traceback; return its stdout and stderr."""
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        main(list(argv))
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    assert "Traceback" not in captured.out
+    assert "Traceback (most recent call last):" in captured.err
+    return captured.out, captured.err
+
+
+def test_every_labeled_error_has_a_code() -> None:
+    """The CLI's code table covers the labeled types and nothing else."""
+    assert set(cli._ERROR_CODES) == set(LABELED_ERRORS)
+
+
+@pytest.mark.parametrize("output", ["text", "json"])
+def test_hook_failure_prints_the_labeled_line_then_the_traceback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    output: str,
+) -> None:
+    """A failing hook exits 1 as ``plugin_error``, with its own line in the traceback."""
+    _enter_site(
+        tmp_path, monkeypatch, {"hooks/seo.py": _FAILING_HOOK, "site/index.html": "previous"}
+    )
+    out, err = _run_code_failure(capsys, "build", "--output", output)
+
+    line, _newline, rest = err.partition("\n")
+    assert re.fullmatch(
+        r"error \[plugin_error\] hooks/seo\.py: on_page_content: KeyError: 'x' \(fix: .+\)", line
+    )
+    assert rest.startswith("Traceback (most recent call last):")
+    assert "raise KeyError('x')  # the hook line" in rest
+    if output == "json":
+        message = line.removeprefix("error [plugin_error] ")
+        assert json.loads(out) == {"code": "plugin_error", "error": message}
+    else:
+        assert out == ""
+
+    # The failed build leaves the last output alone and no staging directory behind.
+    assert (tmp_path / "site" / "index.html").read_text(encoding="utf-8") == "previous"
+    assert not list(tmp_path.glob(".bartleby-*"))
+
+
+@pytest.mark.parametrize("output", ["text", "json"])
+def test_unlabeled_exception_is_an_internal_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    output: str,
+) -> None:
+    """A bug exits 1 as ``internal_error`` with a hint to report it, then the traceback."""
+    _enter_site(tmp_path, monkeypatch, {})
+
+    def boom(args: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(cli, "_cmd_build", boom)
+    out, err = _run_code_failure(capsys, "build", "--output", output)
+
+    line, _newline, rest = err.partition("\n")
+    assert line.startswith("error [internal_error] RuntimeError: boom (fix: ")
+    assert "this is a bug in Bartleby" in line
+    assert "https://github.com/MasonEgger/bartleby/issues" in line
+    assert rest.startswith("Traceback (most recent call last):")
+    assert rest.rstrip().endswith("RuntimeError: boom")
+    if output == "json":
+        message = line.removeprefix("error [internal_error] ")
+        assert json.loads(out) == {"code": "internal_error", "error": message}
+    else:
+        assert out == ""
+
+
+@pytest.mark.parametrize("error", [SystemExit(7), KeyboardInterrupt()], ids=["exit", "interrupt"])
+def test_exit_and_interrupt_are_not_internal_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: BaseException
+) -> None:
+    """The last handler takes exceptions only, so an exit or Ctrl+C leaves unchanged."""
+    _enter_site(tmp_path, monkeypatch, {})
+
+    def boom(args: object) -> None:
+        raise error
+
+    monkeypatch.setattr(cli, "_cmd_build", boom)
+    with pytest.raises(type(error)) as exc:
+        main(["build"])
+    assert exc.value is error
+
+
+def test_internal_error_propagates_under_debug(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``BARTLEBY_DEBUG=1`` lets the exception leave ``main``."""
+    _enter_site(tmp_path, monkeypatch, {})
+    monkeypatch.setenv("BARTLEBY_DEBUG", "1")
+
+    def boom(args: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(cli, "_cmd_build", boom)
+    with pytest.raises(RuntimeError, match="boom"):
+        main(["build"])
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="file modes do not bind this user"
+)
+def test_unreadable_content_file_is_an_internal_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A page the OS will not open gets the labeled line, not only a traceback."""
+    _enter_site(tmp_path, monkeypatch, {"content/secret.md": "S.\n"})
+    (tmp_path / "content" / "secret.md").chmod(0)
+    _out, err = _run_code_failure(capsys, "content", "list")
+    assert err.startswith("error [internal_error] PermissionError: ")
+    assert "secret.md" in err.splitlines()[0]
+
+
+def test_result_that_cannot_be_printed_is_an_internal_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failure while rendering the result is reported like one in the command."""
+    _enter_site(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(cli, "_cmd_build", lambda args: object())
+    _out, err = _run_code_failure(capsys, "build")
+    assert err.startswith("error [internal_error] AttributeError: ")
+
+
+def test_value_error_in_the_render_is_not_a_page_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A bare ValueError out of the Markdown renderer is a bug and keeps its traceback."""
+    _enter_site(tmp_path, monkeypatch, {})
+
+    def boom(*args: object) -> None:
+        raise ValueError("boom")
+
+    monkeypatch.setattr("bartleby.build.render_markdown", boom)
+    _out, err = _run_code_failure(capsys, "build")
+    assert err.startswith("error [internal_error] ValueError: boom ")
+
+
+def test_hook_may_raise_a_subclass_of_a_labeled_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The code of a labeled error a hook derives its own type from is the base type's."""
+    hook = (
+        "from bartleby.config import ConfigError\n"
+        "class SeoError(ConfigError): ...\n"
+        "def on_config(config):\n"
+        "    raise SeoError('no seo key', hint='add it')\n"
+    )
+    _enter_site(tmp_path, monkeypatch, {"hooks/seo.py": hook})
+    _out, err = _run_failing(capsys, "build")
+    assert err == "error [config_error] no seo key (fix: add it)\n"
+
+
+def test_usage_and_labeled_errors_keep_their_codes_and_print_no_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The last handler never sees an error an earlier one names."""
+    _enter_site(tmp_path, monkeypatch, {"content/index.md": "[% nope %]\n"})
+    _out, err = _run_failing(capsys, "build")
+    assert err.startswith("error [build_error] index.md: ")
+
+    with pytest.raises(SystemExit) as exc:
+        main(["new", "post", "--type", "nope", "Title"])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error [usage_error] ")
+    assert "Traceback" not in err
+
+
+def test_validate_lines_for_a_link_and_a_template_carry_hints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``E003`` and ``E004`` say how to fix the page."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {"content/index.md": "---\ntemplate: gone.html\n---\n[x](nope.md)\n"},
+    )
+    out, _err = _run_failing(capsys, "validate")
+    template, link = [line for line in out.splitlines() if "[E0" in line]
+    assert template.endswith(
+        "(fix: create templates/gone.html, or correct `template:` in the page's front matter)"
+    )
+    assert link.endswith(
+        "(fix: correct the path in the link, or create the page content/nope.md "
+        "(a draft does not count))"
+    )
+
+
+@pytest.mark.parametrize(
+    ("template", "problem"),
+    [(b"{% if %}", "line 1 of p.html"), (b"caf\xe9", "UTF-8")],
+    ids=["syntax", "encoding"],
+)
+def test_validate_reports_a_template_override_that_does_not_load(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    template: bytes,
+    problem: str,
+) -> None:
+    """A broken override is an ``E003`` line with a fix, not a traceback."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {"content/index.md": "---\ntemplate: p.html\n---\nHome.\n", "templates/p.html": ""},
+    )
+    (tmp_path / "templates" / "p.html").write_bytes(template)
+    out, _err = _run_failing(capsys, "validate")
+    (line,) = [line for line in out.splitlines() if "[E003]" in line]
+    assert line.startswith("index.md:")
+    assert problem in line.partition("(fix: ")[2]
+
+
+@pytest.mark.parametrize("output", ["text", "json"])
+@pytest.mark.parametrize(
+    ("statement", "exception"),
+    [
+        ("import sys; sys.exit(0)", "SystemExit: 0"),
+        ("from bartleby.build import BuildError; raise BuildError([])", "ValueError: "),
+    ],
+    ids=["exit", "empty-build-error"],
+)
+def test_hook_cannot_end_the_build_in_silence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    output: str,
+    statement: str,
+    exception: str,
+) -> None:
+    """An exit or an error that lists nothing is a ``plugin_error`` naming the hook."""
+    _enter_site(
+        tmp_path, monkeypatch, {"hooks/a.py": f"def on_config(config):\n    {statement}\n"}
+    )
+    out, err = _run_code_failure(capsys, "build", "--output", output)
+    assert err.startswith(f"error [plugin_error] hooks/a.py: on_config: {exception}")
+    if output == "json":
+        assert json.loads(out)["code"] == "plugin_error"

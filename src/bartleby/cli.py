@@ -13,22 +13,25 @@ import re
 import shlex
 import shutil
 import sys
+import traceback
 from pathlib import Path, PurePosixPath
 from string import Template
 from typing import TYPE_CHECKING
 
-from jinja2 import TemplateNotFound
+from jinja2 import TemplateError, TemplateNotFound
 from slugify import slugify
 
 from bartleby.agent_surface import AgentSurfaceError
 from bartleby.authors import AuthorError, load_authors
 from bartleby.build import (
+    LABELED_ERRORS,
     BuildError,
     assign_urls,
     async_build,
     build_dry_run,
     calculate_readtime,
     format_page_error,
+    load_plugins,
     render_content,
 )
 from bartleby.config import (
@@ -50,7 +53,7 @@ from bartleby.content_query import (
 )
 from bartleby.content_shapes import CONTENT_SHAPES
 from bartleby.crossrefs import resolve_page_crossrefs
-from bartleby.errors import format_error
+from bartleby.errors import describe_value_error, format_error
 from bartleby.export import export_content
 from bartleby.linting import RULES, RULES_BY_ID, lint_site
 from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
@@ -80,7 +83,7 @@ from bartleby.output import (
     Warning,
     render,
 )
-from bartleby.plugins import discover_hooks, discover_plugins
+from bartleby.plugins import PluginError
 from bartleby.schema_introspection import (
     SchemaError,
     derive_authors_schema,
@@ -108,7 +111,7 @@ if TYPE_CHECKING:
 
 # Stable, machine-recognizable error codes per failure type. These strings are
 # part of the CLI error contract (text and JSON output) and must not change
-# without a versioning bump.
+# without a versioning bump. The keys are the types in LABELED_ERRORS.
 _ERROR_CODES: dict[type[Exception], str] = {
     BuildError: "build_error",
     ConfigError: "config_error",
@@ -117,11 +120,12 @@ _ERROR_CODES: dict[type[Exception], str] = {
     ThemeError: "theme_error",
     ContentError: "content_error",
     AgentSurfaceError: "agent_surface_error",
+    PluginError: "plugin_error",
 }
 
-# The author-facing error types the CLI reports without a traceback. The dev
-# server catches the same tuple so a bad edit mid-serve is reported, not fatal.
-LABELED_ERRORS: tuple[type[Exception], ...] = tuple(_ERROR_CODES)
+# The code of an exception outside every labeled type, and where to report one.
+_INTERNAL_ERROR_CODE = "internal_error"
+_ISSUES_URL = "https://github.com/MasonEgger/bartleby/issues"
 
 
 class UsageError(Exception):
@@ -161,13 +165,23 @@ def main(argv: list[str] | None = None) -> None:
                     )
                 )
         result = handler(args)
+        if result is not None:
+            _emit_result(result, fmt, quiet=getattr(args, "quiet", False))
     except UsageError as exc:
         _emit_error(ErrorOutput(message=str(exc), code=exc.code, usage=True), fmt)
     except LABELED_ERRORS as exc:
         _report_error(exc, fmt)
-    else:
-        if result is not None:
-            _emit_result(result, fmt, quiet=getattr(args, "quiet", False))
+    except Exception as exc:
+        if os.environ.get("BARTLEBY_DEBUG"):
+            raise
+        message = format_error(
+            f"{type(exc).__name__}: {exc}",
+            hint="this is a bug in Bartleby, unless your own files, permissions, or network "
+            f"caused it; report it with the traceback at {_ISSUES_URL}",
+        )
+        _emit_error_with_traceback(
+            exc, ErrorOutput(message=message, code=_INTERNAL_ERROR_CODE), fmt
+        )
 
 
 # Results that only confirm a command ran. ``--quiet`` drops their text form; every
@@ -207,6 +221,19 @@ def _emit_error(error: ErrorOutput, fmt: str) -> None:
     raise SystemExit(error.exit_code)
 
 
+def _emit_error_with_traceback(exc: Exception, error: ErrorOutput, fmt: str) -> None:
+    """Surface a failure in code, a hook's or Bartleby's own, and exit.
+
+    Stderr gets the labeled line and then the full traceback in both formats; JSON mode
+    also prints the error object on stdout.
+    """
+    print(render(error, "text"), file=sys.stderr)
+    traceback.print_exception(exc)
+    if fmt == "json":
+        print(render(error, fmt))
+    raise SystemExit(error.exit_code)
+
+
 def _configure_logging(*, quiet: bool = False, verbose: bool = False) -> None:
     """Route the ``bartleby`` logger's non-essential output to stderr.
 
@@ -233,20 +260,22 @@ def _configure_logging(*, quiet: bool = False, verbose: bool = False) -> None:
 
 
 def _report_error(exc: Exception, fmt: str) -> None:
-    """Surface a build/config/author/content failure in the requested format and exit 1.
+    """Surface a labeled failure in the requested format and exit 1.
 
     Honors ``BARTLEBY_DEBUG``: when set to a truthy value, the exception is
     re-raised so Python prints the full traceback for development. In text mode
     each collected page error prints to stderr; in JSON mode a single error
-    object (carrying the first offending file) prints to stdout.
+    object (carrying the first offending file) prints to stdout. A hook failure
+    also prints its traceback.
 
-    :param exc: The build/config/author/content failure to surface.
+    :param exc: The failure to surface, one of :data:`bartleby.build.LABELED_ERRORS`.
     :param fmt: ``"text"`` or ``"json"``.
     :raises SystemExit: Always, with code 1, in non-debug mode.
     """
     if os.environ.get("BARTLEBY_DEBUG"):
         raise exc
-    code = _ERROR_CODES[type(exc)]
+    # A hook may raise its own subclass of a labeled type.
+    code = next(code for kind, code in _ERROR_CODES.items() if isinstance(exc, kind))
     if isinstance(exc, BuildError):
         if fmt == "json":
             first = exc.errors[0]
@@ -258,6 +287,8 @@ def _report_error(exc: Exception, fmt: str) -> None:
     elif isinstance(exc, ContentError):
         _emit_error(ErrorOutput(message=str(exc), code=code, file=exc.source_path), fmt)
         return
+    elif isinstance(exc, PluginError):
+        _emit_error_with_traceback(exc, ErrorOutput(message=str(exc), code=code), fmt)
     else:
         _emit_error(ErrorOutput(message=str(exc), code=code), fmt)
         return
@@ -1010,9 +1041,8 @@ def _cmd_validate(args: argparse.Namespace) -> ValidateOutput:
     try:
         build_navigation(config, pages)
     except ConfigError:
-        plugins = discover_plugins(config.disabled_plugins)
-        plugins.merge(discover_hooks(config.config_dir))
-        if not {"on_startup", "on_config", "on_pre_build", "on_files"} & plugins.events.keys():
+        changes_nav = {"on_startup", "on_config", "on_pre_build", "on_files"}
+        if not changes_nav & load_plugins(config).events.keys():
             raise
 
     metadata_errors = validate_all_metadata(pages, config, authors)
@@ -1035,8 +1065,13 @@ def _cmd_validate(args: argparse.Namespace) -> ValidateOutput:
 def _validate_template_overrides(
     pages: list[Page], config: BartlebyConfig, project_dir: Path
 ) -> list[ValidationError]:
-    """Report pages whose ``template:`` override does not resolve to a real template."""
-    from bartleby.templates import create_jinja_env
+    """Report pages whose ``template:`` override is missing or does not load."""
+    from bartleby.templates import (
+        create_jinja_env,
+        missing_override_hint,
+        template_error_hint,
+        template_errors,
+    )
 
     env = create_jinja_env(config, project_dir)
     errors: list[ValidationError] = []
@@ -1044,17 +1079,24 @@ def _validate_template_overrides(
         if page.template_override is None:
             continue
         try:
-            env.get_template(page.template_override)
+            with template_errors():
+                env.get_template(page.template_override)
+            continue
         except TemplateNotFound:
-            errors.append(
-                ValidationError(
-                    file=str(page.source_path),
-                    line=0,
-                    field="template",
-                    message=f"template override not found: {page.template_override}",
-                    code="E003",
-                )
+            problem = f"template override not found: {page.template_override}"
+            hint = missing_override_hint(page.template_override)
+        except TemplateError as exc:
+            problem = f"template override {page.template_override} does not load: {exc.message}"
+            hint = template_error_hint(exc, page.template_override)
+        errors.append(
+            ValidationError(
+                file=str(page.source_path),
+                line=0,
+                field="template",
+                message=format_error(problem, hint=hint),
+                code="E003",
             )
+        )
     return errors
 
 
@@ -1079,7 +1121,7 @@ def _validate_crossrefs(
                 file=error.source_path,
                 line=0,
                 field="",
-                message=error.message,
+                message=format_error(error.message, hint=error.hint),
                 code="E004",
             )
             for error in crossref_errors
@@ -1342,7 +1384,7 @@ def _discover_shortcode_names(project_dir: Path) -> list[str]:
 def _load_style_guide(project_dir: Path, style_guide: str | None) -> str | None:
     """Read the configured style-guide markdown, if any.
 
-    :raises UsageError: When ``style_guide`` points to a missing file.
+    :raises UsageError: When ``style_guide`` points to a missing file or one that is not UTF-8.
     """
     if style_guide is None:
         return None
@@ -1354,7 +1396,11 @@ def _load_style_guide(project_dir: Path, style_guide: str | None) -> str | None:
                 hint="fix ai.skills.style_guide in bartleby.yml, which is relative to the project",
             )
         )
-    return path.read_text(encoding="utf-8")
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        problem, hint = describe_value_error(exc)
+        raise UsageError(format_error(problem, source=path, hint=hint)) from exc
 
 
 def _find_page(path: str, pages: list[Page]) -> Page | None:

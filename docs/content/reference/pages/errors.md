@@ -22,7 +22,14 @@ A page-level error from `build` starts with the page's source path instead of a 
 The CLI prints the message after `error [code]` on stderr and exits 1.
 With `--output json` it is the `error` value of one JSON object on stdout.
 See [CLI commands](cli.md) for the codes and exit codes.
-`BARTLEBY_DEBUG=1` shows the full Python traceback.
+`BARTLEBY_DEBUG=1` shows the full Python traceback for any error.
+
+Two codes always print that traceback on stderr after the message, with `--output json` too, because the failure is in code and not in the site's configuration or content:
+
+- `plugin_error` is an exception inside a `hooks/*.py` file or an installed plugin.
+  The message names the file, the event, and the exception.
+- `internal_error` is any other exception Bartleby has no message for.
+  It is a bug in Bartleby unless your own files, permissions, or network caused it, and the hint links to the issue tracker.
 
 ## Common Errors
 
@@ -44,16 +51,28 @@ See [CLI commands](cli.md) for the codes and exit codes.
 | `author_error` | `missing required field 'name'` | Add `name:` under the author id. |
 | `build_error` | `unknown author key` | Use one of the ids the message lists, or add the id to `.authors.yml`. |
 | `build_error` | `content_types.<type>.metadata.<field>` | Fix the page's front matter, or relax the schema line the message names. |
+| `build_error` | `required field 'title' is missing` | Set a non-empty `title` in the page's front matter, or delete the empty `title:` line to use the file name. |
 | `build_error` | `is not a calendar date` | Write the page's `date` as `YYYY-MM-DD`, with a day the month has. |
 | `build_error` | `is not a boolean` | Write the page's `draft` as `true` or `false`, without quotes. |
 | `build_error` | `but this page has no date` | Add a `date` to the page, or remove `{date}` from the content type's `url_format`. `content list`, `content get`, and `export` without `--include-html` report it as a `content_error`. |
 | `build_error` | `content directory does not exist` | Run from the directory that holds `bartleby.yml`, or create `content/`. |
 | `build_error` | `unknown shortcode` | Create `shortcodes/<name>.html` under `templates/`, or fix the name. |
 | `build_error` | `shortcode '<name>' failed` | Fix the Jinja2 error in `shortcodes/<name>.html`. For a syntax error, the hint names the line. |
+| `build_error` | `not found in search path` | Create the template the message names under `templates/`, or correct the page's `template:` or the Jinja2 tag that names it. |
+| `build_error` | `strict mode: unresolved cross-reference` | Correct the path in the link, or create the page it names. A draft page does not count. |
+| `build_error` | `co-located asset in shared directory` | Move each page and its files into a directory of its own. |
+| `plugin_error` | `hooks/<file>: <event>:` | Correct the hook at the line the traceback shows. |
+| `plugin_error` | `import:` | Correct the hook file, or reinstall the plugin. `<name>: false` under `plugins` turns an installed plugin off. |
+| `internal_error` | `<Type>: <message>` | Check the file the message names, if it names one. Otherwise report the bug with its traceback. |
 | `theme_error` | `missing theme.yml` | A theme directory needs a `theme.yml` with a `name`. `bartleby theme eject` copies a working one. |
 | `theme_error` | `theme path does not exist` | Point `theme.path` at an existing directory, relative to the project. |
 | `theme_error` | `unknown bundled theme` | Use `base`, `material`, or `scrivener`, or use `theme.path`. |
 | `agent_surface_error` | `would overwrite the generated artifact` | Rename the page or set another `url:`. `schema.json` and `content-index.json` are reserved. |
+| `config_error` | `data/<file>: invalid` | Correct the YAML or TOML in that data file. |
+| `config_error`, `author_error`, `theme_error`, `content_error` | `is not UTF-8 text` | Save the file the message names as UTF-8. A template that is not UTF-8 is a `build_error` on each page that uses it. |
+| `config_error`, `author_error`, `theme_error`, `content_error` | `invalid YAML value` | Correct the value: a date no calendar holds, such as `2026-02-30`, or one that does not fit its `!!` tag. Quote it without the tag to keep it as text. |
+| `theme_error` | `the icon file cannot be read` | Save the theme's SVG file as well-formed UTF-8. |
+| `config_error` | `markwright.icons: icon file` | Save the icon pack's SVG file as UTF-8. |
 | `content_error` | `invalid YAML` | Fix the page's front matter between its two `---` lines. |
 
 The `build` command collects every page error before it stops, so one run lists them all.

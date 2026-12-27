@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import jinja2
 
 from bartleby.errors import format_error
+from bartleby.templates import TemplateCodeError, template_error_hint, template_errors
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -162,7 +163,8 @@ def _render_shortcode(
     :raises ShortcodeError: When the fragment is missing, or Jinja cannot parse or render it.
     """
     try:
-        template = jinja_env.get_template(f"shortcodes/{name}.html")
+        with template_errors():
+            template = jinja_env.get_template(f"shortcodes/{name}.html")
     except jinja2.TemplateNotFound as exc:
         raise ShortcodeError(
             format_error(
@@ -180,7 +182,8 @@ def _render_shortcode(
     render_context.update(arguments)
     render_context["content"] = content
     try:
-        return template.render(**render_context)
+        with template_errors():
+            return template.render(**render_context)
     except jinja2.TemplateError as exc:
         raise _fragment_error(name, exc) from exc
 
@@ -190,13 +193,13 @@ def _fragment_error(name: str, error: jinja2.TemplateError) -> ShortcodeError:
 
     A syntax error is located at its line, in an included template when that is where it is.
     """
-    fragment = f"shortcodes/{name}.html"
-    if isinstance(error, jinja2.TemplateSyntaxError):
-        hint = f"correct the template syntax at line {error.lineno} of {error.name or fragment}"
-    else:
-        hint = f"correct the expression or tag in {fragment} that raises this"
+    # A TemplateCodeError's message already leads with the Python exception's type.
+    detail = str(error.message)
+    if not isinstance(error, TemplateCodeError):
+        detail = f"{type(error).__name__}: {detail}"
     return ShortcodeError(
         format_error(
-            f"shortcode {name!r} failed: {type(error).__name__}: {error.message}", hint=hint
+            f"shortcode {name!r} failed: {detail}",
+            hint=template_error_hint(error, f"shortcodes/{name}.html"),
         )
     )

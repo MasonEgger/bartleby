@@ -4,13 +4,17 @@
 from __future__ import annotations
 
 import logging
+import sys
 import tomllib
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import jinja2
 import yaml
 
+from bartleby.config_model import ConfigError, yaml_location
+from bartleby.errors import VALUE_ERRORS, describe_value_error
 from bartleby.feeds import feed_links_for_page
 from bartleby.llm import generate_jsonld, markdown_variant_url
 from bartleby.seo import generate_all_meta_tags
@@ -19,7 +23,7 @@ from bartleby.theme_loader import default_theme
 
 if TYPE_CHECKING:
     import datetime
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from bartleby.authors import Author
@@ -196,12 +200,96 @@ def resolve_template_name(
     return candidates[-1]
 
 
+class TemplateCodeError(jinja2.TemplateError):
+    """A template's own code raised a plain Python exception, such as ``{{ "a" + 1 }}``."""
+
+
+class TemplateEncodingError(TemplateCodeError):
+    """A template file is not UTF-8 text."""
+
+
+# What an expression, a tag, or a built-in filter in a template can raise besides a
+# TemplateError. RuntimeError covers a template that includes itself without end.
+_TEMPLATE_CODE_EXCEPTIONS = (
+    ArithmeticError,
+    AttributeError,
+    LookupError,
+    RuntimeError,
+    TypeError,
+    ValueError,
+)
+
+
+@contextmanager
+def template_errors() -> Iterator[None]:
+    """Raise every mistake in a template as a ``jinja2.TemplateError``.
+
+    Wrap only the call that loads or renders a template. An exception from Python code the
+    template calls, such as a filter a hook registered, is not the template's mistake and
+    leaves the block unchanged.
+
+    :raises TemplateEncodingError: When a template file is not UTF-8 text.
+    :raises TemplateCodeError: When the template's own code raised a Python exception.
+    """
+    try:
+        yield
+    except jinja2.TemplateError:
+        raise
+    except _TEMPLATE_CODE_EXCEPTIONS as exc:
+        if not _raised_by_template(exc):
+            raise
+        if isinstance(exc, UnicodeDecodeError):
+            raise TemplateEncodingError("the template is not UTF-8 text") from exc
+        raise TemplateCodeError(f"{type(exc).__name__}: {exc}") from exc
+
+
+def _raised_by_template(exc: Exception) -> bool:
+    """Whether no Python code outside Jinja2 and the standard library ran below the template."""
+    entered = False
+    traceback = exc.__traceback__
+    while traceback is not None:
+        module_globals = traceback.tb_frame.f_globals
+        package = str(module_globals.get("__name__")).partition(".")[0]
+        if package == "jinja2" or "__jinja_exception__" in module_globals:
+            entered = True
+        elif entered and package != "markupsafe" and package not in sys.stdlib_module_names:
+            return False
+        traceback = traceback.tb_next
+    return entered
+
+
+def template_error_hint(exc: jinja2.TemplateError, template_name: str) -> str:
+    """Say how to fix a template that Jinja2 could not load or render.
+
+    :param exc: What :func:`template_errors` raised.
+    :param template_name: The template asked for, which may extend or include the one at fault.
+    """
+    if isinstance(exc, jinja2.TemplateNotFound):
+        return (
+            f"create templates/{exc.name or template_name}, or correct the `extends`, "
+            "`include`, or `import` tag that names it"
+        )
+    if isinstance(exc, jinja2.TemplateSyntaxError):
+        return f"correct the template syntax at line {exc.lineno} of {exc.name or template_name}"
+    if isinstance(exc, TemplateEncodingError):
+        return f"save {template_name}, and any template it uses, as UTF-8"
+    return (
+        f"correct the expression or tag that raises this in {template_name} or a template it uses"
+    )
+
+
+def missing_override_hint(template_name: str) -> str:
+    """Say how to fix a page whose ``template:`` names a template that does not exist."""
+    return f"create templates/{template_name}, or correct `template:` in the page's front matter"
+
+
 def load_data_files(project_dir: Path) -> dict[str, object]:
     """Load every YAML/TOML file under ``project_dir/data/`` keyed by stem.
 
     :param project_dir: The user's project directory.
     :returns: Mapping of file stem to parsed file contents. Returns ``{}``
         when the ``data/`` directory does not exist.
+    :raises ConfigError: When a file is not valid YAML or TOML, or is not UTF-8 text.
     """
     data_dir = project_dir / "data"
     if not data_dir.exists():
@@ -211,12 +299,28 @@ def load_data_files(project_dir: Path) -> dict[str, object]:
     for path in sorted(data_dir.iterdir()):
         if not path.is_file():
             continue
-        if path.suffix in {".yaml", ".yml"}:
-            parsed: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
-            result[path.stem] = parsed
-        elif path.suffix == ".toml":
-            with path.open("rb") as handle:
-                result[path.stem] = tomllib.load(handle)
+        try:
+            if path.suffix in {".yaml", ".yml"}:
+                parsed: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
+            elif path.suffix == ".toml":
+                parsed = tomllib.loads(path.read_text(encoding="utf-8"))
+            else:
+                continue
+        except tomllib.TOMLDecodeError as exc:
+            raise ConfigError(
+                f"invalid TOML: {exc}", hint="correct the syntax at that position", source=path
+            ) from exc
+        except yaml.YAMLError as exc:
+            problem = getattr(exc, "problem", None) or "it cannot be parsed"
+            raise ConfigError(
+                f"invalid YAML{yaml_location(exc)}: {problem}",
+                hint="correct the indentation, quotes, or brackets there",
+                source=path,
+            ) from exc
+        except VALUE_ERRORS as exc:
+            file_problem, hint = describe_value_error(exc)
+            raise ConfigError(file_problem, hint=hint, source=path) from exc
+        result[path.stem] = parsed
     return result
 
 

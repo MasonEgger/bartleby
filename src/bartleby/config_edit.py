@@ -35,6 +35,7 @@ from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 from ruamel.yaml.tokens import CommentToken
 
 from bartleby.config_model import ConfigError, existing_prefix, split_path, yaml_location
+from bartleby.errors import VALUE_ERRORS, describe_value_error
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -114,6 +115,9 @@ def _load_document(text: str, source: Path | str | None) -> CommentedMap | None:
             "and repeated keys)",
             source=source,
         ) from exc
+    except VALUE_ERRORS as exc:
+        problem, hint = describe_value_error(exc)
+        raise ConfigError(problem, hint=hint, source=source) from exc
     if loaded is None:
         return None
     if not isinstance(loaded, CommentedMap):

@@ -17,11 +17,18 @@ _HREF_RE = re.compile(r'href="([^"]+)"')
 
 @dataclass(slots=True)
 class CrossRefError:
-    """One unresolved cross-reference encountered during HTML rewriting."""
+    """One unresolved cross-reference encountered during HTML rewriting.
+
+    :ivar source_path: The page that holds the link.
+    :ivar target_path: The link as written.
+    :ivar message: What is wrong.
+    :ivar hint: The two fixes, naming the file the link points at.
+    """
 
     source_path: str
     target_path: str
     message: str
+    hint: str
 
 
 def resolve_page_crossrefs(
@@ -99,6 +106,8 @@ def _rewrite_hrefs(
                     source_path=source_path.as_posix(),
                     target_path=path_part,
                     message=f"link target not found: {path_part}",
+                    hint=f"correct the path in the link, or create the page "
+                    f"content/{resolved_source} (a draft does not count)",
                 )
             )
             return match.group(0)

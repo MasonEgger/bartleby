@@ -208,7 +208,10 @@ def test_standard_fields_validated() -> None:
     """``title`` is required for every page, including static ones."""
     page = _make_page(title="", content_type_name=None)
     errors = validate_page_metadata(page, None, _authors())
-    assert any(error.field == "title" for error in errors)
+    assert [error.message for error in errors if error.field == "title"] == [
+        "required field 'title' is missing "
+        "(fix: set a non-empty `title` in the front matter, such as `title: My Page`)"
+    ]
 
 
 def test_validate_all_metadata_dispatches_per_content_type() -> None:

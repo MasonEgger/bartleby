@@ -215,7 +215,8 @@ The server always includes drafts.
 Every change triggers a full rebuild, because Bartleby has no incremental build.
 Changes that land within 100 ms of each other (an editor's save is several filesystem events) are one rebuild and one reload.
 A failed rebuild keeps serving the last good output, and in text mode prints each error to stderr as `error: <path>: <message>`.
-A rebuild that fails outside the usual labeled errors, such as a hook file with a syntax error or a `bartleby.yml` that is missing mid-save, is reported the same way with the exception's type and message, and the next good edit rebuilds.
+A rebuild that fails in code, such as a hook that raises or a hook file with a syntax error, is reported the same way with the exception's type and message, then prints the traceback on stderr, with `--events` too.
+The next good edit rebuilds.
 A successful rebuild prints `Rebuilt N pages in X ms` on stdout.
 
 The watcher covers the project directories in the configuration reference plus the selected theme's directories, both a `theme.path` inside the project and one outside it.
@@ -463,12 +464,13 @@ See [Themes](themes.md#bartleby-theme-inspect) for the fields of each file.
 | Code | Meaning |
 |------|---------|
 | `0` | The command succeeded. |
-| `1` | The command ran and found a problem: a build, config, author, theme, or content error, a failed `validate`, or a `lint` error. |
+| `1` | The command ran and found a problem: a build, config, author, theme, content, plugin, or internal error, a failed `validate`, or a `lint` error. |
 | `2` | Usage error: no `bartleby.yml` at the resolved path, an unknown content type, a missing page, an existing target directory, or an invalid argument. |
 
 ## Error Output
 
 With `--output text`, errors go to stderr in the form `error [code] message`.
 With `--output json`, an error is a JSON object on stdout with `error` and `code` keys, and a `file` key when one applies.
-The codes are `usage_error`, `build_error`, `config_error`, `author_error`, `content_error`, `theme_error`, `theme_compile_error`, and `agent_surface_error`.
+The codes are `usage_error`, `build_error`, `config_error`, `author_error`, `content_error`, `theme_error`, `theme_compile_error`, `agent_surface_error`, `plugin_error`, and `internal_error`.
+`plugin_error` (an exception in a hook) and `internal_error` (any exception without a code of its own) print the message and then the full Python traceback on stderr in both formats.
 Each message follows one shape, described in [Error messages](errors.md).

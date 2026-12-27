@@ -32,6 +32,7 @@ import os
 import socket
 import sys
 import threading
+import traceback
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -53,12 +54,18 @@ from watchdog.observers import Observer
 
 from bartleby.agent_surface import AgentSurfaceError
 from bartleby.authors import AuthorError
-from bartleby.build import BuildError, PageError, build, format_page_error
-from bartleby.cli import LABELED_ERRORS
+from bartleby.build import (
+    LABELED_ERRORS,
+    BuildError,
+    PageError,
+    build,
+    format_page_error,
+    load_plugins,
+)
 from bartleby.config import ConfigError, load_config
 from bartleby.content import ContentError
 from bartleby.output import BuildOutput, ServeStartOutput, render
-from bartleby.plugins import PluginCollection, discover_hooks, discover_plugins
+from bartleby.plugins import PluginError
 from bartleby.theme_loader import ThemeError, select_theme
 from bartleby.themes import bundled_theme_root
 
@@ -96,10 +103,6 @@ class ServeBindError(OSError):
         self.port = port
         self.reason = reason
 
-
-# What a rebuild reports as page errors instead of raising: a bad value plus every
-# labeled author-facing error the CLI reports.
-_REPORTED_ERRORS: tuple[type[Exception], ...] = (ValueError, *LABELED_ERRORS)
 
 _CONTENT_PREFIXES: tuple[str, ...] = ("content/",)
 _TEMPLATE_PREFIXES: tuple[str, ...] = ("templates/", "overrides/")
@@ -444,6 +447,9 @@ class DevServer:
         self.events = events
         self.quiet_window = quiet_window
         self.last_result: BuildResult | None = None
+        # What failed the latest rebuild when it was code, a hook's or Bartleby's own, so
+        # its traceback is printed; ``None`` for a mistake in the project's files.
+        self._code_failure: Exception | None = None
         # Set by :meth:`run`; stay ``None`` outside serve mode (the synchronous
         # helpers used by tests and by ``bartleby build`` never touch them).
         self._channel: _ReloadChannel | None = None
@@ -477,22 +483,24 @@ class DevServer:
         build (page render errors or metadata validation) leaves the existing
         ``site/`` untouched and the collected errors are returned instead of
         raising, so the server keeps serving the previous good build. The labeled
-        author-facing errors (:data:`bartleby.cli.LABELED_ERRORS`) are returned the
-        same way, and so is any other exception (a hook that fails to import, a
-        config file missing mid-save), reported with its type and message.
+        author-facing errors (:data:`bartleby.build.LABELED_ERRORS`) are returned the
+        same way, and so is any other exception (a content file missing mid-save),
+        reported with its type and message.
 
         :returns: The collected page errors, or an empty list on success.
         """
+        self._code_failure = None
         try:
             self.build_once()
         except BuildError as exc:
             return list(exc.errors)
-        except _REPORTED_ERRORS as exc:
+        except LABELED_ERRORS as exc:
+            if isinstance(exc, PluginError):
+                self._code_failure = exc
             return [self._labeled_page_error(exc)]
         except Exception as exc:
-            # Anything else is a defect in the project, not in Bartleby, and
-            # must be reported rather than kill the rebuild worker.
-            logger.debug("rebuild failed", exc_info=exc)
+            # Anything else must be reported rather than kill the rebuild worker.
+            self._code_failure = exc
             source = getattr(exc, "filename", None)
             file_path = source if isinstance(source, str) else str(self.config_path)
             return [
@@ -514,7 +522,7 @@ class DevServer:
         source: Path | str | None = None
         if isinstance(exc, ContentError) and exc.source_path:
             source = exc.source_path
-        elif isinstance(exc, ConfigError | AuthorError | ThemeError) and exc.source:
+        elif isinstance(exc, ConfigError | AuthorError | ThemeError | PluginError) and exc.source:
             source = exc.source
             message = message.removeprefix(f"{source}: ")
         elif isinstance(exc, AgentSurfaceError):
@@ -583,10 +591,7 @@ class DevServer:
         """
         if config is None:
             config = load_config(self.config_path, self.overrides)
-        plugins = PluginCollection()
-        plugins.merge(discover_plugins(config.disabled_plugins))
-        plugins.merge(discover_hooks(config.config_dir))
-        plugins.run_event("on_serve", server, config=config)
+        load_plugins(config).run_event("on_serve", server, config=config)
 
     def handle_change(self, rel_path: str) -> None:
         """React to a single file change by re-running the appropriate build."""
@@ -619,6 +624,8 @@ class DevServer:
         ``rebuild`` event carrying the output directory or an ``error`` event
         listing the collected failures. In text mode each error goes to stderr
         as ``error: <path>: <message>`` and a success prints one summary line.
+        In both modes a failure in a hook's or Bartleby's own code prints its
+        traceback to stderr after that.
 
         :param rel_paths: The watched paths that changed, in order, without repeats.
         :param events: Whether to report as JSON events or as text.
@@ -636,6 +643,8 @@ class DevServer:
             else:
                 for error in errors:
                     print(f"error: {format_page_error(error)}", file=sys.stderr, flush=True)
+            if self._code_failure is not None:
+                traceback.print_exception(self._code_failure)
             return errors
 
         # A rebuild that collected no errors stored its result; narrow for the type checker.

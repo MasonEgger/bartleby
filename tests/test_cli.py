@@ -15,6 +15,7 @@ from bartleby import cli
 from bartleby.cli import _discover_shortcode_names, main
 from bartleby.config import load_config
 from bartleby.content import parse_front_matter
+from bartleby.linting_a11y import ACCESSIBILITY_RULES
 from bartleby.plugins import KNOWN_EVENTS
 from bartleby.theme_loader import ResolvedTheme, ThemeLayer, ThemeManifest
 from tests.config_helpers import replace_top_level_keys
@@ -1525,6 +1526,122 @@ def test_build_unknown_url_format_placeholder_is_a_config_error(
     err = _run_failing_build(capsys, "build")
     assert "config_error" in err
     assert "content_types.blog.url_format" in err
+
+
+def test_nav_target_typo_is_a_config_error_in_build_and_validate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A ``nav`` target with no file exits 1 with a label and the closest file."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    _append_to_config("nav:\n  - Home: indx.md\n")
+    for command in ("build", "validate"):
+        err = _run_failing_build(capsys, command)
+        assert "config_error" in err
+        assert "nav: entry 'Home'" in err
+        assert "did you mean 'index.md'?" in err
+
+
+_ON_FILES_HOOK = """
+from pathlib import Path
+
+from bartleby.content import Page
+
+
+def on_files(files, config):
+    page = Page(source_path=Path("gen.md"), abs_source_path=Path("gen.md"), title="Gen")
+    return [*files, page]
+"""
+
+_ON_STARTUP_HOOK = """
+from pathlib import Path
+
+
+def on_startup(command):
+    Path("content/gen.md").write_text("---\\ntitle: Gen\\n---\\n", encoding="utf-8")
+"""
+
+_ON_CONFIG_HOOK = """
+def on_config(config):
+    config.nav = [{"Home": "index.md"}]
+"""
+
+_ON_PRE_BUILD_HOOK = """
+def on_pre_build(config):
+    config.nav = [{"Home": "index.md"}]
+"""
+
+
+@pytest.mark.parametrize(
+    "hook",
+    [_ON_STARTUP_HOOK, _ON_CONFIG_HOOK, _ON_PRE_BUILD_HOOK, _ON_FILES_HOOK],
+    ids=["on_startup", "on_config", "on_pre_build", "on_files"],
+)
+def test_validate_accepts_a_nav_that_a_hook_makes_valid(
+    hook: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``validate`` passes a nav target the build accepts because a hook supplies the page."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    _append_to_config("nav:\n  - Home: index.md\n  - Gen: gen.md\n")
+    hooks = tmp_path / "mysite" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / "gen.py").write_text(hook, encoding="utf-8")
+    # validate first, on a checkout where no build has run a hook that writes the page.
+    main(["validate"])
+    main(["build"])
+
+
+def test_validate_reports_a_nav_typo_beside_an_unrelated_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A hook that cannot change the pages or the nav does not hide the typo."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    _append_to_config("nav:\n  - Home: indx.md\n")
+    hooks = tmp_path / "mysite" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / "quiet.py").write_text("def on_shutdown():\n    pass\n", encoding="utf-8")
+    assert "nav: entry 'Home'" in _run_failing_build(capsys, "validate")
+
+
+def test_nav_target_that_is_a_draft_warns_once_per_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``build`` and ``lint`` each say once that the entry is left out, and still succeed."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    (tmp_path / "mysite" / "content" / "wip.md").write_text(
+        "---\ntitle: WIP\ndraft: true\n---\n\nSoon.\n", encoding="utf-8"
+    )
+    _append_to_config("nav:\n  - Home: index.md\n  - WIP: wip.md\n")
+    for command in ("build", "lint"):
+        caplog.clear()
+        main([command])
+        dropped = [r.getMessage() for r in caplog.records if "'WIP'" in r.getMessage()]
+        assert len(dropped) == 1, command
+    assert 'href="/wip/"' not in (tmp_path / "mysite" / "site" / "index.html").read_text(
+        encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("theme_name", ["scrivener", "material"])
+def test_external_nav_entry_builds_and_lints_clean(
+    theme_name: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The built header links to the URL as written, with no accessibility finding."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    main(["config", "set", "theme.name", theme_name])
+    _append_to_config('nav:\n  - Home: index.md\n  - Source: "https://example.org/x?a=1&b=2"\n')
+    main(["build"])
+    html = (tmp_path / "mysite" / "site" / "index.html").read_text(encoding="utf-8")
+    assert '<a href="https://example.org/x?a=1&amp;b=2"' in html
+    capsys.readouterr()
+
+    main(["lint", "--output", "json"])
+    issues = _last_json(capsys.readouterr().out)["issues"]
+    assert isinstance(issues, list)
+    accessibility_ids = {rule.id for rule in ACCESSIBILITY_RULES}
+    assert [issue for issue in issues if issue["rule"] in accessibility_ids] == []
 
 
 def test_build_bad_metadata_schema_type_surfaces_content_type_and_field(

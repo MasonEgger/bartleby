@@ -3,9 +3,13 @@
 
 from __future__ import annotations
 
+import difflib
 import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
+
+from bartleby.config import ConfigError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -18,7 +22,11 @@ _LOGGER = logging.getLogger("bartleby")
 
 @dataclass(slots=True)
 class NavItem:
-    """One entry in the rendered site navigation."""
+    """One entry in the rendered site navigation.
+
+    ``external`` is true for an entry whose target carries a URL scheme; its ``url`` is
+    then the target as written.
+    """
 
     title: str
     url: str | None = None
@@ -26,6 +34,7 @@ class NavItem:
     page: Page | None = None
     is_section: bool = False
     index_url: str | None = None
+    external: bool = False
 
 
 @dataclass(slots=True)
@@ -37,12 +46,16 @@ class Navigation:
 
 
 def build_navigation(config: BartlebyConfig, pages: list[Page]) -> Navigation:
-    """Build navigation from explicit config or auto-generate from ``pages``."""
-    listing_paths = content_type_dirs(config)
+    """Build navigation from explicit config or auto-generate from ``pages``.
+
+    :raises ConfigError: When an explicit ``nav`` entry names a ``.md`` file that does not
+        exist under ``content/``, or a URL that cannot be parsed.
+    """
     if config.nav is not None:
-        items = _build_explicit_nav(config.nav, pages, listing_paths)
+        pages_by_source = {page.source_path.as_posix(): page for page in pages}
+        items = _build_explicit_nav(config.nav, pages_by_source, config)
     else:
-        items = _auto_generate_nav(pages, listing_paths)
+        items = _auto_generate_nav(pages, content_type_dirs(config))
 
     # A disabled type has no listing page, so a nav link to it would be dead.
     stack = list(items)
@@ -113,21 +126,24 @@ def link_pages(nav: Navigation) -> None:
 
 
 def _build_explicit_nav(
-    nav_config: list[dict[str, object]],
-    pages: list[Page],
-    listing_paths: tuple[str, ...],
+    nav_config: Sequence[object], pages_by_source: dict[str, Page], config: BartlebyConfig
 ) -> list[NavItem]:
-    """Build NavItems from the explicit ``nav`` config block."""
-    pages_by_source = {str(page.source_path): page for page in pages}
-    pages_by_url = {page.output_url: page for page in pages}
+    """Build NavItems from the explicit ``nav`` list, or from one of its section lists.
+
+    An entry whose page is not in the build is left out. So is an entry that is not a
+    mapping, since it has no title; a warning says how to write it.
+    """
     items: list[NavItem] = []
     for entry in nav_config:
-        for title, target in entry.items():
-            items.append(
-                _build_explicit_item(
-                    title, target, pages_by_source, pages_by_url, pages, listing_paths
-                )
+        if not isinstance(entry, dict):
+            _LOGGER.warning(
+                "nav entry %r is left out: it has no title; write it as `- Title: path.md`", entry
             )
+            continue
+        for title, target in entry.items():
+            item = _build_explicit_item(title, target, pages_by_source, config)
+            if item is not None:
+                items.append(item)
     return items
 
 
@@ -135,20 +151,21 @@ def _build_explicit_item(
     title: str,
     target: object,
     pages_by_source: dict[str, Page],
-    pages_by_url: dict[str, Page],
-    pages: list[Page],
-    listing_paths: tuple[str, ...],
-) -> NavItem:
-    """Resolve a single explicit-nav entry into a NavItem (with children)."""
+    config: BartlebyConfig,
+) -> NavItem | None:
+    """Resolve a single explicit-nav entry into a NavItem (with children).
+
+    :param title: The entry's title.
+    :param target: A content path, a directory, a URL, or a section's list of entries.
+    :param pages_by_source: The pages in the build by their path under ``content/``.
+    :param config: The site config, for its content types and its directory.
+    :returns: The item, or ``None`` when the target's file exists but its page is not in
+        the build; a warning names the entry.
+    :raises ConfigError: When a ``.md`` target is no file under ``content/``, or a URL
+        target cannot be parsed.
+    """
     if isinstance(target, list):
-        children = [
-            _build_explicit_item(
-                child_title, child_target, pages_by_source, pages_by_url, pages, listing_paths
-            )
-            for child_entry in target
-            if isinstance(child_entry, dict)
-            for child_title, child_target in child_entry.items()
-        ]
+        children = _build_explicit_nav(target, pages_by_source, config)
         index_url = next(
             (
                 child.url
@@ -160,12 +177,54 @@ def _build_explicit_item(
         return NavItem(title=title, children=children, is_section=True, index_url=index_url)
     if not isinstance(target, str):
         return NavItem(title=title)
+
+    try:
+        scheme = urlsplit(target).scheme
+    except ValueError as exc:
+        raise ConfigError(
+            f"entry {title!r} points at {target!r}, which is not a valid URL",
+            key_path="nav",
+            hint="write the full address, such as `https://example.com/docs`",
+        ) from exc
+    if scheme:
+        return NavItem(title=title, url=target, external=True)
+
     page = pages_by_source.get(target)
-    if page is None and target.endswith("/") and not _is_listing_dir(target, listing_paths):
+    if page is not None:
+        return NavItem(title=title, url=page.output_url, page=page)
+    if target.endswith(".md"):
+        # Compared as path text, the way pages are looked up, so `./about.md` and a different
+        # letter case are errors on every file system.
+        content_dir = config.config_dir / "content"
+        sources = sorted(
+            path.relative_to(content_dir).as_posix()
+            for path in content_dir.rglob("*.md")
+            if path.is_file()
+        )
+        if target not in sources:
+            close = difflib.get_close_matches(target, sources, n=1)
+            raise ConfigError(
+                f"entry {title!r} points at {target!r}, which does not exist under content/",
+                key_path="nav",
+                hint=(
+                    f"did you mean {close[0]!r}?"
+                    if close
+                    else "write the path of a Markdown file relative to content/, "
+                    "or remove the entry"
+                ),
+            )
+        _LOGGER.warning(
+            "nav entry %r is left out: content/%s is not in this build "
+            "(it is a draft or excluded); publish the page or remove the entry",
+            title,
+            target,
+        )
+        return None
+    listing_paths = content_type_dirs(config)
+    if target.endswith("/") and not _is_listing_dir(target, listing_paths):
+        pages = list(pages_by_source.values())
         return _directory_section(title, target.strip("/"), pages, listing_paths)
-    if page is None:
-        return NavItem(title=title, url=_target_to_url(target))
-    return NavItem(title=title, url=page.output_url, page=page)
+    return NavItem(title=title, url=_target_to_url(target))
 
 
 def _auto_generate_nav(pages: list[Page], listing_paths: tuple[str, ...]) -> list[NavItem]:
@@ -251,10 +310,7 @@ def _flatten(items: list[NavItem]) -> list[Page]:
 
 
 def _target_to_url(target: str) -> str:
-    """Convert a nav target string like ``blog/`` or ``index.md`` into a URL."""
-    if target.endswith(".md"):
-        stem = target[: -len(".md")]
-        return "/" + stem.rstrip("/") + "/"
+    """Convert a nav target string like ``blog/`` into a URL."""
     if target.endswith("/"):
         return "/" + target.lstrip("/")
     return "/" + target.strip("/") + "/"

@@ -66,7 +66,23 @@ nav:
   - Docs:
       - Intro: docs/intro.md
       - Guide: docs/guide.md
+  - Source: https://github.com/example/project
 ```
+
+Each entry is a title and a target.
+The target decides what the entry becomes:
+
+| Target | Becomes |
+|---|---|
+| A path that ends in `.md` | A link to that page. Write the path relative to `content/`. |
+| A directory that ends in `/` | A section that holds the directory's pages, or a link to the listing when the directory is or holds a content type |
+| A URL with a scheme, such as `https://` or `mailto:` | An external link, printed as written |
+| A list of entries | A section |
+
+A `.md` target must exist under `content/`.
+A missing file is a `config_error` that names the entry and suggests the closest file.
+A target whose file exists but whose page is not in the build, such as a draft or an excluded file, is left out of the navigation with a warning.
+An entry with no title, such as a bare `- index.md`, is left out with a warning too.
 
 ## `content_types`
 

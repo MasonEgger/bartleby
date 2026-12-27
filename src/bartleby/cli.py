@@ -54,7 +54,7 @@ from bartleby.export import export_content
 from bartleby.linting import RULES, RULES_BY_ID, lint_site
 from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
 from bartleby.metadata import validate_all_metadata
-from bartleby.navigation import content_type_dirs, nav_lists_source
+from bartleby.navigation import build_navigation, content_type_dirs, nav_lists_source
 from bartleby.output import (
     BuildOutput,
     ConfigGetOutput,
@@ -79,6 +79,7 @@ from bartleby.output import (
     Warning,
     render,
 )
+from bartleby.plugins import discover_hooks, discover_plugins
 from bartleby.schema_introspection import (
     SchemaError,
     derive_authors_schema,
@@ -1004,6 +1005,15 @@ def _cmd_validate(args: argparse.Namespace) -> ValidateOutput:
     content_dir = project_dir / "content"
     authors = load_authors(config.config_dir / config.authors_file)
     pages, _assets = discover_content(config, content_dir)
+    # Report a nav target the build would refuse. Hooks do not run here, so an error stands
+    # only when no hook could have changed the config or the pages the nav is built from.
+    try:
+        build_navigation(config, pages)
+    except ConfigError:
+        plugins = discover_plugins(config.disabled_plugins)
+        plugins.merge(discover_hooks(config.config_dir))
+        if not {"on_startup", "on_config", "on_pre_build", "on_files"} & plugins.events.keys():
+            raise
 
     errors: list[ValidationError] = [
         ValidationError(file=error.file_path, line=0, field="", message=error.message, code="E001")
@@ -1219,6 +1229,7 @@ def _cmd_lint(args: argparse.Namespace) -> LintOutput | LintRulesOutput:
         pages,
         config,
         config_path.parent / "content",
+        nav=rendered.nav,
         check_external=args.check_external,
         rules=args.rules,
         skip=args.skip,

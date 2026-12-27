@@ -25,6 +25,35 @@
   `_format_url` parses the format once with `string.Formatter`, `{date:...}` included, where a regex handled the date first.
 - Impact: the accepted names and the resolved names cannot differ, and `{{date}}` is literal text, which config accepts and the old two-pass parse failed on.
 
+### Section 2, Step 4
+
+- Plan said: check `(content_dir / target).is_file()`, and keep the two list walks of `_build_explicit_nav` and `_build_explicit_item`.
+- Deviated: the target is compared as text with the `.md` paths under `content/`, the list the hint needs anyway.
+  One walk, `_build_explicit_nav`, builds the top level and each section, and an entry that is not a mapping (`- index.md`) is left out with a warning at both levels.
+  `RenderedContent` carries the build's `nav`, and `lint_site` takes it.
+- Impact: `./about.md` and a different letter case are errors on every file system instead of a false "not in this build" warning.
+  A bare top-level entry used to end `build` in an `AttributeError`, which `validate` would now have shared.
+  `lint` resolves the nav once, so each nav warning prints once.
+- Interim, for Section 4, Step 2: `_cmd_validate` calls `build_navigation` itself, and lets its `ConfigError` go when a plugin or project hook handles `on_startup`, `on_config`, `on_pre_build`, or `on_files` (every event the build fires before it builds the nav), because `validate` does not run hooks yet and one of those may supply the page or the nav.
+  When Section 4, Step 2 moves `validate` onto the build's phases, delete both the direct `build_navigation` call and that `try`/`except` in src/bartleby/cli.py; the build's own phases then raise the error.
+  Keep `test_validate_accepts_a_nav_that_a_hook_makes_valid` in tests/test_cli.py.
+
+### Section 2, Step 5
+
+- Plan said: change a nav partial only if it prefixes or rewrites `item.url`; none does.
+- Deviated: `first_url` in nav_macros.html returns the first page or listing URL at any depth, and an external URL only when the section holds no other.
+  A URL `urlsplit` cannot parse is a `ConfigError`.
+- Impact: a section's header link still opens its first page, as themes.md says, and a malformed URL is not a `ValueError` traceback.
+
+### Section 2, Step 6
+
+- Plan said: `curate_page_fields` is the only non-template reader of `page.custom_metadata`.
+- Deviated: the check is false.
+  src/bartleby/seo.py (`image`), crossrefs.py (`intro_content`), templates.py (`taxonomy_name`), build.py (the page kinds), and metadata.py read it too.
+  Each tests the type or value it reads, so none needed a change, and `content-index.json` is still the one JSON output with custom fields.
+  A null inside a mapping is dropped like a top-level null, and `_jsonable` writes NaN and infinity as the strings `nan` and `inf`.
+- Impact: `content-index.json` stays valid JSON for every float YAML can hold.
+
 ## Owner Items
 
 - src/bartleby/cli.py (simplify-dropped, decision): a path argument whose name is not valid UTF-8 (--config, export --file, theme eject --to) is refused with a labeled usage error. The last validator pass upheld it and notes one regression: --config under a non-UTF-8 directory built before; building from inside that directory still works.

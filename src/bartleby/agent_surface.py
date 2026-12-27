@@ -42,6 +42,7 @@ or set a different ``url``, as ``content/<page>: would overwrite the generated a
 from __future__ import annotations
 
 import json
+import math
 from typing import TYPE_CHECKING
 
 from bartleby.content_query import select_published
@@ -286,7 +287,14 @@ def content_index_url(site: SiteConfig) -> str:
 
 
 def _jsonable(value: object) -> object:
-    """Coerce a custom-metadata value into a JSON-serialisable form."""
+    """Coerce a custom-metadata value into a JSON-serialisable form.
+
+    JSON has no NaN or infinity, so those floats become the strings ``nan`` and ``inf``.
+    """
+    if isinstance(value, dict):
+        return {key: _jsonable(item) for key, item in value.items()}
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
     isoformat = getattr(value, "isoformat", None)
     if callable(isoformat):
         return isoformat()

@@ -510,3 +510,34 @@ def test_disabled_types_taxonomy_leaves_schema_and_the_site(project: Path) -> No
     schema = json.loads((project / "site" / "schema.json").read_text(encoding="utf-8"))
     assert [taxonomy["name"] for taxonomy in schema["taxonomies"]] == ["tags"]
     assert not (project / "site" / "categories").exists()
+
+
+def test_float_and_mapping_custom_fields_keep_their_json_types(
+    project: Path, tmp_path: Path
+) -> None:
+    """``content-index.json`` holds a number and an object, the same bytes in every build."""
+    (project / "content" / "typed.md").write_text(
+        "---\ntitle: Typed\nversion: 1.2\nlimit: .inf\n"
+        "links: {repo: r, docs: d, when: 2026-01-02, sizes: {b: .nan, a: 0.5}}\n---\n\n"
+        "Body.\n",
+        encoding="utf-8",
+    )
+    second = tmp_path / "second"
+    shutil.copytree(project, second)
+    build(project / "bartleby.yml")
+    build(second / "bartleby.yml")
+
+    text = (project / "site" / "content-index.json").read_text(encoding="utf-8")
+    assert text == (second / "site" / "content-index.json").read_text(encoding="utf-8")
+
+    def reject_constant(name: str) -> None:
+        raise AssertionError(f"{name} is not JSON")
+
+    pages = json.loads(text, parse_constant=reject_constant)["content"]
+    typed = next(page for page in pages if page["title"] == "Typed")
+    assert typed["version"] == 1.2
+    assert typed["limit"] == "inf"
+    links = typed["links"]
+    assert list(links) == ["docs", "repo", "sizes", "when"]
+    assert links["when"] == "2026-01-02"
+    assert list(links["sizes"].items()) == [("a", 0.5), ("b", "nan")]

@@ -167,6 +167,7 @@ A math block (`div.arithmatex`) is centered on its own line and scrolls sideways
 
 `nav.tabs` is the header-tabs flag, and there is no second flag for that layout.
 A header nav item for a section with no URL of its own links to the section's first page, with or without `nav.tabs`.
+A section that holds only external links opens the first of them.
 
 The layout changes with the width of the window:
 

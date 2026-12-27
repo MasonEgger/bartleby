@@ -50,7 +50,7 @@ from bartleby.markdown_pipeline import (
     render_markdown,
 )
 from bartleby.metadata import validate_all_metadata
-from bartleby.navigation import build_navigation, link_pages
+from bartleby.navigation import Navigation, build_navigation, link_pages
 from bartleby.plugins import PluginCollection, discover_hooks, discover_plugins
 from bartleby.search import build_search_index, write_search_index
 from bartleby.shortcodes import ShortcodeError, process_shortcodes
@@ -305,10 +305,12 @@ class RenderedContent:
 
     :ivar config: The configuration after ``on_config`` plugins ran.
     :ivar pages: The published content pages, each with ``rendered_content`` filled.
+    :ivar nav: The navigation the build resolved, after ``on_nav`` plugins ran.
     """
 
     config: BartlebyConfig
     pages: list[Page]
+    nav: Navigation
 
 
 def render_content(config_path: Path, *, command: str = "export") -> RenderedContent:
@@ -337,7 +339,7 @@ def render_content(config_path: Path, *, command: str = "export") -> RenderedCon
             shutil.rmtree(state.output_dir, ignore_errors=True)
     # A failed render already fired on_build_error and on_shutdown in _pair_failure_hooks.
     state.plugins.run_lifecycle("on_shutdown")
-    return RenderedContent(config=state.config, pages=state.published)
+    return RenderedContent(config=state.config, pages=state.published, nav=state.nav)
 
 
 def _load_inputs(

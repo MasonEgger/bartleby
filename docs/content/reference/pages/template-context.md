@@ -89,7 +89,8 @@ To read a custom field:
 ### `nav`
 
 The resolved navigation, a list of `NavItem` objects.
-Each item has `title`, `url`, `children`, `page`, `is_section`, and `index_url`.
+Each item has `title`, `url`, `children`, `page`, `is_section`, `index_url`, and `external`.
+`external` is true when the entry's target is a URL with a scheme, such as `https://example.org/x`, and `url` is then that URL as written.
 
 ```jinja2
 {% for item in nav %}

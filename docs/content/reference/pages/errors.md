@@ -32,6 +32,7 @@ See [CLI commands](cli.md) for the codes and exit codes.
 | `config_error` | `an entry must be an extension name` | Write the `markdown_extensions` entry as `name:` and `config:`. The hint rewrites an entry in the mkdocs shape. |
 | `config_error` | `cannot load this Markdown extension` | Fix the name in `markdown_extensions`, fix the module's own error, or install the package that provides the extension. |
 | `config_error` | `unknown placeholder` | Use a placeholder the hint lists in `content_types.<name>.url_format`. |
+| `config_error` | `which does not exist under content/` | Fix the path in the `nav` entry the message names. The hint suggests the closest file. |
 | `config_error` | `must be a string` | Quote the value. YAML reads a bare `{slug}` as a mapping. |
 | `config_error` | `required field is missing` | Add the named key. A site needs `site.title` and `site.url`. |
 | `config_error` | `invalid YAML at line N` | Fix the indentation, quotes, or brackets at that line of `bartleby.yml`. |

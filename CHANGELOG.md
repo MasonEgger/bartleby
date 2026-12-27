@@ -189,7 +189,15 @@ The themes reference documents the three-column layout, `nav.toc-fold`, and the 
 When `bartleby.yml` has a `nav` list, it appends the page's entry and keeps the file's comments; without one, the navigation comes from the content tree and the config is left alone.
 A rerun with the same title changes nothing and exits 0, and a different title with the same slug is a usage error that writes nothing.
 
+A `nav` target with a URL scheme, such as `Source: https://example.org/x` or a `mailto:` address, is an external link, printed as written.
+Before, it became the dead link `/https://example.org/x/`.
+Its `NavItem` reports `external` as true, and a section's header link opens the section's first page rather than an external entry above it.
+
 ### Changed
+
+A `nav` target that names a `.md` file missing from `content/` is now a `config_error` in `build`, `validate`, and `serve` rebuilds, with the entry's title and the closest file.
+Before, the typo shipped as a dead link.
+A target whose page is not in the build (a draft or an excluded file) is left out of the navigation with a warning, and so is an entry with no title, such as a bare `- index.md`.
 
 An unknown key at any depth in `bartleby.yml` is now a `config_error` that names its path and the closest accepted key, as `--set` and `config set` already did.
 Before, only a top-level key was checked, so `dev_server: {prot: 8001}` loaded and did nothing.
@@ -321,6 +329,10 @@ Before, neither type-checked the tests, and the release build could start before
   An extension name that cannot be loaded names the extension; before, it was an `ImportError` during the build.
 - An unknown `url_format` placeholder, such as `{year}`, a placeholder inside another, and an unbalanced brace are a `config_error` at `content_types.<name>.url_format` whose hint lists the accepted placeholders.
   Before, the build stopped with a `ValueError` traceback at the first page of that type.
+- Custom front matter keeps floats and mappings, so `version: 1.2` and `links: {repo: ...}` reach templates and `content-index.json`.
+  Before, both were dropped in silence, and a `required` field that held one was reported as missing.
+  A float in an `integer` field is now an error that names the value, and a float in a `string` field is an error until you quote it.
+  A null value still means the key is absent.
 - A config error's hint shows only a value or command that works as written.
   Before, the hint for an undefined taxonomy gave a bare `tags:` line the loader refuses, a wrong-typed list suggested `[a, b]` for a key with a closed set, and the hint for an unquoted `slug_format` printed `taxonomies.<name>` in place of the taxonomy's own name.
 - The back-to-top link renders inside `main`, so it sits in a landmark.

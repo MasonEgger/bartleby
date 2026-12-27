@@ -44,6 +44,7 @@ from bartleby.server import (
     is_watched,
     reload_snippet,
 )
+from tests.config_helpers import replace_top_level_keys
 from tests.server_helpers import start_running_server, stop_running_server
 
 if TYPE_CHECKING:
@@ -207,6 +208,22 @@ def test_failed_rebuild_keeps_last_good_build(project: Path) -> None:
     assert errors, "a failed rebuild must surface the collected errors"
     # The last good build is still served.
     assert (project / "site" / "index.html").read_text() == good_html
+
+
+def test_nav_typo_reports_one_error_and_keeps_last_good_build(project: Path) -> None:
+    """A rebuild after a ``nav`` typo returns the labeled error and leaves the output alone."""
+    config_path = project / "bartleby.yml"
+    server = DevServer(config_path, host="127.0.0.1", port=0)
+    assert server.rebuild() == []
+    good_html = (project / "site" / "index.html").read_text(encoding="utf-8")
+
+    replace_top_level_keys(config_path, "nav:\n  - Home: indx.md\n")
+    errors = server.rebuild()
+
+    assert len(errors) == 1
+    assert "nav: entry 'Home'" in errors[0].message
+    assert "did you mean 'index.md'?" in errors[0].message
+    assert (project / "site" / "index.html").read_text(encoding="utf-8") == good_html
 
 
 @pytest.mark.parametrize("event_class", [FileOpenedEvent, FileClosedEvent, FileClosedNoWriteEvent])

@@ -158,6 +158,16 @@ def test_new_page_under_a_listing_directory_gets_its_own_entry(
     assert home_html.count(f'<a href="/{subdir}/setup/" class="nav-link"') == 1
 
 
+def test_new_page_nav_entry_is_a_target_the_build_accepts(project: Path) -> None:
+    """The appended entry names the file just written, so the nav links it."""
+    main(["new", "page", "My Page"])
+
+    main(["validate"])
+    build(project / "bartleby.yml")
+    html = (project / "site" / "index.html").read_text(encoding="utf-8")
+    assert '<a href="/my-page/" class="nav-link"' in html
+
+
 def test_new_page_under_a_nav_directory_target_builds_one_link(project: Path) -> None:
     """The built nav links a page under a `dir/` target once."""
     (project / "bartleby.yml").write_text(SAMPLE + "  - Guides: guides/\n", encoding="utf-8")

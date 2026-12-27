@@ -6,9 +6,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
+
 from bartleby.authors import Author
-from bartleby.config import ContentTypeConfig, MetadataFieldSchema, PaginationConfig
-from bartleby.content import Page
+from bartleby.config import (
+    ContentTypeConfig,
+    MetadataFieldSchema,
+    PaginationConfig,
+    load_config,
+)
+from bartleby.content import Page, discover_content
 from bartleby.metadata import (
     ValidationError,
     validate_all_metadata,
@@ -292,3 +299,42 @@ def test_unknown_author_error_lists_known_ids_and_a_fix() -> None:
     assert "nobody" in message
     assert "mason" in message
     assert "fix:" in message
+
+
+def test_required_field_holding_a_float_is_not_missing() -> None:
+    """A float is a value, so a required field that holds one is never called missing."""
+    schema = {"version": MetadataFieldSchema(field_type="string", required=True)}
+    page = _make_page(custom={"version": 1.2})
+    errors = validate_page_metadata(page, _make_content_type(metadata=schema), _authors())
+    assert len(errors) == 1
+    assert "missing" not in errors[0].message
+    assert "expected string for 'version', got float" in errors[0].message
+
+
+@pytest.mark.parametrize("value", [4.5, float("nan")])
+def test_float_in_an_integer_field_names_the_value(value: float) -> None:
+    """The message quotes the float and the hint asks for a whole number."""
+    schema = {"rating": MetadataFieldSchema(field_type="integer")}
+    page = _make_page(custom={"rating": value})
+    errors = validate_page_metadata(page, _make_content_type(metadata=schema), _authors())
+    assert len(errors) == 1
+    assert f"expected integer for 'rating', got {value}" in errors[0].message
+    assert "whole number" in errors[0].message.split("(fix:")[1]
+
+
+def test_required_field_set_to_null_is_missing(tmp_path: Path) -> None:
+    """``rating:`` with no value reads as an absent key, so ``required`` reports it."""
+    (tmp_path / "bartleby.yml").write_text(
+        "site:\n  title: T\n  url: https://example.com\n"
+        "content_types:\n  blog:\n    path: blog\n    metadata:\n"
+        "      rating:\n        type: integer\n        required: true\n",
+        encoding="utf-8",
+    )
+    config = load_config(tmp_path / "bartleby.yml")
+    post = tmp_path / "content" / "blog" / "post.md"
+    post.parent.mkdir(parents=True)
+    post.write_text("---\ntitle: P\nrating: null\n---\n", encoding="utf-8")
+    pages, _assets = discover_content(config, tmp_path / "content")
+    errors = validate_all_metadata(pages, config, {})
+    assert len(errors) == 1
+    assert "required field 'rating' is missing" in errors[0].message

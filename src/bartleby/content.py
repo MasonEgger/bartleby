@@ -371,8 +371,12 @@ def _coerce_date(value: Any) -> datetime.date | None:
 
 
 def _coerce_custom_metadata(value: Any) -> PageMetadataValue | None:
-    """Narrow an arbitrary YAML value into the :data:`PageMetadataValue` union."""
-    if isinstance(value, bool | int | str):
+    """Narrow an arbitrary YAML value into the :data:`PageMetadataValue` union.
+
+    :returns: The value with list items and mapping keys as strings, or ``None`` for a
+        null, which reads as an absent key at the top level and inside a mapping alike.
+    """
+    if value is None or isinstance(value, bool | int | float | str):
         return value
     if isinstance(value, datetime.datetime):
         return value.date()
@@ -380,7 +384,13 @@ def _coerce_custom_metadata(value: Any) -> PageMetadataValue | None:
         return value
     if isinstance(value, list):
         return [str(item) for item in value]
-    return None
+    if isinstance(value, set):
+        # A YAML set has no order of its own; sorting keeps two builds identical.
+        return sorted(str(item) for item in value)
+    if isinstance(value, dict):
+        coerced = {str(key): _coerce_custom_metadata(item) for key, item in value.items()}
+        return {key: item for key, item in coerced.items() if item is not None}
+    return str(value)
 
 
 def _optional_str(value: Any) -> str | None:

@@ -41,6 +41,18 @@ categories:
 ## Custom Metadata
 
 Anything that is not a standard field or a taxonomy name goes to `page.custom_metadata`.
+Bartleby keeps these YAML values:
+
+| YAML value | In `page.custom_metadata` |
+|------------|---------------------------|
+| String, integer, float, boolean | The value as written |
+| Date or timestamp | A date |
+| List | A list of strings |
+| Mapping | A mapping with string keys, nested to any depth |
+| Null (`subtitle: null` or a bare `subtitle:`) | Nothing. The key is absent, so a `required` field reports it as missing. |
+
+`content-index.json` carries the same fields with their JSON types.
+
 A content type's `metadata` schema can constrain these fields:
 
 ```yaml
@@ -68,8 +80,8 @@ The supported `type` values are:
 
 | Type | Accepts |
 |------|---------|
-| `string` | Any string |
-| `integer` | An integer. Booleans are rejected, even though Python treats `bool` as an `int`. |
+| `string` | Any string. Quote a value that YAML reads as a number, such as `version: "1.2"`. |
+| `integer` | A whole number. A float such as `4.5` is rejected. Booleans are rejected, even though Python treats `bool` as an `int`. |
 | `boolean` | `true` or `false` |
 | `date` | An ISO date string or a YAML date |
 | `list` | Any YAML list |

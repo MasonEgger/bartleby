@@ -16,9 +16,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 - [x] Step 1: An unknown config key at any depth is a config error
 - [x] Step 2: `markdown_extensions` entries are checked at load
 - [x] Step 3: An unknown `url_format` placeholder is a config error
-- [ ] Step 4: A `nav` target that does not exist is a config error
-- [ ] Step 5: An external URL in `nav` is an external link
-- [ ] Step 6: Custom metadata keeps floats and mappings
+- [x] Step 4: A `nav` target that does not exist is a config error
+- [x] Step 5: An external URL in `nav` is an external link
+- [x] Step 6: Custom metadata keeps floats and mappings
 
 ## Section 3: No Tracebacks
 

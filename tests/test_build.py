@@ -1411,3 +1411,18 @@ def test_page_without_icon_shortcodes_is_unchanged_by_the_icons_extension(
         build(config_path)
         outputs.append((project / "site" / "index.html").read_text(encoding="utf-8"))
     assert outputs[0] == outputs[1]
+
+
+def test_template_prints_a_float_custom_field(project: Path) -> None:
+    """A float in the front matter reaches the template as the number the author wrote."""
+    templates = project / "templates"
+    templates.mkdir(exist_ok=True)
+    (templates / "release.html").write_text(
+        "<p>v{{ page.custom_metadata.version }}</p>", encoding="utf-8"
+    )
+    (project / "content" / "release.md").write_text(
+        "---\ntitle: Release\ntemplate: release.html\nversion: 1.2\n---\n", encoding="utf-8"
+    )
+    build(project / "bartleby.yml")
+    rendered = (project / "site" / "release" / "index.html").read_text(encoding="utf-8")
+    assert "<p>v1.2</p>" in rendered

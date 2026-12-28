@@ -111,9 +111,10 @@ Installed entries can be folded into plan.md per-section Tools blocks; not-insta
 - v0.1.1-stabilization: the theme system with bundled base, material, and scrivener themes, plus the docs site, developer experience, and agent surface stabilization (.ai-sessions/v0.1.1-stabilization/)
 - goal-8-first-run: the first-run experience and three-column docs layout, markwright 0.3.0 integration, the config command surface, and the accessibility pass (.ai-sessions/goal-8-first-run/)
 - reference-features: every mkdocs-material reference feature in both bundled themes, the new page command, and markwright 0.5.0 with its render diagnostics [D-0003]
+- gap-cleanup: the must-fix Known gaps closed, so that a typo is loud, a user's mistake is a labeled error with a fix hint, `--output json` holds for every command, two things never land on one URL in silence, and `render` and `validate` go through the build's own render path [D-0012] [D-0013] [D-0023]
 
 **Upcoming:**
-- gap cleanup: fixes the must-fix Known gaps across the Goals entries, so that a typo is loud, a user's mistake never prints a traceback, the JSON contract holds for every command, nothing is overwritten in silence, and every command renders through the build's own path. [D-0012] [D-0013] [D-0023]
+- none
 
 **Deferred:**
 - remaining gaps: every `Known gap:` sentence in Goals that no Upcoming item covers waits here, and all of them are closed before the 0.2.0 release, under their own plan after `gap cleanup` ships. [D-0014]
@@ -140,41 +141,39 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 
 | Feature | State | Open Work | Docs | Code |
 |---------|-------|-----------|------|------|
-| Configuration | Changed since 0.1.0 | gap cleanup | `docs/content/reference/pages/configuration.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/config.py`, `src/bartleby/config_model.py`, `src/bartleby/config_schema.py` |
-| Scaffold | Changed since 0.1.0 | gap cleanup | `docs/content/quickstart.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/cli.py`, `src/bartleby/scaffold/`, `src/bartleby/scaffold_blog/` |
-| Content Types | Changed since 0.1.0 | gap cleanup | `docs/content/reference/pages/configuration.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/content_shapes.py`, `src/bartleby/cli.py`, `src/bartleby/config.py` |
-| Content and Front Matter | Released | gap cleanup | `docs/content/concepts/front-matter.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/content.py`, `src/bartleby/authors.py`, `src/bartleby/metadata.py` |
-| URLs and Assets | Released | gap cleanup | `docs/content/concepts/urls.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/urls.py`, `src/bartleby/assets.py`, `src/bartleby/build.py` |
-| Markdown Pipeline | Changed since 0.1.0 | gap cleanup | `docs/content/concepts/markdown-pipeline.md`, `docs/content/reference/pages/markdown-extensions.md` | `src/bartleby/markdown_pipeline.py`, `src/bartleby/config.py`, `src/bartleby/build.py` |
-| Shortcodes | Released | gap cleanup | `docs/content/reference/pages/shortcodes.md`, `docs/content/concepts/customization-seams.md` | `src/bartleby/shortcodes.py`, `src/bartleby/templates.py`, `src/bartleby/build.py` |
+| Configuration | Changed since 0.1.0 | none | `docs/content/reference/pages/configuration.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/config.py`, `src/bartleby/config_model.py`, `src/bartleby/config_schema.py` |
+| Scaffold | Changed since 0.1.0 | none | `docs/content/quickstart.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/cli.py`, `src/bartleby/scaffold/`, `src/bartleby/scaffold_blog/` |
+| Content Types | Changed since 0.1.0 | none | `docs/content/reference/pages/configuration.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/content_shapes.py`, `src/bartleby/cli.py`, `src/bartleby/config.py` |
+| Content and Front Matter | Changed since 0.1.0 | none | `docs/content/concepts/front-matter.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/content.py`, `src/bartleby/authors.py`, `src/bartleby/metadata.py` |
+| URLs and Assets | Changed since 0.1.0 | none | `docs/content/concepts/urls.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/urls.py`, `src/bartleby/assets.py`, `src/bartleby/build.py` |
+| Markdown Pipeline | Changed since 0.1.0 | none | `docs/content/concepts/markdown-pipeline.md`, `docs/content/reference/pages/markdown-extensions.md` | `src/bartleby/markdown_pipeline.py`, `src/bartleby/config.py`, `src/bartleby/build.py` |
+| Shortcodes | Changed since 0.1.0 | none | `docs/content/reference/pages/shortcodes.md`, `docs/content/concepts/customization-seams.md` | `src/bartleby/shortcodes.py`, `src/bartleby/templates.py`, `src/bartleby/build.py` |
 | Cross-References | Changed since 0.1.0 | none | `docs/content/concepts/urls.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/crossrefs.py`, `src/bartleby/build.py`, `src/bartleby/linting.py` |
-| Navigation | Changed since 0.1.0 | gap cleanup | `docs/content/reference/pages/configuration.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/navigation.py`, `src/bartleby/theme_loader.py`, `src/bartleby/themes/base/templates/partials/nav_macros.html` |
-| Taxonomies and Listings | Released | gap cleanup | `docs/content/concepts/taxonomies.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/taxonomies.py`, `src/bartleby/listings.py`, `src/bartleby/pagination.py` |
+| Navigation | Changed since 0.1.0 | none | `docs/content/reference/pages/configuration.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/navigation.py`, `src/bartleby/theme_loader.py`, `src/bartleby/themes/base/templates/partials/nav_macros.html` |
+| Taxonomies and Listings | Changed since 0.1.0 | none | `docs/content/concepts/taxonomies.md`, `docs/content/concepts/content-organization.md` | `src/bartleby/taxonomies.py`, `src/bartleby/listings.py`, `src/bartleby/pagination.py` |
 | Templates | Changed since 0.1.0 | none | `docs/content/concepts/templates.md`, `docs/content/reference/pages/template-context.md` | `src/bartleby/templates.py`, `src/bartleby/build.py`, `src/bartleby/content.py` |
 | Theme System | Unreleased | none | `docs/content/reference/pages/themes.md`, `docs/content/reference/pages/configuration.md` | `src/bartleby/theme_loader.py`, `src/bartleby/theme_compile.py`, `src/bartleby/themes/__init__.py` |
 | Bundled Themes | Unreleased | none | `docs/content/reference/pages/themes.md`, `docs/content/guides/posts/choose-and-customize-a-theme.md` | `src/bartleby/themes/base/`, `src/bartleby/themes/material/`, `src/bartleby/themes/scrivener/` |
-| Reference Features | Unreleased | gap cleanup | `docs/content/reference/pages/markdown-extensions.md`, `docs/content/reference/pages/` (one page per feature, `admonitions.md` through `tooltips.md`) | `src/bartleby/build.py`, `src/bartleby/markdown_pipeline.py`, `src/bartleby/themes/base/static/js/` |
+| Reference Features | Unreleased | none | `docs/content/reference/pages/markdown-extensions.md`, `docs/content/reference/pages/` (one page per feature, `admonitions.md` through `tooltips.md`) | `src/bartleby/build.py`, `src/bartleby/markdown_pipeline.py`, `src/bartleby/themes/base/static/js/` |
 | Icons | Changed since 0.1.0 | none | `docs/content/reference/pages/icons-and-emoji.md`, `docs/content/reference/pages/configuration.md` | `src/bartleby/icons.py`, `src/bartleby/markdown_pipeline.py`, `src/bartleby/themes/base/icons/` |
 | Search | Changed since 0.1.0 | none | `docs/content/reference/pages/themes.md`, `docs/content/guides/posts/write-a-theme.md` | `src/bartleby/search.py`, `src/bartleby/themes/base/static/js/search.js`, `src/bartleby/themes/base/templates/base.html` |
-| Feeds, Sitemap, and SEO | Changed since 0.1.0 | gap cleanup | `docs/content/reference/pages/configuration.md`, `docs/content/reference/pages/build-pipeline.md` | `src/bartleby/feeds.py`, `src/bartleby/sitemap.py`, `src/bartleby/seo.py` |
-| Agent Surface | Changed since 0.1.0 | gap cleanup | `docs/content/reference/pages/agent-surface.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/llm.py`, `src/bartleby/agent_surface.py`, `src/bartleby/schema_introspection.py` |
-| Skill Generation | Released | gap cleanup | `docs/content/reference/pages/agent-surface.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/skills.py`, `src/bartleby/cli.py`, `src/bartleby/config.py` |
+| Feeds, Sitemap, and SEO | Changed since 0.1.0 | none | `docs/content/reference/pages/configuration.md`, `docs/content/reference/pages/build-pipeline.md` | `src/bartleby/feeds.py`, `src/bartleby/sitemap.py`, `src/bartleby/seo.py` |
+| Agent Surface | Changed since 0.1.0 | none | `docs/content/reference/pages/agent-surface.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/llm.py`, `src/bartleby/agent_surface.py`, `src/bartleby/schema_introspection.py` |
+| Skill Generation | Changed since 0.1.0 | none | `docs/content/reference/pages/agent-surface.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/skills.py`, `src/bartleby/cli.py`, `src/bartleby/config.py` |
 | Lint | Changed since 0.1.0 | none | `docs/content/reference/pages/cli.md`, `docs/content/guides/posts/check-accessibility-before-you-publish.md` | `src/bartleby/lint_rules.py`, `src/bartleby/linting.py`, `src/bartleby/linting_a11y.py` |
 | Accessibility | Unreleased | none | `docs/content/guides/posts/check-accessibility-before-you-publish.md`, `docs/content/reference/pages/markdown-extensions.md` | `src/bartleby/accessibility.py`, `src/bartleby/linting_a11y.py`, `src/bartleby/lint_rules.py` |
-| Plugins and Hooks | Changed since 0.1.0 | gap cleanup | `docs/content/reference/pages/plugin-hooks.md`, `docs/content/concepts/plugins-and-hooks.md` | `src/bartleby/plugins.py`, `src/bartleby/build.py`, `src/bartleby/server.py` |
-| Build Pipeline | Changed since 0.1.0 | gap cleanup | `docs/content/reference/pages/build-pipeline.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/build.py`, `src/bartleby/cli.py`, `src/bartleby/config.py` |
-| Dev Server | Changed since 0.1.0 | gap cleanup | `docs/content/reference/pages/cli.md`, `docs/content/reference/pages/configuration.md` | `src/bartleby/server.py`, `src/bartleby/cli.py`, `src/bartleby/build.py` |
-| CLI and Errors | Changed since 0.1.0 | gap cleanup | `docs/content/reference/pages/cli.md`, `docs/content/reference/pages/errors.md` | `src/bartleby/cli.py`, `src/bartleby/errors.py`, `src/bartleby/output.py` |
-| Docs Site | Unreleased | gap cleanup | `docs/bartleby.yml`, `docs/content/index.md` | `tests/test_docs_reference.py`, `tests/test_linting_a11y.py`, `Justfile` |
+| Plugins and Hooks | Changed since 0.1.0 | none | `docs/content/reference/pages/plugin-hooks.md`, `docs/content/concepts/plugins-and-hooks.md` | `src/bartleby/plugins.py`, `src/bartleby/build.py`, `src/bartleby/server.py` |
+| Build Pipeline | Changed since 0.1.0 | none | `docs/content/reference/pages/build-pipeline.md`, `docs/content/reference/pages/cli.md` | `src/bartleby/build.py`, `src/bartleby/cli.py`, `src/bartleby/config.py` |
+| Dev Server | Changed since 0.1.0 | none | `docs/content/reference/pages/cli.md`, `docs/content/reference/pages/configuration.md` | `src/bartleby/server.py`, `src/bartleby/cli.py`, `src/bartleby/build.py` |
+| CLI and Errors | Changed since 0.1.0 | none | `docs/content/reference/pages/cli.md`, `docs/content/reference/pages/errors.md` | `src/bartleby/cli.py`, `src/bartleby/errors.py`, `src/bartleby/output.py` |
+| Docs Site | Unreleased | none | `docs/bartleby.yml`, `docs/content/index.md` | `tests/test_docs_reference.py`, `tests/test_linting_a11y.py`, `Justfile` |
 
 ### Rules Every Feature Follows
 
 - Every error message has one shape, `<source>: <key path>: <message> (fix: <hint>)`, with absent parts dropped, and every user-facing error carries a concrete fix hint.
 - Exit codes are `0` success, `1` the command ran and found a problem, and `2` usage error; each error type maps to a stable error code, and the CLI prints no traceback for a labeled error.
-  Planned (gap cleanup): a user's mistake never prints a traceback; an exception inside a plugin hook is a `plugin_error` and any other unlabeled exception is an `internal_error`, and both are caught only at the outermost CLI boundary, which prints the labeled line and then the full traceback on stderr, prints the JSON error object on stdout under `--output json`, and exits 1. [D-0025]
-  Today such an exception prints a bare traceback with no error code and no JSON object.
-- Planned (gap cleanup): nothing is dropped or overwritten in silence: a config key, a front matter value, a `nav` target, or an output URL that Bartleby cannot use as written is an error or a warning that names it. [D-0026]
-  Today the feature entries below name the cases that pass in silence.
+  A user's mistake never prints a traceback, with one exception, a content file Bartleby has no permission to read, which is an `internal_error`; an exception inside a plugin hook is a `plugin_error` and any other unlabeled exception is an `internal_error`, and both are caught only at the outermost CLI boundary, which prints the labeled line and then the full traceback on stderr, prints the JSON error object on stdout under `--output json`, and exits 1. [D-0025]
+- Nothing is dropped or overwritten in silence: a config key, a front matter value, a `nav` target, or an output URL that Bartleby cannot use as written is an error or a warning that names it. [D-0026]
 - Every command takes the global flags `--output {text,json}`, `--config PATH`, and `--quiet` or `--verbose`, before or after the subcommand name; `--output json` is the stable machine contract.
 - Results print to stdout; warnings and progress go to stderr.
 - Output is deterministic: the same input yields byte-identical agent files, feeds, sitemap, skills, and JSON command output, and nothing generated for agents carries a timestamp.
@@ -233,8 +232,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - `CONFIG_SCHEMA` is the one list behind `config schema`, `new site --full-config`, the option reference in `configuration.md`, and the typing of `--set` and `config set`; tests fail when the schema, the dataclass defaults, the accepted top-level keys, or the docs page disagree.
 - `config set`, `enable`, `disable`, and `new site` share one comment-preserving reader and writer for `bartleby.yml`.
 - One schema is the contract: validation, `--full-config`, `config schema`, and the configuration reference accept the same keys. [D-0005]
-- Planned (gap cleanup): validation walks `CONFIG_SCHEMA`, so an unknown key at any depth in the file is a `config_error` with a closest-key hint, exactly as `--set` and `config set` refuse it; keys under an open mapping (`markwright`, `theme.tokens`, `theme.icon_packs`, `ai.robots`) and under a user-chosen name stay open, and `config set` on a section path refuses a mapping that holds an unknown key. [D-0023]
-  Today validation is hand-written and tied to the schema only by tests, so the loader accepts an unknown key below the top level (`site.bogus`, `dev_server.prot`) in silence, and `config set site.feed '{nope: 2}'` writes the unknown key.
+- Validation walks `CONFIG_SCHEMA`, so an unknown key at any depth in the file is a `config_error` with a closest-key hint, exactly as `--set` and `config set` refuse it; keys under an open mapping (`markwright`, `theme.tokens`, `theme.icon_packs`, `ai.robots`), under `plugins`, and under a user-chosen name stay open, a mapping, a list, or a boolean under a string key is `must be a string`, and `config set` on a section path refuses a mapping that holds an unknown key. [D-0023]
 - Config from environment variables does not exist.
 - Bartleby supplies markwright's `icons.packs` option for the `octicons` and `lucide` packs; a site's own `markwright.icons.packs` entries merge over the two with the site's key winning, and `theme.icon_packs.<pack>: false` drops a pack.
   A relative directory under `markwright.icons.packs` resolves against the directory that holds `bartleby.yml`.
@@ -259,11 +257,9 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   JSON: `path` (absolute).
 - `new site`, `new post`, and `new page` are the `new` subcommands.
 - Contracts held by tests: the plain scaffold and the `--blog` scaffold build with no warnings, and both pass `bartleby lint` with zero accessibility findings in both bundled themes.
-  Planned (gap cleanup): the lint tests run both scaffold shapes under `material` as well as the default theme. [D-0023]
-  Today they run in the default theme only.
+  The lint tests run both scaffold shapes under `material` as well as the default theme. [D-0023]
 - The scaffold README covers the quickstart (which adds a page with `bartleby new page`), a command table, the directory layout, click-to-load embeds (`load: click` under `markwright`), adding a blog, and setting `site.url` before deploying.
-- Planned (gap cleanup): `new post` writes its title as a JSON-quoted YAML scalar, the way `new page` does, so any title round-trips. [D-0023]
-  Today the title is written between double quotes without escaping, so a title that contains `"` produces front matter that does not parse.
+- `new post` writes its title as a JSON-quoted YAML scalar, the way `new page` does, so any title round-trips. [D-0023]
 - Known gap: the fix hint for a disabled type in `new post` always reads `run bartleby enable blog <type>`, whatever shape the type has.
 - `bartleby new page TITLE [--dir DIR]` writes `content/<slug>.md`, or `content/DIR/<slug>.md` with `--dir`, holding `title` in its front matter and a one-line body; the slug comes from the title, any title round-trips through the front matter, and the directory is created when missing.
   - `--dir` is a relative path under `content/`; an absolute path or one that holds `..` is refused (exit 2).
@@ -307,8 +303,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - `new site --blog` and `enable` share one merge path, so the two cannot write different blocks.
 - `bartleby new post` and `bartleby schema NAME` both read the content type from `bartleby.yml`; `schema` reports `enabled: false` for a disabled type.
 - The combined site feed is written only when at least one enabled type has `feeds`. [D-0006]
-  Planned (gap cleanup): a site where no enabled type has `feeds` writes no `feed.xml` or `atom.xml` at the output root and no site-feed link in any page head. [D-0023]
-  Today such a site, the plain scaffold included, writes both files with zero entries and links them, because `site.feed.enabled` defaults to true.
+  A site where no enabled type has `feeds` writes no `feed.xml` or `atom.xml` at the output root and no site-feed link in any page head. [D-0023]
 - `SHAPE` must be a defined shape, checked by argparse before the name is read; for a name that already exists the shape is echoed in the JSON `shape` field and not applied. [D-0016]
 
 ### Content and Front Matter
@@ -342,12 +337,10 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   The excerpt is the text above the separator, or the first paragraph when the page has no separator, taken after shortcodes expand.
   `page.excerpt_html` is the rendered, cross-reference-rewritten HTML (listings and taxonomy templates); `page.excerpt` is its plain text (feeds, `llms.txt`); both are empty strings otherwise.
 - `readtime: true` on a content type (default `false`) sets `page.readtime` to whole minutes at 265 words per minute over the raw Markdown body, minimum 1.
-- Planned (gap cleanup): a `date` string that is not ISO format is a metadata error on that page, collected with the others, with the hint `use YYYY-MM-DD`. [D-0023]
-  Today it raises an uncaught `ValueError` during discovery, so `build` and `validate` print a traceback.
-- Planned (gap cleanup): custom metadata keeps floats and mappings, a null value reads as an absent key, and a float in an `integer` field is a metadata error. [D-0023]
-  Today floats, mappings, and nulls are dropped without a message, so a `required` field holding a float is reported as missing and a float in an `integer` field passes validation.
-- Planned (gap cleanup): a `draft` value that is not a boolean is a metadata error with the hint `use true or false without quotes`. [D-0024]
-  Today `draft` is read by truthiness, so a quoted string such as `"false"` marks the page as a draft.
+- A `date` that is not an ISO date (a string in another format, an impossible date such as `2026-02-30`, or a value of another type) is a metadata error on that page, collected with the others, with the hint `use YYYY-MM-DD`. [D-0023]
+- Custom metadata keeps floats and mappings, a null value reads as an absent key, and a float in an `integer` field is a metadata error. [D-0023]
+- A `draft` value that is not a boolean is a metadata error with the hint `use true or false without quotes`. [D-0024]
+  The commands that read pages without validating them (`content list`, `content get`, `export`, `schema taxonomies`, `generate-skill`) log one warning per rejected `date` or `draft` value and treat a page whose `draft` was rejected as a draft.
 
 ### URLs and Assets
 
@@ -370,12 +363,11 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - Static copying order, later writes winning at the same path: the theme chain's `static/` directories from root layer to leaf, the project `static/` directory to the output root, the compiled theme CSS, then co-located assets.
   A project `static/robots.txt` replaces the generated one.
 - `urls.absolute_url(site_url, path)` is the single builder for site-absolute URLs: it joins `site.url` and a path with exactly one `/`, and seo, the sitemap, feeds, `llm`, and the agent surface all call it.
-- Planned (gap cleanup): an unknown `url_format` placeholder is a `config_error` at `content_types.<name>.url_format` when the config loads, and a `{date}` placeholder on a dateless page is a page error collected with the metadata errors, with a hint to add a `date` or drop the placeholder. [D-0023]
-  Today both raise an uncaught `ValueError` and the build prints a traceback, while docs/content/concepts/urls.md promises "a clear error".
-- Planned (gap cleanup): two pages with the same `output_url` fail the build with one error that names both source files and hints at `slug` or `url`; generated listing and taxonomy pages are part of the check. [D-0023]
-  Today nothing checks, and the page written later overwrites the earlier one without a message.
-- Planned (gap cleanup): a page bundle's `index.md` takes its directory name as the slug under `url_base` or `url_format`. [D-0023]
-  Today it takes the slug `index` (the slug comes from the filename stem), so every bundle in a type lands on the same URL unless each sets `slug` or `url`.
+- An unknown `url_format` placeholder is a `config_error` at `content_types.<name>.url_format` when the config loads, and a `{date}` placeholder on a dateless page is a page error collected with the metadata errors, with a hint to add a `date` or drop the placeholder. [D-0023]
+- Two pages written to the same output file fail the build with one error that names both source files, and `validate` reports it as `E002`; the hint offers `slug` or `url` for a content page and a config or term change for a generated page, and generated listing and taxonomy pages are part of the check. [D-0023]
+  A page whose `url` puts it at or inside a file the build writes (`/index.html`, `/sitemap.xml`, `/llms.txt`, `/schema.json/x/`) is a build error with a hint, except a published page at `schema.json` or `content-index.json` itself, which is the `agent_surface_error` the Agent Surface entry names.
+- Known gap: a co-located `index.html` beside a page, or `static/<url>/index.html`, replaces the rendered page with no message; the decided fix is to keep the static file winning and log one warning that names both files.
+- A page bundle's `index.md` takes its directory name as the slug under `url_base` or `url_format`; an `index.md` directly in the type's `path` keeps the slug `index`. [D-0023]
 
 ### Markdown Pipeline
 
@@ -399,7 +391,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - Only `bartleby.yml` counts: a `markwright.toml` or a `[tool.markwright]` table in `pyproject.toml` beside the config is ignored, and the build logs one warning that names it.
 - Embeds load eagerly by default; a site opts in to click-to-load with `load: click` in an embed's option table (`lazy` is YouTube only).
   markwright emits the preview markup (`.mw-embed` with `data-mw-load="click"`, `data-mw-version`, `data-mw-embed`, `data-mw-script`, a `template.mw-embed-content`, and a `button.mw-embed-load`) and ships no script or CSS.
-  The `base` theme ships `js/click_to_load.js` and `css/click_to_load.css`, linked only on a page whose body holds `data-mw-load="click"`; the script swaps the preview for the live markup on click, injects each provider script once per page, calls the provider's processor, and leaves any markup version other than `1` alone.
+  The `base` theme ships `js/click_to_load.js` and `css/click_to_load.css`, linked only on a page whose body, listing intro, or printed excerpts hold `data-mw-load="click"`; the script swaps the preview for the live markup on click, injects each provider script once per page, calls the provider's processor, and leaves any markup version other than `1` alone.
 - Render diagnostics: when `warn` is on, each diagnostic markwright records while it renders a page body is one build warning, printed as `<source path>:<file line>: <message> (fix: <hint>)`.
   - The reasons with their own message and hint are `unclosed`, `stray-closer`, `card-outside-grid`, `disallowed-environment`, `no-target`, `malformed-marker`, and `unmatched-marker`; any other reason names the directive and the reason, and its hint points at markwright's docs.
   - The file line counts the front matter; it is dropped when markwright gives no line, when `on_page_read_source` replaced the source, or when a shortcode or an `on_page_markdown` hook changed the page's line count.
@@ -414,10 +406,9 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - A `mermaid` fence at column 0 or indented under a list item renders as `pre.mermaid`; one inside a block quote stays a highlighted code block.
 - `pymdownx.highlight` has the bundled options `anchor_linenums: true`, `line_spans: __span`, and `linenums_style: pymdownx-inline`, so a numbered code block is a `pre > code` with linked line numbers.
   A site override `linenums_style: table` wins, keeps `anchor_linenums`, and renders `table.highlighttable`.
-- Planned (gap cleanup): a `markdown_extensions` entry that is a mapping without a `name` key (the mkdocs shape, `- toc: {permalink: true}`) is a `config_error` whose hint shows the native shape, `name: toc` with `config: {permalink: true}`. [D-0023]
-  Today it is ignored with no error and no warning, because only the `name` and `config` keys are read.
-- Planned (gap cleanup): an extension name that cannot be imported is a `config_error` at `markdown_extensions.<name>`, raised when the config loads so `validate` reports it. [D-0023]
-  Today it raises an uncaught `ImportError`, so the build prints a traceback.
+- A `markdown_extensions` entry that is a mapping without a `name` key (the mkdocs shape, `- toc: {permalink: true}`) is a `config_error` whose hint shows the native shape, `name: toc` with `config: {permalink: true}`. [D-0023]
+- An extension name that cannot be imported is a `config_error` at `markdown_extensions.<name>`, raised when the config loads so `validate` reports it. [D-0023]
+  An option an extension refuses (`config: {permalnk: true}` under `name: toc`) is a `config_error` too, raised when the renderer is built or at the first page that uses the option, by every command that renders.
 
 ### Shortcodes
 
@@ -435,10 +426,8 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - An unknown shortcode fails the build with `<page>: unknown shortcode 'NAME' (fix: create shortcodes/NAME.html under your project's templates/ directory, or fix the name in the page)`; failures on every page are collected into one report, and there is no silent passthrough.
 - `bartleby generate-skill` lists the shortcode names found in those same search locations in the generated skills.
 - Known gap: shortcodes in a listing intro (`content/<type>/index.md`) are not expanded and reach the page as literal `[% %]` text.
-- Planned (gap cleanup): `validate` and `render` expand shortcodes through the build's render phase, with the full context (`page`, `build`, the arguments, `content`) and the site's own theme chain, and `validate` reports an unknown shortcode as an error. [D-0020]
-  Today they expand with only `page` in context and the default theme's chain, so a fragment that reads `build` crashes them with a Jinja traceback, and `validate` skips, without a message, any page that uses an unknown shortcode.
-- Planned (gap cleanup): a Jinja error raised inside a shortcode fragment is a labeled page error that names the page and the shortcode, collected with the other page errors, with a hint that names the fragment file. [D-0023]
-  Today it is not caught during the build and prints a traceback.
+- `validate` and `render` expand shortcodes through the build's render phase, with the full context (`page`, `build`, the arguments, `content`) and the site's own theme chain, and `validate` reports an unknown shortcode as an error. [D-0020]
+- A Jinja error raised inside a shortcode fragment is a labeled page error that names the page and the shortcode, collected with the other page errors, with a hint that names the fragment file. [D-0023]
 
 ### Cross-References
 
@@ -482,11 +471,9 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   - Under `nav.tabs` with `nav.section-index`, the sidebar title links to the index page and carries that page's folded headings.
 - Feature names are Bartleby-native; an mkdocs-material name such as `navigation.tabs` is a config error whose hint gives the native name.
 - `bartleby new page` (see Scaffold) appends a `nav` entry for the page it writes only when `nav` is explicit and does not already list the page; with automatic navigation it leaves `bartleby.yml` alone.
-- Planned (gap cleanup): an explicit `nav` target that names a `.md` file that does not exist under `content/` is a `config_error` that names the entry and carries a closest-match hint, in `build`, `validate`, and `serve` rebuilds. [D-0019]
-  Planned (gap cleanup): a target whose file exists but whose page is not in the build (a draft, an excluded file) is left out of the nav with a warning. [D-0023]
-  Today a missing target becomes a link to `/<path without .md>/` with no warning, so a typo ships a dead link.
-- Planned (gap cleanup): a `nav` target that carries a URL scheme (`https://example.org/x`, `mailto:`) is an external link, passed through as written, and its `NavItem` reports `external` as true. [D-0023]
-  Today `https://example.org/x` becomes the link `/https://example.org/x/`.
+- An explicit `nav` target that names a `.md` file that does not exist under `content/` is a `config_error` that names the entry and carries a closest-match hint, in `build`, `validate`, and `serve` rebuilds. [D-0019]
+  A target whose file exists but whose page is not in the build (a draft, an excluded file) is left out of the nav with a warning. [D-0023]
+- A `nav` target that carries a URL scheme (`https://example.org/x`, `mailto:`) is an external link, passed through as written, and its `NavItem` reports `external` as true; a URL that cannot be parsed is a `config_error`. [D-0023]
 
 ### Taxonomies and Listings
 
@@ -512,10 +499,9 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - Generated pages have a `source_path` that starts with `__generated__` and report `page.generated` as true; they are in the template `pages` list and the sitemap, and outside the nav, search index, feeds, and agent files.
 - A disabled content type gets no listing, no taxonomy terms, and no scoped taxonomy pages.
 - Known gap: the listing URL, the scoped taxonomy URLs, and the intro file lookup all use the content type's name, not its `path` or `url_base`, so a type whose pages live at another URL prefix still lists at `/<name>/`.
-- Planned (gap cleanup): `content/<name>/index.md` for an enabled content type named `<name>` is the listing intro only and is never built as a static page, so `/<name>/` appears once in the sitemap and not in the search index or the Markdown variants. [D-0023]
-  Today, when the file sits outside the type's `path` (the documented `path: <name>/posts` layout), it is also built as a static page at `/<name>/`; the listing overwrites its HTML, and the URL appears twice in the sitemap and once more in the search index and the Markdown variants.
-- Planned (gap cleanup): term values that slugify to the same slug (`Python` and `python`) are one term holding the pages of both, named by the first spelling in source-path order. [D-0023]
-  Today they are separate terms with the same URL, and the later term page overwrites the earlier one.
+- `content/<name>/index.md` for an enabled content type named `<name>` is the listing intro only and is never built as a static page, so `/<name>/` appears once in the sitemap and not in the search index or the Markdown variants, and `render` and `content get` do not accept the intro's path. [D-0023]
+- Known gap: `draft: true` on a listing intro has no effect, so its text is published, and a draft intro with a post and an image beside it fails the build; the decided fix is that a draft intro is left out unless drafts are included.
+- Term values that slugify to the same slug before `slug_format` applies (`Python` and `python`, or `C` and `C++`) are one term holding the pages of both, named by the first spelling in source-path order. [D-0023]
 
 ### Templates
 
@@ -674,8 +660,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - The feature tour shows all fifteen features with source beside a visible result, and the docs have one reference page per feature.
   Acceptance tests build the plain scaffold, the `--blog` scaffold, and the docs in both themes and hold three things: the build logs no warning, no built page or stylesheet requests another host apart from an author's embed, and each bundle loads exactly on the pages whose content uses it.
 - Known gap: usage flags read only a page's own body, so a listing or taxonomy term page that prints an excerpt holding math, a data table, an abbreviation, or a titled link does not load KaTeX, tablesort, or the tooltip script, and the math shows as raw TeX there.
-- Planned (gap cleanup): `docs/content/reference/pages/template-context.md` documents all eight usage flags, and a test pins the page against the flag table. [D-0013]
-  Today it documents `uses_math` only.
+- `docs/content/reference/pages/template-context.md` documents all eight usage flags, and a test pins the page against the flag table. [D-0013]
 
 ### Icons
 
@@ -753,8 +738,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - Drafts never enter a feed or the sitemap, including under `--include-drafts`.
 - `schema.json` advertises each feed under `resources.feeds` with the same paths the build writes.
 - A content type written by hand without `feeds` publishes no feed; only the blog shape adds the key.
-- Planned (gap cleanup): the combined site feed and its head links exist only when at least one enabled type has `feeds` (see Content Types). [D-0023]
-  Today `site.feed.enabled` alone decides, so a site with no feed-bearing type writes and links an empty site feed.
+- The combined site feed and its head links exist only when at least one enabled type has `feeds` (see Content Types). [D-0023]
 
 ### Agent Surface
 
@@ -776,16 +760,13 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - `bartleby schema TARGET`: `TARGET` is a content type name, `authors`, or `taxonomies`. A content type returns `content_type`, `path`, `enabled`, `url_base`, `url_format`, `required_fields` and `optional_fields` (lists of `{name, type, choices?}` from the type's `metadata` schema), and `features` (`pagination`, `per_page`, `feeds`, `readtime`, and `excerpt_separator` when set). It uses the same derivation as `schema.json`. An unknown type exits 2.
 - `bartleby content list [--type TYPE] [--sort {date,title,path}] [--limit N]`: published pages only, `--sort` default `date` newest first, no default limit. JSON is `{count, content}` with `path`, `title`, `date`, `type`, root-relative `url`, and `draft` per entry.
 - `bartleby content get PATH`: `PATH` is the source path, with or without a leading `content/`. Returns `path`, `url`, `content_type`, `metadata` (title, date, description, authors, taxonomy terms, `draft`), `content` (raw body), and `word_count`. It returns drafts too. A missing page exits 2.
-- `bartleby render PATH [--format {html,markdown,metadata}]` (default `html`): renders one page and never writes output. `markdown` is the source after shortcodes; `metadata` is the parsed front matter. JSON always carries `path`, `url`, `metadata`, `word_count`, `read_time_minutes`, and `warnings` (broken cross-references, code `broken-crossref`), plus `html` or `markdown`. A missing page or a shortcode error exits 2.
+- `bartleby render PATH [--format {html,markdown,metadata}]` (default `html`): renders one page and never writes output. `markdown` is the source after shortcodes; `metadata` is the parsed front matter. JSON always carries `path`, `url`, `metadata`, `word_count`, `read_time_minutes`, and `warnings` (broken cross-references, code `broken-crossref`), plus `html` or `markdown`. A missing page exits 2; a shortcode error, like any page error in the shared render phase, is a `build_error` that exits 1.
 - `bartleby export [--format {jsonl,json,csv}] [--type TYPE] [--include-content] [--include-html] [--file FILE]` (default `jsonl`): one record per published page with `path`, root-relative `url`, `type`, `title`, `date`, `word_count`, plus `description`, `authors`, and one key per taxonomy when present. `--include-content` adds `content`; `--include-html` adds `html` from the build's own render phase, so plugin hooks run. CSV columns are fixed: `path,url,type,title,date,authors,tags,word_count`, lists joined with commas. `--file` writes the payload and prints `wrote FILE`. An unknown `--type` exits 2. The payload format comes from `--format`; `--output json` does not wrap it.
 - All commands above take the global flags. The static files use absolute URLs; the CLI commands return root-relative URLs.
 - `export --include-html` prints markwright's render diagnostics on stderr as the same labeled warnings the build prints.
-- Planned (gap cleanup): with `ai.markdown_variants: false`, each `llms.txt` entry links to the page's absolute HTML URL and every `md_url` in `content-index.json` is `null` with the key kept; with `ai.llms_txt: false`, `schema.json` leaves `llms_txt` out of `resources`. [D-0022]
-  Today `llms.txt` entries and every `md_url` still point at `index.md` files the build does not write, and `schema.json` lists `resources.llms_txt` when `ai.llms_txt` is off.
-- Planned (gap cleanup): `bartleby render` prints the body the build's own render phase produces, with plugin hooks, the `build` shortcode value, and theme icon overrides applied (see Build Pipeline). [D-0020]
-  Today it has its own render path, so its HTML can differ from the body the build, `lint`, and `export --include-html` produce.
-- Planned (gap cleanup): `content list --type <unknown>` is a usage error (exit 2) whose hint lists the defined types, and the errors for `schema <unknown>`, `content get <missing>`, and `render <missing>` each carry a fix hint. [D-0023]
-  Today `content list --type <unknown>` returns an empty list and exits 0, while `export --type <unknown>` exits 2, and those three errors carry no hint.
+- With `ai.markdown_variants: false`, each `llms.txt` entry links to the page's absolute HTML URL and every `md_url` in `content-index.json` is `null` with the key kept; with `ai.llms_txt: false`, `schema.json` leaves `llms_txt` out of `resources`. [D-0022]
+- `bartleby render` prints the body the build's own render phase produces, with plugin hooks, the `build` shortcode value, and theme icon overrides applied (see Build Pipeline). [D-0020]
+- `content list --type <unknown>` is a usage error (exit 2) whose hint lists the defined types, and the errors for `schema <unknown>`, `content get <missing>`, and `render <missing>` each carry a fix hint. [D-0023]
 
 ### Skill Generation
 
@@ -804,8 +785,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - Determinism: the same site yields byte-identical files. Lists are sorted (fields keep `bartleby.yml` order), nothing reads the clock, environment, or network, and discovery order does not matter. Output carries no placeholder text and no em or en dash; a section with nothing to say prints `none`.
 - Result: text prints `Generated 3 skills into <output_dir>` and each path; `--output json` returns `{skills_generated: [{type, path}], output_dir}` with `type` one of `write`, `review`, `ops`. `--quiet` hides the text confirmation.
 - Generation runs only when asked: the command itself, or a build with `ai.skills.regenerate_on_build: true`.
-- Planned (gap cleanup): the `bartleby-ops` skill says `--strict` fails the build on unresolved cross-references. [D-0023]
-  Today it says the flag fails the build on "cross-reference and validation errors".
+- The `bartleby-ops` skill says `--strict` fails the build on unresolved cross-references. [D-0023]
 - Known gap: the layout is flat files, `<output_dir>/bartleby-<kind>.md`, under a Claude-specific default directory. It is not a general agent layout, and it is not the one-directory-per-skill layout (`<name>/SKILL.md`) either. The Deferred item `skill generation rework` is the fix. [D-0009]
 - Known gap: the "Generated Skills" table in agent-surface.md lists only `bartleby validate` for the review skill; the code also writes the `bartleby lint` command and the full lint rule table.
 
@@ -834,7 +814,6 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - `lint` prints markwright's render diagnostics on stderr as the same labeled warnings the build prints; they are log lines, not findings.
 - The end-to-end smoke test scaffolds a site, checks the built tour for every reference feature's markup, and holds `bartleby lint` at zero findings.
 - Known gap: there is no `--fix` flag; `fixable` is `false` on every finding.
-- Known gap: `lint` fires plugin hooks with `on_startup("lint")`, and plugin-hooks.md documents hooks only for `build` and `export --include-html`.
 
 ### Accessibility
 
@@ -871,7 +850,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - Order within one event: highest `@event_priority(n)` first (default `0`); at equal priority, installed plugins run before project hooks.
 - Three event kinds: a threaded event passes a value through every handler, and a return other than `None` replaces it; a notification event ignores returns; a query event stops at the first handler that returns a value.
 - The events, in firing order:
-  - `on_startup(command)`: notification, before config hooks; `command` is `build`, `export`, or `lint`.
+  - `on_startup(command)`: notification, before config hooks; `command` is `build`, `export`, `lint`, `render`, or `validate`.
   - `on_config(config)`: threaded, once after the config loads; may return a replacement config.
   - `on_pre_build(config)`: notification, before authors and content load.
   - `on_files(files, config)`: threaded, after discovery and draft filtering; may replace the list of content pages (generated pages are not in it).
@@ -884,18 +863,17 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   - `on_page_context(context, page, config)`: threaded, after the template context is built.
   - `on_post_page(output, page, config)`: threaded, after the template renders and before the file is written.
   - `on_post_build(config)`: notification, after the new output replaces the old; also at the end of a `--dry-run` build.
-  - `on_build_error(error)`: notification, when a `BuildError` is raised after `on_startup`; receives the error with every collected page error.
+  - `on_build_error(error)`: notification, when any exception ends the run after the hooks load (a `BuildError`, a `PluginError`, a config error, an internal error); receives that exception, which for a `BuildError` holds every collected page error.
   - `on_shutdown()`: notification, once at the end of every run that fired `on_startup`, after `on_post_build` or after `on_build_error`.
   - `on_serve(server, config)`: notification, once when the dev server starts; the only event `build` does not fire.
 - The per-page events fire for every content page and every generated listing and taxonomy page. `on_page_context` and `on_post_page` do not fire for `404.html`.
-- `bartleby build` fires every event except `on_serve`. `export --include-html` and `lint` fire the eleven events through `on_page_content` plus `on_shutdown`, and never `on_page_context`, `on_post_page`, or `on_post_build`. `render`, `validate`, `schema`, `content`, `generate-skill`, and `export` without `--include-html` fire none. Each dev-server rebuild is a full build and fires the build events.
+- `bartleby build` fires every event except `on_serve`. `export --include-html`, `lint`, `render`, and `validate` fire the eleven events through `on_page_content` plus `on_shutdown`, and never `on_page_context`, `on_post_page`, or `on_post_build`. `schema`, `content`, `generate-skill`, and `export` without `--include-html` fire none. Each dev-server rebuild is a full build and fires the build events.
 - A handler runs in the build process with no sandbox and may have side effects.
 - Not offered, by decision: no plugin marketplace or registry; plugins stay local `hooks/*.py` files and plain entry-point packages.
 - When a hook's `on_page_read_source` replaces a page's source, or an `on_page_markdown` hook changes the page's line count, a markwright render diagnostic for that page names the file without a line number.
-- Planned (gap cleanup): an exception raised inside a hook is a `plugin_error` (exit 1) whose message names the hook file, the event, and the exception type and message; the CLI prints that line and then the full traceback on stderr, prints the JSON error object on stdout under `--output json`, and `on_build_error` and `on_shutdown` still fire, except for a failure inside one of those two events. [D-0025]
-  Today the exception is not caught: the command prints a bare traceback and exits 1, `--output json` prints no error object, and neither `on_build_error` nor `on_shutdown` fires; the temp build directory is removed.
-- Planned (gap cleanup): `render` and `validate` fire the same events as `lint` (the eleven through `on_page_content`, plus `on_shutdown`), and `on_startup` receives `render` or `validate` as its command. [D-0020]
-  Today they fire none.
+- An exception raised inside a hook is a `plugin_error` (exit 1) whose message names the hook file, the event (`import` for a hook file or plugin that fails to load), and the exception type and message; the CLI prints that line and then the full traceback on stderr, prints the JSON error object on stdout under `--output json`, and `on_build_error` and `on_shutdown` still fire, except for a failure inside one of those two events. [D-0025]
+- `render` and `validate` fire the same events as `lint` (the eleven through `on_page_content`, plus `on_shutdown`), and `on_startup` receives `render` or `validate` as its command. [D-0020]
+- Known gap: a `print()` inside a hook lands on stdout ahead of the JSON object under `--output json`, so stdout is not one JSON object; the decided fix is to send hook stdout to stderr while hooks run.
 
 ### Build Pipeline
 
@@ -946,10 +924,8 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   `html` (the default) prints the page body with cross-references resolved, not the templated page; `markdown` prints the source after shortcodes; `metadata` prints `<title> (<path>)`.
   JSON for every format: `path`, `url`, `metadata`, `word_count`, `read_time_minutes`, `warnings` (broken cross-references), plus `html` or `markdown`.
   It renders drafts, and takes no `--set` or `--base-url`.
-- Planned (gap cleanup): `render` and `validate` reuse the build's load, prepare, and body-render phases through the one function `lint` and `export --include-html` call, and no command builds a Markdown renderer of its own; `render PATH` renders every page body and prints the one asked for. [D-0020]
-  Today `render` and the cross-reference check in `validate` use their own render path, so plugin hooks do not run, the shortcode context has no `build` value, and theme icon directories are not passed to the renderer; their HTML can differ from the built page's body.
-- Planned (gap cleanup): the `--strict` help text says it fails the build on unresolved cross-references. [D-0023]
-  Today it says "cross-reference and validation errors", but the flag changes only cross-reference handling.
+- `render` and `validate` reuse the build's load, prepare, and body-render phases through the one function `lint` and `export --include-html` call, and no command builds a Markdown renderer of its own; `render PATH` renders every page body and prints the one asked for. [D-0020]
+- The `--strict` help text says it fails the build on unresolved cross-references. [D-0023]
 
 ### Dev Server
 
@@ -962,7 +938,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
   The reload script is injected into every `.html` response at serve time and never appears in `bartleby build` output.
   Directory `index.html` files and the theme's `404.html` are served the way the built site expects.
 - The server always includes drafts, never runs in strict mode, and applies `--set` and `--base-url` to the first build and every rebuild.
-- Watched paths: `content/`, `templates/`, `overrides/`, `static/`, `hooks/`, `data/`, `shortcodes/`, `partials/`, `.authors.yml`, `bartleby.yml`, and the directories of every non-bundled layer of the selected theme, inside or outside the project.
+- Watched paths: `content/`, `templates/`, `overrides/`, `static/`, `hooks/`, `data/`, `shortcodes/`, `partials/`, the `authors_file`, `bartleby.yml`, and the directories of every non-bundled layer of the selected theme, inside or outside the project.
   File create, modify, move, and delete count, as do a directory delete or move; any other path is ignored.
 - Every watched change runs a full rebuild.
   Changes that arrive within 100 ms of each other are one rebuild and one reload.
@@ -983,13 +959,11 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - The `on_serve` hook fires once at startup with the uvicorn server object and the config.
 - Uvicorn's own logging is off.
 - The server never compiles theme CSS; a token or theme style change needs `bartleby theme compile`, and the next rebuild picks up `.bartleby/theme.css`.
-- Planned (gap cleanup): the watch list follows `authors_file`, so a site that sets another path gets a rebuild when that file changes. [D-0024]
-  Today the list names `.authors.yml` literally.
+- The watch list follows `authors_file`, so a site that sets another path gets a rebuild when that file changes, and a rebuild records the config on disk before it builds, so a newly named file is watched even when that rebuild fails. [D-0024]
 - Known gap: a change to `dev_server.host` or `dev_server.port` in `bartleby.yml` while serving has no effect until restart, and nothing says so.
-- Planned (gap cleanup): under `--output json`, `serve` prints the same JSON lines as `--events`, and `--quiet` drops the startup lines and the `Rebuilt` lines in text mode while errors still print. [D-0018]
-  Today neither flag changes what `serve` prints.
-- Planned (gap cleanup): `serve` watches every directory named under the site's `markwright.icons.packs`, inside or outside the project, the way it watches a non-bundled theme layer. [D-0012]
-  Today a changed SVG in such a directory outside the watched paths starts no rebuild.
+- Under `--output json`, `serve` prints the same JSON lines as `--events`, and `--quiet` drops the startup lines and the `Rebuilt` lines in text mode while errors still print. [D-0018]
+- `serve` watches every directory named under the site's `markwright.icons.packs`, inside or outside the project, the way it watches a non-bundled theme layer; a path inside the output directory, or a directory that holds the project or the output, is not watched, since a build writes there. [D-0012]
+- Known gap: a request that lands during the output swap gets a 404, and the path-theme rebuild test fails at random because of it; the decided fix is to keep the window and make the test poll through the 404.
 
 ### CLI and Errors
 
@@ -1017,9 +991,9 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - `new site`, `config schema`, and `lint --list-rules` need no `bartleby.yml`; every other command fails with a usage error when none exists at the resolved path.
 - Exit codes: `0` success; `1` the command ran and found a problem (a labeled error, a failed `validate`, a `lint` error finding; `lint` warnings exit 0); `2` usage error (no `bartleby.yml`, unknown content type, missing page, existing target, invalid argument, a port that cannot be bound).
   `bartleby` with no command, or `new`, `content`, `theme`, or `config` with no action, prints the top-level help and exits 1.
-- Error codes are a stable contract: `usage_error`, `build_error`, `config_error`, `author_error`, `content_error`, `theme_error`, `theme_compile_error`, `agent_surface_error`.
+- Error codes are a stable contract: `usage_error`, `build_error`, `config_error`, `author_error`, `content_error`, `theme_error`, `theme_compile_error`, `agent_surface_error`, `plugin_error`, `internal_error`.
 - Text mode prints `error [code] message` on stderr; JSON mode prints one object on stdout with `error` and `code`, plus `file` when one applies.
-  No traceback is shown for these error types unless `BARTLEBY_DEBUG` is set, which re-raises the exception and also turns on debug logging.
+  `plugin_error` and `internal_error` print the labeled line and then the traceback every time; no traceback is shown for the other eight unless `BARTLEBY_DEBUG` is set, which re-raises the exception and also turns on debug logging.
 - Every error message has one shape, `<source>: <key path>: <message> (fix: <hint>)`, with absent parts dropped.
   Config, author, theme, shortcode, and agent-surface errors all render through it, and every user-facing error is expected to carry a concrete fix hint.
 - A build collects every page error before it stops; text mode prints one `error [build_error] <file>: <message>` line per error.
@@ -1028,20 +1002,18 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - `--quiet` raises the log threshold to errors and drops the text confirmation of `new site`, `new post`, `new page`, `build`, and `generate-skill`; results that carry data still print.
   `--verbose` (or `BARTLEBY_DEBUG`) logs debug progress.
 - Warnings (broken cross-references, ignored markwright files, unimplemented theme features, markwright render diagnostics, disabled-type `nav` entries) are log lines on stderr as `WARNING: <message>`; results go to stdout.
-- `validate` prints `validation passed (N files checked)` or `validation failed (N files checked)` followed by `<file>:<line> [<code>] <field>: <message>` lines, with codes `E001` (metadata), `E002` (URL), `E003` (template override), `E004` (cross-reference).
-  JSON: `valid`, `errors`, `warnings`, `files_checked`.
-- Planned (gap cleanup): under `--output json`, an argument error that argparse catches prints one JSON object on stdout with `error` and the code `usage_error`, prints no usage text, and exits 2; the format is read from the arguments before they are parsed. [D-0023]
-  Today such an error (an invalid choice, a port out of range, an unknown lint rule id, a malformed content type name) prints argparse usage text on stderr and exits 2 even under `--output json`.
-- Planned (gap cleanup): under `--output json` a failed build's error object carries `errors`, a list with `file` and `message` for every page error, beside `error` and `file` for the first. [D-0023]
-  Today it reports only the first page error, while text mode prints all of them.
-- Planned (gap cleanup): the `warnings` array in the `build` JSON result holds every warning the build logged, and `errors` stays an empty list on success. [D-0023]
-  Planned (gap cleanup): `validate` reports the real `line` of a finding where the source holds it (a front matter key, a link) and `null` otherwise, text mode drops `:<line>` when there is none, and `validate` puts markwright render diagnostics in `warnings`. [D-0023]
-  Planned (gap cleanup): `validate` reports a page whose body fails to render (an unknown shortcode, a shortcode error) under the code `E005`. [D-0027]
-  Today both `build` arrays are always empty, and `validate` always reports `line` as 0 and never fills `warnings`.
-- Planned (gap cleanup): the error codes gain `plugin_error` and `internal_error`; an exception outside the labeled types is an `internal_error` (exit 1) printed as `<Type>: <message>` with a hint to report it, followed by the full traceback on stderr, with the JSON error object on stdout under `--output json`. [D-0025]
-  Today such an exception (an unreadable file in a command other than `serve`, for one) surfaces as a bare traceback.
-- Planned (gap cleanup): the empty-title error, the strict cross-reference error (and the `validate` `E004` line), and the shared-asset-directory error each carry a fix hint, and a test fails when a labeled error the package raises has none. [D-0017]
-  Today those three print no `(fix: ...)` part.
+- `validate` prints `validation passed (N files checked)` or `validation failed (N files checked)` followed by `<file>:<line> [<code>] <field>: <message>` lines, with codes `E001` (metadata), `E002` (URL), `E003` (template override), `E004` (cross-reference), `E005` (a page body that fails to render); a render warning carries the code `W001`.
+  JSON: `valid`, `errors`, `warnings`, `files_checked`, and `note` when a check did not run because an earlier one failed (text prints it as a last `note:` line).
+- Under `--output json`, an argument error that argparse catches prints one JSON object on stdout with `error` and the code `usage_error`, prints no usage text, and exits 2; the format is read from the arguments before they are parsed. [D-0023]
+  `bartleby`, `new`, `content`, `theme`, or `config` with no command after it prints, under `--output json`, an error object on stdout and the help on stderr, and exits 1.
+- A command-line argument that is not valid UTF-8 text, a path such as `--config` included, is a usage error before the command runs.
+- Known gap: `validate` checks metadata and `template:` overrides before any hook runs, so a field `on_files` supplies or a template `on_env` adds is `E001` or `E003` while `build` and `render` pass; the decided fix is to run those checks after the hooks.
+- Under `--output json` a failed build's error object carries `errors`, a list with `file` and `message` for every page error, beside `error` and `file` for the first. [D-0023]
+- The `warnings` array in the `build` JSON result holds every warning the build logged, and `errors` stays an empty list on success. [D-0023]
+  `validate` reports the real `line` of a finding where the source holds it (a front matter key, a link) and `null` otherwise, text mode drops `:<line>` when there is none, and `validate` puts markwright render diagnostics in `warnings`. [D-0023]
+  `validate` reports a page whose body fails to render (an unknown shortcode, a shortcode error) under the code `E005`. [D-0027]
+- An exception outside the labeled types is an `internal_error` (exit 1) printed as `<Type>: <message>` with a hint that this is a bug in Bartleby unless the user's own files, permissions, or network caused it, followed by the full traceback on stderr, with the JSON error object on stdout under `--output json`. [D-0025]
+- The empty-title error, the strict cross-reference error (and the `validate` `E004` line), and the shared-asset-directory error each carry a fix hint, and a test fails when a labeled error the package raises has none. [D-0017]
 - `new page TITLE [--dir DIR]` reports the page file and the `nav` change in text and JSON (see Scaffold).
 
 ### Docs Site
@@ -1065,8 +1037,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - The docs build strictly with no broken cross-reference, each content type's RSS and Atom feeds and the combined site feed carry entries, every `content-index.json` URL resolves to a built file, and the four agent files are checked against the built docs.
 - Docs prose follows the writing hard rules: no em or en dashes, one sentence per line, Title Case headings, no bold-lead bullets, and no `[Link](x): description` bullets.
 - Anything the docs claim works, works, and each claim has a test.
-- Planned (gap cleanup): CI runs `just check` in `.github/workflows/ci.yml`, and `.github/workflows/publish.yml` runs it before a release. [D-0024]
-  Today both run `pytest`, ruff, and `mypy src/` only, so `mypy tests/` and the end-to-end smoke test gate neither a merge nor a release.
+- CI runs `just check` in `.github/workflows/ci.yml`, and `.github/workflows/publish.yml` runs it before a release. [D-0024]
 - One reference page per mkdocs-material reference feature (fifteen pages) gives the syntax, the emitted markup, and the theme hooks.
   The pages sit in the nav as a nested "Markdown Features" section under Reference and are linked from the "Reference Features" table in `markdown-extensions.md`; a test fails when a feature has no page or the nav does not link it.
   Their example images are in `docs/static/images/` and are linked root-absolute.

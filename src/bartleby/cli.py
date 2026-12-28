@@ -1154,8 +1154,9 @@ def _cmd_validate(args: argparse.Namespace) -> ValidateOutput:
         ValidationError(
             file=error.file_path,
             line=front_matter_key_line(pages_by_path[Path(error.file_path)], error.field),
-            field="",
-            message=error.message,
+            field=error.field,
+            # The line prints the field itself, so a message that opens with it drops that.
+            message=error.message.removeprefix(f"{error.field}: "),
             code="E001",
         )
         for error in metadata_errors
@@ -1446,7 +1447,15 @@ def _cmd_export(args: argparse.Namespace) -> RawOutput:
         include_html=args.include_html,
     )
     if args.file is not None:
-        Path(args.file).write_text(payload + "\n", encoding="utf-8")
+        try:
+            Path(args.file).write_text(payload + "\n", encoding="utf-8")
+        except OSError as exc:
+            raise UsageError(
+                format_error(
+                    f"cannot write {args.file}: {exc.strerror or exc}",
+                    hint="pass --file a file path whose directory exists and is writable",
+                )
+            ) from exc
         return RawOutput(text=f"wrote {args.file}")
     return RawOutput(text=payload)
 
@@ -1743,9 +1752,13 @@ def _cmd_serve(args: argparse.Namespace) -> None:
     try:
         server.run()
     except ServeBindError as exc:
-        raise UsageError(
-            format_error(
-                f"cannot serve on {url_host(host)}:{port} ({exc.reason})",
-                hint="pass --port with a free port, or --port 0 to pick one",
+        hint = "pass --port with a free port, or --port 0 to pick one"
+        if exc.bad_host:
+            hint = "pass --host with an address of this machine, such as 127.0.0.1"
+        elif exc.port_denied:
+            hint = (
+                "pass --port with a port this user may bind, such as 8000, or --port 0 to pick one"
             )
+        raise UsageError(
+            format_error(f"cannot serve on {url_host(host)}:{port} ({exc.reason})", hint=hint)
         ) from exc

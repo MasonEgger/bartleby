@@ -194,25 +194,43 @@ def _bool_field(raw: dict[str, Any], key: str, default: bool, parent_key: str) -
     return value
 
 
-def _int_field(raw: dict[str, Any], key: str, default: int, parent_key: str) -> int:
+def _int_field(
+    raw: dict[str, Any],
+    key: str,
+    default: int,
+    parent_key: str,
+    *,
+    minimum: int,
+    maximum: int | None = None,
+) -> int:
     """Read an integer key; a numeric string such as ``"8000"`` is coerced, anything else errors.
 
     :param raw: The mapping that holds the key.
     :param key: The key to read; ``None`` or absent yields ``default``.
     :param default: The value for an absent key.
     :param parent_key: The dotted path of ``raw``.
-    :raises ConfigError: If the value is not an integer or a string of digits.
+    :param minimum: The smallest value the key takes.
+    :param maximum: The largest value the key takes, or ``None`` for no bound.
+    :raises ConfigError: If the value is not an integer or a string of digits, or lies
+        outside ``minimum`` to ``maximum``.
     """
     value = raw.get(key)
     if value is None:
         return default
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value
     if isinstance(value, str) and value.isdecimal():
-        return int(value)
-    raise ConfigError(
-        "must be an integer", key_path=f"{parent_key}.{key}", hint=f"write `{key}: {default}`"
-    )
+        value = int(value)
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ConfigError(
+            "must be an integer", key_path=f"{parent_key}.{key}", hint=f"write `{key}: {default}`"
+        )
+    if value < minimum or (maximum is not None and value > maximum):
+        allowed = f"at least {minimum}" if maximum is None else f"{minimum} to {maximum}"
+        raise ConfigError(
+            f"must be {allowed}, not {value}",
+            key_path=f"{parent_key}.{key}",
+            hint=f"write a value of {allowed}, such as `{key}: {default}`",
+        )
+    return value
 
 
 def apply_overrides(raw: dict[str, Any], sets: list[str]) -> dict[str, Any]:
@@ -528,19 +546,20 @@ def _reject_unknown_keys(node: dict[str, Any], parents: list[str]) -> None:
     """Raise for the first key at or beneath ``node`` that the schema does not accept.
 
     A mapping under a list, integer, or boolean key is left to that key's own type check.
+    A number or a date under a string key reads as its text.
 
     :param node: The file root or a section of it.
     :param parents: The keys that lead to ``node``, empty for the root.
-    :raises ConfigError: If the schema lacks a key, or a string key holds a mapping.
+    :raises ConfigError: If the schema lacks a key, or a string key holds a mapping, a list,
+        or a boolean.
     """
     for key, value in node.items():
         segments = [*parents, str(key)]
         entry = resolve_segments(segments)
-        if not isinstance(value, dict):
-            continue
         if entry is None:
-            _reject_unknown_keys(value, segments)
-        elif entry.type_name == "string":
+            if isinstance(value, dict):
+                _reject_unknown_keys(value, segments)
+        elif entry.type_name == "string" and isinstance(value, dict | list | bool):
             raise _must_be_string(entry, ".".join(segments))
 
 
@@ -821,7 +840,7 @@ def _parse_feed(raw: Any) -> FeedConfig:
         enabled=_bool_field(raw, "enabled", True, "site.feed"),
         formats=formats,
         include=_string_list(raw.get("include"), "site.feed.include", "`include: [blog]`"),
-        limit=_int_field(raw, "limit", 50, "site.feed"),
+        limit=_int_field(raw, "limit", 50, "site.feed", minimum=0),
         title=_optional_str(raw.get("title")),
     )
 
@@ -1011,7 +1030,7 @@ def _parse_pagination(raw: Any, parent_key: str) -> PaginationConfig:
     pagination_key = f"{parent_key}.pagination"
     return PaginationConfig(
         enabled=_bool_field(raw, "enabled", False, pagination_key),
-        per_page=_int_field(raw, "per_page", 10, pagination_key),
+        per_page=_int_field(raw, "per_page", 10, pagination_key, minimum=1),
         url_format=_string_field(raw, "url_format", "page/{page}"),
     )
 
@@ -1153,7 +1172,7 @@ def _parse_dev_server(raw: Any) -> DevServerConfig:
         raise _expected("dev_server", "mapping", "`dev_server:` followed by `host:` and `port:`")
     return DevServerConfig(
         host=_string_field(raw, "host", "127.0.0.1"),
-        port=_int_field(raw, "port", 8000, "dev_server"),
+        port=_int_field(raw, "port", 8000, "dev_server", minimum=0, maximum=65535),
     )
 
 

@@ -957,7 +957,7 @@ Decision records live in `.ai-sessions/decisions.md`, and the two archives named
 - `--host` defaults to `dev_server.host` (`127.0.0.1`) and `--port` to `dev_server.port` (`8000`).
   `--port` must be 0 to 65535, and 0 picks a free port.
   An IPv6 host such as `::1` binds an IPv6 socket and prints in brackets; a host with both families binds IPv4.
-- The socket is bound before the first build, so a busy port or an unresolvable host is a usage error (exit 2) with a hint to pass `--port`; the printed URL carries the port actually bound.
+- The socket is bound before the first build, so a busy port, a port this user may not bind, or a host that does not resolve or cannot be bound, is a usage error (exit 2), whose hint is to pass `--port` for the port and `--host` for the host; the printed URL carries the port actually bound.
 - The built site and the live-reload WebSocket (`/__bartleby_reload`) are served by one Starlette app on uvicorn, in process, on one port.
   The reload script is injected into every `.html` response at serve time and never appears in `bartleby build` output.
   Directory `index.html` files and the theme's `404.html` are served the way the built site expects.

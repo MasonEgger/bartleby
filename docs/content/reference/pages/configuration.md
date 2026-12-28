@@ -395,7 +395,7 @@ A path segment in angle brackets, such as `<name>`, stands for a name that you c
 | `site.feed.enabled` | boolean | `true` | any | no | Generate the site-wide aggregate feed; written only when an enabled type has feeds. |
 | `site.feed.formats` | list | `["rss", "atom"]` | `rss`, `atom` | no | Feed formats to emit at the site root. |
 | `site.feed.include` | list | `[]` | any | no | Content types to aggregate; empty means every type with feeds. |
-| `site.feed.limit` | integer | `50` | any | no | Maximum items in the aggregate feed. |
+| `site.feed.limit` | integer | `50` | any | no | Maximum items in the aggregate feed, 0 or more. |
 | `site.feed.title` | string | none | any | no | Feed title override; falls back to site.title. |
 
 ### Options for `nav`
@@ -479,7 +479,7 @@ A path segment in angle brackets, such as `<name>`, stands for a name that you c
 | `content_types.<name>.readtime` | boolean | `false` | any | no | Compute a reading time for each page. |
 | `content_types.<name>.excerpt_separator` | string | none | any | no | The marker that ends a page excerpt. |
 | `content_types.<name>.pagination.enabled` | boolean | `false` | any | no | Paginate the listing page. |
-| `content_types.<name>.pagination.per_page` | integer | `10` | any | no | Items per listing page. |
+| `content_types.<name>.pagination.per_page` | integer | `10` | any | no | Items per listing page, 1 or more. |
 | `content_types.<name>.pagination.url_format` | string | `page/{page}` | any | no | The URL pattern for pages after the first. |
 | `content_types.<name>.metadata.<field>.type` | string | none | `string`, `integer`, `boolean`, `date`, `list` | yes | The front matter field type. |
 | `content_types.<name>.metadata.<field>.required` | boolean | `false` | any | no | Whether pages must set this field. |
@@ -512,6 +512,6 @@ A path segment in angle brackets, such as `<name>`, stands for a name that you c
 | Path | Type | Default | Allowed Values | Required | Description |
 |---|---|---|---|---|---|
 | `dev_server.host` | string | `127.0.0.1` | any | no | The host the dev server binds to. |
-| `dev_server.port` | integer | `8000` | any | no | The port the dev server listens on. |
+| `dev_server.port` | integer | `8000` | any | no | The port the dev server listens on, 0 to 65535, where 0 picks a free one. |
 
 <!-- config-schema:end -->

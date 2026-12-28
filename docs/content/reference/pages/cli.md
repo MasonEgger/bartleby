@@ -371,6 +371,7 @@ bartleby export [--format {jsonl,json,csv}] [--type TYPE]
   It writes no `site/` output.
   Plugin hooks run too: see [hooks outside a build](plugin-hooks.md#hooks-outside-a-build).
 - `--file` writes to a file and prints `wrote FILE`. Without it, the export goes to stdout.
+  A file that cannot be written, such as one under a directory that does not exist, is a usage error.
 
 ## `bartleby generate-skill`
 

@@ -237,7 +237,9 @@ def test_schema_json_omits_aggregate_feed_when_no_type_has_feeds() -> None:
     config = _config()
     config.content_types["blog"].feeds = []
     schema = build_schema_json(_pages(), config, _authors(), _theme())
-    feeds = schema["resources"]["feeds"]  # type: ignore[index]
+    resources = schema["resources"]
+    assert isinstance(resources, dict)
+    feeds = resources["feeds"]
     assert [feed for feed in feeds if feed["content_type"] is None] == []
 
 

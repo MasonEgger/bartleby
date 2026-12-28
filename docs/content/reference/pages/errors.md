@@ -41,7 +41,8 @@ Two codes always print that traceback on stderr after the message, with `--outpu
 | `config_error` | `unknown option` or `the extension refuses these options` | Fix the option's name or value under `config` in the `markdown_extensions` entry. |
 | `config_error` | `unknown placeholder` | Use a placeholder the hint lists in `content_types.<name>.url_format`. |
 | `config_error` | `which does not exist under content/` | Fix the path in the `nav` entry the message names. The hint suggests the closest file. |
-| `config_error` | `must be a string` | Quote the value. YAML reads a bare `{slug}` as a mapping. |
+| `config_error` | `must be a string` | Quote the value. YAML reads a bare `{slug}` as a mapping, `[a]` as a list, and `true` or `no` as a boolean. |
+| `config_error` | `must be 0 to 65535` or `must be at least` | Write a value in the range: `dev_server.port` 0 to 65535, `pagination.per_page` 1 or more, `site.feed.limit` 0 or more. |
 | `config_error` | `required field is missing` | Add the named key. A site needs `site.title` and `site.url`. |
 | `config_error` | `invalid YAML at line N` | Fix the indentation, quotes, or brackets at that line of `bartleby.yml`. |
 | `config_error` | `unknown field type` | Set `type` under `content_types.<name>.metadata.<field>` to `string`, `integer`, `boolean`, `date`, or `list`. |
@@ -57,6 +58,7 @@ Two codes always print that traceback on stderr after the message, with `--outpu
 | `build_error` | `is not a boolean` | Write the page's `draft` as `true` or `false`, without quotes. |
 | `build_error` | `but this page has no date` | Add a `date` to the page, or remove `{date}` from the content type's `url_format`. `content list`, `content get`, and `export` without `--include-html` report it as a `content_error`. |
 | `build_error` | `have the same output URL` | Set a different `url`, or the `slug` when the hint offers it, on one of the pages the message names. When it names only generated pages, make the config or term change in the hint. |
+| `build_error` | `a file the build writes` | Set a `url` on the page that does not name a file such as `index.html`, `llms.txt`, or `sitemap.xml`. |
 | `build_error` | `content directory does not exist` | Run from the directory that holds `bartleby.yml`, or create `content/`. |
 | `build_error` | `cannot read a snippet` | Fix the path, section, or URL in the page's `--8<--` line, save the file as UTF-8, or correct the `auto_append`, `base_path`, `encoding`, or `url_*` options of `pymdownx.snippets`. In a listing intro it is a `content_error`. |
 | `build_error` | `unknown shortcode` | Create `shortcodes/<name>.html` under `templates/`, or fix the name. |

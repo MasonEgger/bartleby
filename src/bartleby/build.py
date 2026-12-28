@@ -47,6 +47,7 @@ from bartleby.listings import (
 from bartleby.llm import (
     generate_llms_full_txt,
     generate_llms_txt,
+    markdown_variant_url,
     write_markdown_variant,
 )
 from bartleby.markdown_pipeline import (
@@ -642,7 +643,8 @@ def find_url_collisions(
     """Report each output URL that more than one page would be written to.
 
     Pages are compared by the file they are written to, so ``/tags//`` and ``/tags/`` are one
-    URL.
+    URL. A page whose file would sit inside a file the build writes, such as
+    ``/index.html/index.html`` inside the home page's ``index.html``, is reported too.
 
     :param pages: Every page of the build, generated ones included, each with its URL.
     :param config: The parsed Bartleby config.
@@ -669,6 +671,64 @@ def find_url_collisions(
                 message=format_error(
                     f"{listed} have the same output URL, {sharing[0].output_url}",
                     hint=_collision_hint(sharing, content, config),
+                ),
+            )
+        )
+    return errors + _pages_inside_written_files(pages, set(pages_by_file), config, config_name)
+
+
+#: Files the build writes beside the pages, other than the two agent files
+#: :mod:`bartleby.agent_surface` guards on its own.
+_GENERATED_FILES = tuple(
+    Path(name)
+    for name in (
+        "404.html",
+        "atom.xml",
+        "feed.xml",
+        "llms-full.txt",
+        "llms.txt",
+        "robots.txt",
+        "search/search_index.json",
+        "sitemap.xml",
+        "sitemap.xml.gz",
+    )
+)
+
+
+def _pages_inside_written_files(
+    pages: list[Page], page_files: set[Path], config: BartlebyConfig, config_name: str
+) -> list[PageError]:
+    """Report each page whose output file would have another written file as a directory.
+
+    :param pages: Every page of the build, each with its URL.
+    :param page_files: The file each page is written to.
+    :param config: The parsed Bartleby config, which names the feed and variant files.
+    :param config_name: The config file's name, the file of an error on a generated page.
+    """
+    written = page_files | set(_GENERATED_FILES)
+    for content_type_name in config.enabled_content_types():
+        written |= {Path(content_type_name, "feed.xml"), Path(content_type_name, "atom.xml")}
+    if config.ai.markdown_variants:
+        written |= {Path(markdown_variant_url(page.output_url).lstrip("/")) for page in pages}
+    errors: list[PageError] = []
+    for page in pages:
+        page_file = _page_file(page.output_url)
+        inside = next((parent for parent in page_file.parents if parent in written), None)
+        if inside is None:
+            continue
+        hint = _collision_hint([page], [], config)
+        if not page.generated:
+            hint = (
+                f"set a `url` in the front matter of {page.source_path.as_posix()} "
+                f"that does not name the file {inside.as_posix()}"
+            )
+        errors.append(
+            PageError(
+                file_path=config_name if page.generated else str(page.source_path),
+                message=format_error(
+                    f"{_page_label(page)} would be written inside {inside.as_posix()}, "
+                    "a file the build writes",
+                    hint=hint,
                 ),
             )
         )

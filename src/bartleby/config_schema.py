@@ -147,7 +147,7 @@ def _site_fields() -> tuple[ConfigField, ...]:
         _field(
             "site.feed.limit",
             "integer",
-            "Maximum items in the aggregate feed.",
+            "Maximum items in the aggregate feed, 0 or more.",
             default=_default(feed, "limit"),
         ),
         _field(
@@ -353,7 +353,7 @@ def _content_type_fields() -> tuple[ConfigField, ...]:
         _field(
             f"{base}.pagination.per_page",
             "integer",
-            "Items per listing page.",
+            "Items per listing page, 1 or more.",
             default=_default(pagination, "per_page"),
         ),
         _field(
@@ -481,7 +481,7 @@ def _dev_server_fields() -> tuple[ConfigField, ...]:
         _field(
             "dev_server.port",
             "integer",
-            "The port the dev server listens on.",
+            "The port the dev server listens on, 0 to 65535, where 0 picks a free one.",
             default=_default(dev_server, "port"),
         ),
     )

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import errno
 import io
 import json
 import os
@@ -416,6 +417,62 @@ def test_serve_on_a_busy_port_fails_fast_with_a_labeled_error(
     assert "fix: pass --port with a free port, or --port 0 to pick one" in stderr
     assert "Traceback" not in stderr
     assert not (project / "site").exists(), "the port check must run before the build"
+
+
+@pytest.mark.parametrize(
+    "host", ["nohost.invalid", "192.0.2.1", "2001:db8::1", "fe80::1", "::ffff:192.0.2.1"]
+)
+def test_serve_on_a_host_that_is_not_this_machine_hints_the_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], host: str
+) -> None:
+    """A host with no address, or none of this machine's, gets a hint that names ``--host``.
+
+    ``192.0.2.1`` is TEST-NET-1 (RFC 5737) and ``2001:db8::1`` the IPv6 documentation
+    prefix (RFC 3849), never addresses of a local interface. A link-local address with
+    no scope id (``fe80::1``) and an IPv4-mapped address fail with ``EINVAL`` rather
+    than ``EADDRNOTAVAIL``, and get the same hint.
+    """
+    monkeypatch.chdir(tmp_path)
+    main(["new", "site", "mysite"])
+    monkeypatch.chdir(tmp_path / "mysite")
+    capsys.readouterr()
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["serve", "--host", host, "--port", "0"])
+
+    stderr = capsys.readouterr().err
+    assert exit_info.value.code == 2
+    assert "fix: pass --host with an address of this machine, such as 127.0.0.1" in stderr
+    assert "--port" not in stderr
+    assert "Traceback" not in stderr
+
+
+def test_serve_on_a_port_this_user_may_not_bind_hints_an_unprivileged_port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A port refused with ``EACCES`` (below 1024 for a normal user) gets a port hint that
+    says so, since the port may well be free."""
+    monkeypatch.chdir(tmp_path)
+    main(["new", "site", "mysite"])
+    monkeypatch.chdir(tmp_path / "mysite")
+    capsys.readouterr()
+
+    def refuse(*_args: object, **_kwargs: object) -> socket.socket:
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(socket, "create_server", refuse)
+    with pytest.raises(SystemExit) as exit_info:
+        main(["serve", "--host", "127.0.0.1", "--port", "80"])
+
+    stderr = capsys.readouterr().err
+    assert exit_info.value.code == 2
+    assert "127.0.0.1:80 (Permission denied)" in stderr
+    assert (
+        "fix: pass --port with a port this user may bind, such as 8000, or --port 0 to pick one"
+        in stderr
+    )
+    assert "--host" not in stderr
+    assert "Traceback" not in stderr
 
 
 @pytest.mark.parametrize("port", ["70000", "-1", "eighty"])
@@ -1698,7 +1755,9 @@ def test_nav_target_that_is_a_draft_warns_once_per_command(
     for command in ("build", "lint"):
         caplog.clear()
         main([command])
-        dropped = [r.getMessage() for r in caplog.records if "'WIP'" in r.getMessage()]
+        dropped = [
+            record.getMessage() for record in caplog.records if "'WIP'" in record.getMessage()
+        ]
         assert len(dropped) == 1, command
     assert 'href="/wip/"' not in (tmp_path / "mysite" / "site" / "index.html").read_text(
         encoding="utf-8"
@@ -2346,8 +2405,11 @@ def test_unusable_front_matter_fails_build_and_validate(
 
     out, _err = _run_failing(capsys, "validate")
     assert [line for line in out.splitlines() if "[E0" in line] == [
-        f"blog/a.md:2 [E001] : {message}"
+        f"blog/a.md:2 [E001] {message}"
     ]
+    (error,) = _failed_validation(capsys)["errors"]
+    field, _separator, field_message = message.partition(": ")
+    assert (error["field"], error["message"]) == (field, field_message)
 
 
 @pytest.mark.parametrize(
@@ -2402,7 +2464,7 @@ def test_validate_reports_each_dateless_page_with_its_file(
     )
     out, _err = _run_failing(capsys, "validate")
     assert [line for line in out.splitlines() if "[E0" in line] == [
-        "blog/c.md:2 [E001] : date: '12/24/2026' is not a calendar date (fix: use YYYY-MM-DD)",
+        "blog/c.md:2 [E001] date: '12/24/2026' is not a calendar date (fix: use YYYY-MM-DD)",
         f"blog/a.md [E002] url: {_DATELESS_MESSAGE}",
         f"blog/b.md [E002] url: {_DATELESS_MESSAGE}",
     ]
@@ -3165,7 +3227,7 @@ def test_validate_checks_links_once_metadata_and_urls_are_valid(
 
     (tmp_path / "content" / "blog" / "a.md").write_text("A.\n", encoding="utf-8")
     payload = _failed_validation(capsys)
-    assert [(e["code"], e["file"], e["line"]) for e in payload["errors"]] == [
+    assert [(error["code"], error["file"], error["line"]) for error in payload["errors"]] == [
         ("E004", "index.md", 7)
     ]
     assert "note" not in payload
@@ -3178,7 +3240,7 @@ def test_validate_checks_and_counts_drafts(
     _enter_site(tmp_path, monkeypatch, {"content/wip.md": "---\ndraft: true\n---\n[x](gone.md)\n"})
     payload = _failed_validation(capsys)
     assert payload["files_checked"] == 2
-    assert [(e["code"], e["file"]) for e in payload["errors"]] == [("E004", "wip.md")]
+    assert [(error["code"], error["file"]) for error in payload["errors"]] == [("E004", "wip.md")]
 
 
 def test_validate_overrides_reach_the_render_phase(
@@ -3316,7 +3378,9 @@ def test_validate_and_strict_build_agree_on_a_link_to_a_draft(
     """Both refuse a published page's link to a draft; ``--include-drafts`` resolves it."""
     _site_with_draft_links(tmp_path, monkeypatch)
     errors = _failed_validation(capsys)["errors"]
-    assert [(e["code"], e["file"], e["line"]) for e in errors] == [("E004", "index.md", 1)]
+    assert [(error["code"], error["file"], error["line"]) for error in errors] == [
+        ("E004", "index.md", 1)
+    ]
     _out, err = _run_failing(capsys, "build", "--strict")
     assert "error [build_error] index.md: " in err
 
@@ -3606,7 +3670,7 @@ def test_failed_build_lists_every_page_error_in_json(
 
     errors = payload["errors"]
     assert [error["file"] for error in errors] == ["alpha.md", "beta.md"]
-    assert [f"error [build_error] {e['file']}: {e['message']}" for e in errors] == (
+    assert [f"error [build_error] {error['file']}: {error['message']}" for error in errors] == (
         stderr.splitlines()
     )
     assert payload["code"] == "build_error"

@@ -547,12 +547,24 @@ def test_unknown_key_at_any_depth_names_its_path_and_a_fix(
     assert "bartleby.yml" in str(excinfo.value)
 
 
-def test_mapping_under_a_string_key_is_refused(tmp_path: Path) -> None:
-    """A mapping where text belongs is an error, not the text of the mapping."""
-    body = "site:\n  title: {bogus: 1}\n  url: https://example.com\n"
+@pytest.mark.parametrize(
+    ("body", "key_path"),
+    [
+        ("site:\n  title: {bogus: 1}\n  url: https://example.com\n", "site.title"),
+        ("site:\n  title: [a]\n  url: https://example.com\n", "site.title"),
+        ("site:\n  title: true\n  url: https://example.com\n", "site.title"),
+        (_BASE_CONFIG + "output_dir: [a]\n", "output_dir"),
+        (_BASE_CONFIG + "output_dir: true\n", "output_dir"),
+    ],
+    ids=["mapping", "list", "bool", "output-dir-list", "output-dir-bool"],
+)
+def test_mapping_list_or_bool_under_a_string_key_is_refused(
+    tmp_path: Path, body: str, key_path: str
+) -> None:
+    """A mapping, list, or boolean where text belongs is an error, not the value's repr."""
     with pytest.raises(ConfigError) as excinfo:
         load_config(_write_config(tmp_path, body))
-    assert excinfo.value.key_path == "site.title"
+    assert excinfo.value.key_path == key_path
     assert excinfo.value.message == "must be a string"
     assert "quote the value" in (excinfo.value.hint or "")
 

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import json
 import logging
 import os
@@ -97,13 +98,35 @@ class ServeBindError(OSError):
     :ivar host: The host the bind was attempted on.
     :ivar port: The port the bind was attempted on.
     :ivar reason: The operating system's reason, such as ``Address already in use``.
+    :ivar bad_host: Whether the host and not the port failed: any failure but one of
+        :data:`_PORT_ERRNOS`, such as a host with no address, none of this machine's
+        (``EADDRNOTAVAIL``), or a link-local one with no scope id (``EINVAL``).
+    :ivar port_denied: Whether this user may not bind the port (``EACCES``, a port
+        below 1024 for most users), which can be a free one.
     """
 
-    def __init__(self, host: str, port: int, reason: str) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        reason: str,
+        *,
+        bad_host: bool = False,
+        port_denied: bool = False,
+    ) -> None:
         super().__init__(f"cannot bind {host}:{port} ({reason})")
         self.host = host
         self.port = port
         self.reason = reason
+        self.bad_host = bad_host
+        self.port_denied = port_denied
+
+
+_PORT_ERRNOS: frozenset[int] = frozenset({errno.EADDRINUSE, errno.EACCES})
+"""The bind errnos that mean the port failed: busy, or not this user's to bind.
+
+Every other bind failure is the host's, so the hint names ``--host``.
+"""
 
 
 _CONTENT_PREFIXES: tuple[str, ...] = ("content/",)
@@ -462,15 +485,25 @@ def _bind(host: str, port: int) -> socket.socket:
     An IPv4 address is preferred when the host has both, so ``localhost`` keeps
     binding ``127.0.0.1``; a host with only an IPv6 address (``::1``) binds that.
 
-    :raises ServeBindError: When the host does not resolve or the port is busy.
+    :raises ServeBindError: When the host does not resolve or cannot be bound, or the
+        port is busy or not this user's to bind.
     """
     try:
         resolved = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-        families = [family for family, *_rest in resolved]
-        family = socket.AF_INET if socket.AF_INET in families else families[0]
+    except socket.gaierror as exc:
+        raise ServeBindError(host, port, exc.strerror or str(exc), bad_host=True) from exc
+    families = [family for family, *_rest in resolved]
+    family = socket.AF_INET if socket.AF_INET in families else families[0]
+    try:
         return socket.create_server((host, port), family=family)
     except OSError as exc:
-        raise ServeBindError(host, port, exc.strerror or str(exc)) from exc
+        raise ServeBindError(
+            host,
+            port,
+            exc.strerror or str(exc),
+            bad_host=exc.errno not in _PORT_ERRNOS,
+            port_denied=exc.errno == errno.EACCES,
+        ) from exc
 
 
 class DevServer:

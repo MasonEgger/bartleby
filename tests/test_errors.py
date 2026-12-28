@@ -61,7 +61,7 @@ _FAILURES: dict[str, tuple[str, dict[str, str], tuple[str, ...]]] = {
     "author": ("author_error", {".authors.yml": "authors: {me: {}}\n"}, ("build",)),
     "content": ("content_error", {_PAGE: "---\ntitle: [\n---\n"}, ("build",)),
     "theme": ("theme_error", {"bartleby.yml": f"{_SITE}theme: {{name: nope}}\n"}, ("build",)),
-    "theme-path": ("theme_error", {"bartleby.yml": f"{_SITE}theme: {{path: no}}\n"}, ("build",)),
+    "theme-path": ("theme_error", {"bartleby.yml": f"{_SITE}theme: {{path: nope}}\n"}, ("build",)),
     "theme-compile": (
         "theme_compile_error",
         {"templates/a.html": ""},
@@ -224,6 +224,53 @@ _FAILURES: dict[str, tuple[str, dict[str, str], tuple[str, ...]]] = {
         ("build",),
     ),
     "output-dir": ("config_error", {"bartleby.yml": f"{_SITE}output_dir: content\n"}, ("build",)),
+    "port-range": (
+        "config_error",
+        {"bartleby.yml": f"{_SITE}dev_server: {{port: 70000}}\n"},
+        ("serve",),
+    ),
+    "port-range-set-flag": ("config_error", {}, ("serve", "--set", "dev_server.port=70000")),
+    "port-range-config-set": ("config_error", {}, ("config", "set", "dev_server.port", "70000")),
+    "per-page-zero": (
+        "config_error",
+        {
+            "bartleby.yml": f"{_SITE}content_types: {{blog: {{path: blog, "
+            "pagination: {enabled: true, per_page: 0}}}\n",
+            "content/blog/a.md": "A.\n",
+        },
+        ("build",),
+    ),
+    "per-page-negative": (
+        "config_error",
+        {
+            "bartleby.yml": f"{_SITE}content_types: {{blog: {{path: blog, "
+            "pagination: {enabled: true, per_page: -1}}}\n",
+            "content/blog/a.md": "A.\n",
+        },
+        ("build",),
+    ),
+    "feed-limit": (
+        "config_error",
+        {"bartleby.yml": "site: {title: T, url: https://example.com, feed: {limit: -1}}\n"},
+        ("build",),
+    ),
+    "url-is-home-file": (
+        "build_error",
+        {"content/a.md": "---\nurl: /index.html\n---\n"},
+        ("build",),
+    ),
+    "url-is-llms-file": (
+        "build_error",
+        {"content/a.md": "---\nurl: /llms.txt\n---\n"},
+        ("build",),
+    ),
+    "url-is-sitemap": (
+        "build_error",
+        {"content/a.md": "---\nurl: /sitemap.xml\n---\n"},
+        ("build",),
+    ),
+    "export-missing-dir": ("usage_error", {}, ("export", "--file", "nope/out.jsonl")),
+    "export-directory": ("usage_error", {}, ("export", "--file", "content")),
     "usage-type": (
         "usage_error",
         {"bartleby.yml": _BLOG},

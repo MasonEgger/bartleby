@@ -71,3 +71,45 @@
   Answer: Mason raised no objection to the bullet and left the call to Claude. Choice made: add the bullet (a config key, a front matter value, a nav target, or an output URL that Bartleby cannot use as written is an error or a warning that names it), add no Invariants, and leave Available tooling unchanged.
 - D-0027 (2026-12-26): validate will report a page whose body fails to render, and its codes stop at E004. Which code does a render failure get?
   Answer: A fifth code, E005, for a render failure (an unknown shortcode, a shortcode error).
+- D-0028 (2026-12-28): What does the next item build?
+  Answer: One Upcoming item named `decided fixes`, holding the five Known gaps whose fix Mason chose on 2026-12-28, plus a record that refusing a non-UTF-8 path argument stays as built.
+- D-0029 (2026-12-28): A co-located index.html beside a page, or static/<url>/index.html, replaces the rendered page with no message. Keep it, warn, or fail like a URL collision?
+  Answer: Warn. The static file still wins, and the build logs one warning that names both files.
+- D-0030 (2026-12-28): spec.md does not say what draft: true on a listing intro means. Does it hide the intro, or have no effect?
+  Answer: Draft hides the intro. It is left out unless drafts are included, and the build no longer fails on it.
+- D-0031 (2026-12-28): A print() in a hook lands on stdout ahead of the JSON object under --output json. Send hook stdout to stderr, or document that hooks must not print?
+  Answer: Send hook stdout to stderr while hooks run, so --output json stays one object.
+- D-0032 (2026-12-28): A request during the output swap gets a 404, which makes the path-theme rebuild test fail at random. Hold requests during the swap, or accept the window?
+  Answer: Accept the window. The server stays as it is, and the test polls through the 404.
+- D-0033 (2026-12-28): validate checks metadata and template: before any hook runs, so a field a hook supplies is E001 or E003 while build and render pass. Check after hooks, or keep it and document it?
+  Answer: Check after hooks, so validate agrees with build and render.
+- D-0034 (2026-12-28): A path argument whose name is not valid UTF-8 (--config, export --file, theme eject --to) is refused with a usage error, and --config under such a directory built before. Keep the refusal or restore it?
+  Answer: Keep the refusal.
+- D-0035 (2026-12-28): Which Goals entries and rules does the drift check cover for decided fixes?
+  Answer: URLs and Assets, Taxonomies and Listings, Plugins and Hooks, Dev Server, CLI and Errors, and Build Pipeline, plus four rules: nothing dropped or overwritten in silence, results on stdout, --output json as the contract, and published decided in one place.
+- D-0036 (2026-12-28): A static/ file at a generated path (sitemap.xml, llms.txt, feed.xml, schema.json, a Markdown variant, the search index) is replaced by the generated file with no message, and static/404.html replaces the rendered 404 with no message. Fold into decided fixes, record a Known gap, or narrow the rule?
+  Answer: Fold into decided fixes. Whenever a static file and a file the build writes land on the same path, one warning names both files and says which won; static/robots.txt stays the documented override with no warning.
+- D-0037 (2026-12-28): A front matter slug on a page whose content type has neither url_base nor url_format is ignored with no message. Warn, record a Known gap, make slug work, or narrow the rule?
+  Answer: Make slug work. On the path-based default, slug replaces the last path segment of the page's URL.
+- D-0038 (2026-12-28): A directory holds a listing intro, one post, and an image, and the build fails because the intro counts as a second page. Who owns the image?
+  Answer: The listing owns it. A file beside a listing intro is copied to the listing's URL, and an intro in a directory never causes the shared-directory failure, draft or not.
+- D-0039 (2026-12-28): Mason described three page states: live (no key), draft (draft: true), and hidden (hidden: true, a live path that is in no nav). Bartleby has no hidden key. Does it join decided fixes, and how far does hidden reach?
+  Answer: It joins, since Hugo's `build: list: never` is a reference for it. hidden defaults to false; a hidden page is rendered at its URL and left off every list, like Hugo: the nav, listings and taxonomy pages, feeds, the sitemap, search, llms.txt, and content-index.json.
+- D-0040 (2026-12-28): The listing code tests page.draft itself, outside the one shared place the rule names. Fix it in this item, record a Known gap, or reword the rule?
+  Answer: Mason answered with the hidden design and did not pick. Choice made: fix it in this item, because draft and hidden need one shared decision for what is built and what is listed, and listings call it like every other feature.
+- D-0041 (2026-12-28): With no url_base or url_format, which pages does a front matter slug apply to?
+  Answer: Every page. slug replaces the last path segment of the URL for any page, in a content type or not, and for an index.md it replaces the directory name.
+- D-0042 (2026-12-28): Does the hook stdout redirect apply only under --output json, or always?
+  Answer: Always. While a hook runs or a hook file is imported, what it prints goes to stderr in every output mode.
+- D-0043 (2026-12-28): How do content list, content get, and export treat a hidden page?
+  Answer: Listed and marked. content list and content get show a hidden page with `hidden: true`, and export leaves it out, matching content-index.json.
+- D-0044 (2026-12-28): Do the smaller hidden rules stand (a hidden page keeps its Markdown variant and JSON-LD, adds no taxonomy terms, gets no previous or next links, is not a lint orphan finding, links to it resolve, an explicit nav entry naming it is left out with a warning, and hidden on a listing intro has no effect and logs a warning)?
+  Answer: All stand.
+- D-0045 (2026-12-28): Where do the neighbors of decided fixes go: a noindex robots meta tag on hidden pages, a per-content-type hidden default, scheduled publishing by date, redirects or aliases for a page whose slug moved its URL, and --strict failing on the new warnings?
+  Answer: Defer all five.
+- D-0046 (2026-12-28): Do Available tooling and Invariants change for decided fixes?
+  Answer: No. The validator consults python:python for code and tests and the three content-design skills for docs pages, no MCP applies, and no Invariant is added.
+- D-0047 (2026-12-28): The spec says render --format metadata prints the parsed front matter, and the code prints only title, date, description, and authors. Which side is right?
+  Answer: The code is wrong; fix it in decided fixes. The metadata that render prints holds every front matter key.
+- D-0048 (2026-12-28): The spec says a nav entry that links to a disabled content type logs a warning, and the code warns only when the type's name equals its path. Which side is right?
+  Answer: The code is wrong; record a Known gap for the remaining gaps plan.

@@ -9,6 +9,12 @@ from typing import TYPE_CHECKING
 
 from bartleby.cli import main
 from bartleby.server import RELOAD_WS_PATH, DevServer
+from tests.acceptance_helpers import (
+    gating_mismatches,
+    missing_features,
+    parse_page,
+    site_off_site_requests,
+)
 from tests.server_helpers import start_running_server, stop_running_server
 
 if TYPE_CHECKING:
@@ -218,3 +224,28 @@ def test_scaffold_build_and_serve_compose_output_dir_draft_and_quoted_title(
 
     assert (output_dir / "index.html").exists()
     assert RELOAD_WS_PATH in served_index
+
+
+def test_scaffold_tour_shows_every_feature_loads_only_what_it_uses_and_lints_clean(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The reference-feature claims, end to end through the CLI a user runs.
+
+    The tour renders every reference feature, each page loads a bundled asset only when
+    its content uses it, nothing fetches another host but the tour's own embeds, and
+    ``bartleby lint`` finds nothing.
+    """
+    monkeypatch.chdir(tmp_path)
+    main(["new", "site", "mysite", "--quiet"])
+    monkeypatch.chdir(tmp_path / "mysite")
+    main(["build", "--quiet"])
+    site = tmp_path / "mysite" / "site"
+
+    assert missing_features(parse_page(site / "tour" / "index.html")) == []
+    assert gating_mismatches(site) == []
+    assert site_off_site_requests(site) == {}
+
+    capsys.readouterr()
+    main(["lint", "--output", "json"])
+    payload = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert payload["issues"] == []

@@ -6,26 +6,35 @@ from __future__ import annotations
 import argparse
 import asyncio
 import datetime
+import difflib
+import html
 import json
 import logging
 import os
+import re
 import shlex
 import shutil
 import sys
-from pathlib import Path
+import traceback
+from pathlib import Path, PurePosixPath
 from string import Template
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
-from jinja2 import TemplateNotFound
+from jinja2 import TemplateError, TemplateNotFound
 from slugify import slugify
 
 from bartleby.agent_surface import AgentSurfaceError
 from bartleby.authors import AuthorError, load_authors
 from bartleby.build import (
+    LABELED_ERRORS,
     BuildError,
+    PageError,
+    UrlCollisionError,
+    assign_urls,
     async_build,
     build_dry_run,
     calculate_readtime,
+    collect_warnings,
     format_page_error,
     render_content,
 )
@@ -38,21 +47,28 @@ from bartleby.config import (
 )
 from bartleby.config_edit import append_to_list, render_full_config, set_key, write_config_text
 from bartleby.config_schema import CONFIG_SCHEMA, override_value
-from bartleby.content import ContentError, discover_content
+from bartleby.content import (
+    ContentError,
+    discover_content,
+    front_matter_key_line,
+    listing_intro_source,
+    parse_front_matter,
+    source_line,
+)
 from bartleby.content_query import (
     ContentGet,
     ContentList,
     ContentQueryError,
     get_content,
     list_content,
+    normalise_source_path,
 )
 from bartleby.content_shapes import CONTENT_SHAPES
-from bartleby.crossrefs import resolve_page_crossrefs
-from bartleby.errors import format_error
+from bartleby.errors import describe_value_error, format_error
 from bartleby.export import export_content
 from bartleby.linting import RULES, RULES_BY_ID, lint_site
-from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
-from bartleby.metadata import validate_all_metadata
+from bartleby.metadata import validate_all_metadata, validate_standard_fields
+from bartleby.navigation import content_type_dirs, nav_lists_source
 from bartleby.output import (
     BuildOutput,
     ConfigGetOutput,
@@ -66,6 +82,7 @@ from bartleby.output import (
     GenerateSkillOutput,
     LintOutput,
     LintRulesOutput,
+    NewPageOutput,
     NewPostOutput,
     NewSiteOutput,
     RawOutput,
@@ -76,13 +93,13 @@ from bartleby.output import (
     Warning,
     render,
 )
+from bartleby.plugins import PluginError
 from bartleby.schema_introspection import (
     SchemaError,
     derive_authors_schema,
     derive_content_type_schema,
     derive_taxonomies_schema,
 )
-from bartleby.shortcodes import ShortcodeError, process_shortcodes
 from bartleby.skills import generate_skills
 from bartleby.theme_compile import ThemeCompileError, ThemeCompileResult, compile_theme_css
 from bartleby.theme_loader import (
@@ -93,7 +110,6 @@ from bartleby.theme_loader import (
     inspect_chain,
     select_theme,
 )
-from bartleby.urls import generate_all_urls
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -104,7 +120,7 @@ if TYPE_CHECKING:
 
 # Stable, machine-recognizable error codes per failure type. These strings are
 # part of the CLI error contract (text and JSON output) and must not change
-# without a versioning bump.
+# without a versioning bump. The keys are the types in LABELED_ERRORS.
 _ERROR_CODES: dict[type[Exception], str] = {
     BuildError: "build_error",
     ConfigError: "config_error",
@@ -113,11 +129,12 @@ _ERROR_CODES: dict[type[Exception], str] = {
     ThemeError: "theme_error",
     ContentError: "content_error",
     AgentSurfaceError: "agent_surface_error",
+    PluginError: "plugin_error",
 }
 
-# The author-facing error types the CLI reports without a traceback. The dev
-# server catches the same tuple so a bad edit mid-serve is reported, not fatal.
-LABELED_ERRORS: tuple[type[Exception], ...] = tuple(_ERROR_CODES)
+# The code of an exception outside every labeled type, and where to report one.
+_INTERNAL_ERROR_CODE = "internal_error"
+_ISSUES_URL = "https://github.com/MasonEgger/bartleby/issues"
 
 
 class UsageError(Exception):
@@ -132,32 +149,121 @@ class UsageError(Exception):
         self.code = code
 
 
+class ArgumentUsageError(UsageError):
+    """A command line that argparse refused.
+
+    :ivar parser: The parser that refused it, whose usage block text mode prints.
+    """
+
+    def __init__(self, message: str, parser: argparse.ArgumentParser) -> None:
+        super().__init__(message)
+        self.parser = parser
+
+
+class _CommandParser(argparse.ArgumentParser):
+    """An argument parser that raises its errors, so ``main`` can print them as JSON.
+
+    argparse builds each subparser with its parent's class, so one top-level parser of
+    this class covers every subcommand.
+    """
+
+    def error(self, message: str) -> NoReturn:
+        """Raise ``message`` instead of printing it and exiting.
+
+        :raises ArgumentUsageError: Always.
+        """
+        raise ArgumentUsageError(message, self)
+
+
+def _requested_format(arguments: list[str]) -> str:
+    """Read ``--output`` from a command line that has not been parsed.
+
+    An argument error has no parsed namespace to read the format from. This follows
+    argparse: the last value wins, ``--output=json`` and an abbreviation such as ``--out``
+    count, and nothing after ``--`` is a flag.
+
+    :param arguments: The command line, without the program name.
+    :returns: ``"json"`` or ``"text"``; ``"text"`` when no valid format was given.
+    """
+    fmt = "text"
+    for index, argument in enumerate(arguments):
+        if argument == "--":
+            break
+        flag, separator, value = argument.partition("=")
+        if len(flag) <= len("--") or not "--output".startswith(flag):
+            continue
+        if not separator:
+            value = next(iter(arguments[index + 1 :]), "")
+        if value in ("text", "json"):
+            fmt = value
+    return fmt
+
+
 def main(argv: list[str] | None = None) -> None:
     """Top-level CLI entry point."""
+    arguments = sys.argv[1:] if argv is None else argv
     parser = _build_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(arguments)
+    except ArgumentUsageError as exc:
+        if _requested_format(arguments) == "json":
+            _emit_error(ErrorOutput(message=str(exc), code=exc.code, usage=True), "json")
+        argparse.ArgumentParser.error(exc.parser, str(exc))
     _configure_logging(
         quiet=getattr(args, "quiet", False), verbose=getattr(args, "verbose", False)
     )
     handler = getattr(args, "_handler", None)
+    fmt: str = args.output
     if handler is None:
+        if fmt == "json":
+            parser.print_help(sys.stderr)
+            command = "bartleby" if args.command is None else f"bartleby {args.command}"
+            message = format_error(
+                f"{command} needs a command", hint=f"run `{command} --help` to list them"
+            )
+            _emit_error(ErrorOutput(message=message, code="usage_error"), fmt)
         parser.print_help()
         raise SystemExit(1)
-    fmt: str = getattr(args, "output", "text")
     try:
+        # A byte that is not UTF-8 arrives as a lone surrogate, which no file written here
+        # can hold. One check on the whole command line covers every command.
+        for argument in arguments:
+            if argument.encode("utf-8", errors="replace").decode("utf-8") != argument:
+                raise UsageError(
+                    format_error(
+                        f"{argument!r} is not valid UTF-8 text",
+                        hint="retype it as UTF-8, or rename the file or directory it names",
+                    )
+                )
         result = handler(args)
+        if result is not None:
+            _emit_result(result, fmt, quiet=getattr(args, "quiet", False))
     except UsageError as exc:
         _emit_error(ErrorOutput(message=str(exc), code=exc.code, usage=True), fmt)
     except LABELED_ERRORS as exc:
         _report_error(exc, fmt)
-    else:
-        if result is not None:
-            _emit_result(result, fmt, quiet=getattr(args, "quiet", False))
+    except Exception as exc:
+        if os.environ.get("BARTLEBY_DEBUG"):
+            raise
+        message = format_error(
+            f"{type(exc).__name__}: {exc}",
+            hint="this is a bug in Bartleby, unless your own files, permissions, or network "
+            f"caused it; report it with the traceback at {_ISSUES_URL}",
+        )
+        _emit_error_with_traceback(
+            exc, ErrorOutput(message=message, code=_INTERNAL_ERROR_CODE), fmt
+        )
 
 
 # Results that only confirm a command ran. ``--quiet`` drops their text form; every
 # other result (a report, a query payload, a failure) is the command's product.
-_STATUS_RESULTS = (BuildOutput, NewSiteOutput, NewPostOutput, GenerateSkillOutput)
+_STATUS_RESULTS = (
+    BuildOutput,
+    NewSiteOutput,
+    NewPostOutput,
+    NewPageOutput,
+    GenerateSkillOutput,
+)
 
 
 def _emit_result(result: Result, fmt: str, *, quiet: bool = False) -> None:
@@ -177,7 +283,7 @@ def _emit_result(result: Result, fmt: str, *, quiet: bool = False) -> None:
         raise SystemExit(result.exit_code)
 
 
-def _emit_error(error: ErrorOutput, fmt: str) -> None:
+def _emit_error(error: ErrorOutput, fmt: str) -> NoReturn:
     """Surface an error: JSON object on stdout, or clean text on stderr; then exit."""
     if fmt == "json":
         print(render(error, fmt))
@@ -186,64 +292,86 @@ def _emit_error(error: ErrorOutput, fmt: str) -> None:
     raise SystemExit(error.exit_code)
 
 
+def _emit_error_with_traceback(exc: Exception, error: ErrorOutput, fmt: str) -> NoReturn:
+    """Surface a failure in code, a hook's or Bartleby's own, and exit.
+
+    Stderr gets the labeled line and then the full traceback in both formats; JSON mode
+    also prints the error object on stdout.
+    """
+    print(render(error, "text"), file=sys.stderr)
+    traceback.print_exception(exc)
+    if fmt == "json":
+        print(render(error, fmt))
+    raise SystemExit(error.exit_code)
+
+
+# Names the CLI's own log handler, so a repeat ``main()`` call finds it again.
+_STDERR_HANDLER = "bartleby-cli-stderr"
+
+
 def _configure_logging(*, quiet: bool = False, verbose: bool = False) -> None:
     """Route the ``bartleby`` logger's non-essential output to stderr.
 
     Build results stay on stdout (printed directly); warnings such as broken
     cross-references go through ``logging`` to stderr. ``--verbose`` or
     ``BARTLEBY_DEBUG`` lowers the threshold to ``DEBUG``; ``--quiet`` raises it to
-    ``ERROR`` so only failures reach stderr.
+    ``ERROR`` so only failures reach stderr. The ``--quiet`` threshold sits on the stderr
+    handler and not on the logger, so a build still collects the warnings its JSON carries.
 
     The handler is attached once; repeat ``main()`` calls (e.g. in tests) do not
     stack duplicate handlers.
     """
     logger = logging.getLogger("bartleby")
-    if verbose or os.environ.get("BARTLEBY_DEBUG"):
-        level = logging.DEBUG
-    elif quiet:
-        level = logging.ERROR
-    else:
-        level = logging.INFO
-    logger.setLevel(level)
-    if not logger.handlers:
+    debug = verbose or bool(os.environ.get("BARTLEBY_DEBUG"))
+    logger.setLevel(logging.DEBUG if debug else logging.INFO)
+
+    handler = next((item for item in logger.handlers if item.name == _STDERR_HANDLER), None)
+    if handler is None:
         handler = logging.StreamHandler(sys.stderr)
+        handler.name = _STDERR_HANDLER
         handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
         logger.addHandler(handler)
+    handler.setLevel(logging.ERROR if quiet and not debug else logging.NOTSET)
 
 
 def _report_error(exc: Exception, fmt: str) -> None:
-    """Surface a build/config/author/content failure in the requested format and exit 1.
+    """Surface a labeled failure in the requested format and exit 1.
 
     Honors ``BARTLEBY_DEBUG``: when set to a truthy value, the exception is
     re-raised so Python prints the full traceback for development. In text mode
     each collected page error prints to stderr; in JSON mode a single error
-    object (carrying the first offending file) prints to stdout.
+    object (carrying the first page error, and every one under ``errors``) prints
+    to stdout. A hook failure also prints its traceback.
 
-    :param exc: The build/config/author/content failure to surface.
+    :param exc: The failure to surface, one of :data:`bartleby.build.LABELED_ERRORS`.
     :param fmt: ``"text"`` or ``"json"``.
     :raises SystemExit: Always, with code 1, in non-debug mode.
     """
     if os.environ.get("BARTLEBY_DEBUG"):
         raise exc
-    code = _ERROR_CODES[type(exc)]
+    # A hook may raise its own subclass of a labeled type.
+    code = next(code for kind, code in _ERROR_CODES.items() if isinstance(exc, kind))
     if isinstance(exc, BuildError):
         if fmt == "json":
             first = exc.errors[0]
-            error = ErrorOutput(message=first.message, code=code, file=first.file_path)
-            print(render(error, fmt))
-        else:
-            for page_error in exc.errors:
-                print(f"error [{code}] {format_page_error(page_error)}", file=sys.stderr)
+            _emit_error(
+                ErrorOutput(
+                    message=first.message, code=code, file=first.file_path, errors=exc.errors
+                ),
+                fmt,
+            )
+        for page_error in exc.errors:
+            print(f"error [{code}] {format_page_error(page_error)}", file=sys.stderr)
     elif isinstance(exc, ContentError):
         _emit_error(ErrorOutput(message=str(exc), code=code, file=exc.source_path), fmt)
-        return
+    elif isinstance(exc, PluginError):
+        _emit_error_with_traceback(exc, ErrorOutput(message=str(exc), code=code), fmt)
     else:
         _emit_error(ErrorOutput(message=str(exc), code=code), fmt)
-        return
     raise SystemExit(1)
 
 
-def _global_flags(*, on_subcommand: bool = False) -> argparse.ArgumentParser:
+def _global_flags(*, on_subcommand: bool = False) -> _CommandParser:
     """A parent parser carrying the global flags shared by every subcommand.
 
     The top-level parser attaches the copy that holds the real defaults. Each
@@ -260,7 +388,7 @@ def _global_flags(*, on_subcommand: bool = False) -> argparse.ArgumentParser:
     }
     if on_subcommand:
         defaults = dict.fromkeys(defaults, argparse.SUPPRESS)
-    parent = argparse.ArgumentParser(add_help=False)
+    parent = _CommandParser(add_help=False)
     parent.add_argument(
         "--output",
         choices=("text", "json"),
@@ -322,7 +450,7 @@ def _config_overrides(args: argparse.Namespace) -> list[str]:
 
 def _build_parser() -> argparse.ArgumentParser:
     """Construct the argparse tree for every ``bartleby`` subcommand."""
-    parser = argparse.ArgumentParser(
+    parser = _CommandParser(
         prog="bartleby",
         description="Bartleby static site generator",
         parents=[_global_flags()],
@@ -352,9 +480,23 @@ def _build_parser() -> argparse.ArgumentParser:
     new_post.add_argument("--type", default="blog", help="Content type (default: blog)")
     new_post.set_defaults(_handler=_cmd_new_post)
 
+    new_page = new_sub.add_parser(
+        "page",
+        help="Create a page under content/ and link it from nav (safe to rerun)",
+        parents=[flags],
+    )
+    new_page.add_argument("title", help="Page title (used as front matter and slug source)")
+    new_page.add_argument(
+        "--dir",
+        type=_content_subdir,
+        default=PurePosixPath(),
+        help="Directory under content/ to write the page in (default: content/ itself)",
+    )
+    new_page.set_defaults(_handler=_cmd_new_page)
+
     build_parser = subparsers.add_parser("build", help="Render the site", parents=[flags])
     build_parser.add_argument(
-        "--strict", action="store_true", help="Fail on cross-reference and validation errors"
+        "--strict", action="store_true", help="Fail the build on unresolved cross-references"
     )
     build_parser.add_argument("--include-drafts", action="store_true", help="Include drafts")
     build_parser.add_argument(
@@ -367,7 +509,7 @@ def _build_parser() -> argparse.ArgumentParser:
     build_parser.set_defaults(_handler=_cmd_build)
 
     validate_parser = subparsers.add_parser(
-        "validate", help="Validate config + metadata", parents=[flags]
+        "validate", help="Check the config and every page without writing output", parents=[flags]
     )
     _add_set_flag(validate_parser)
     _add_base_url_flag(validate_parser)
@@ -386,7 +528,8 @@ def _build_parser() -> argparse.ArgumentParser:
     serve_parser.add_argument(
         "--events",
         action="store_true",
-        help="Emit structured JSON events (one object per line) for changes and rebuilds",
+        help="Print one JSON object per line for the start, each change, and each rebuild, "
+        "as --output json does",
     )
     _add_set_flag(serve_parser)
     _add_base_url_flag(serve_parser)
@@ -425,7 +568,7 @@ def _build_parser() -> argparse.ArgumentParser:
     content_get.set_defaults(_handler=_cmd_content_get)
 
     render_parser = subparsers.add_parser(
-        "render", help="Render a single content file for fast feedback", parents=[flags]
+        "render", help="Print one page's body as the build renders it", parents=[flags]
     )
     render_parser.add_argument("path", help="Source path of the page to render")
     render_parser.add_argument(
@@ -619,15 +762,49 @@ def _instance_name(value: str) -> str:
     return value
 
 
-def _unknown_content_type(name: str, config: BartlebyConfig) -> UsageError:
-    """Build the usage error for a ``--type`` that bartleby.yml does not define."""
-    defined = ", ".join(config.content_types) or "none defined"
-    return UsageError(
-        format_error(
-            f"unknown content type {name!r}",
-            hint=f"use one of the content types in bartleby.yml ({defined})",
+def _content_subdir(value: str) -> PurePosixPath:
+    """Argparse type for ``new page --dir``: a relative path that stays inside ``content/``."""
+    subdir = PurePosixPath(value)
+    if subdir.is_absolute() or ".." in subdir.parts:
+        raise argparse.ArgumentTypeError(
+            f"--dir {value!r} leaves content/ (use a relative path such as guides or guides/setup)"
         )
-    )
+    return subdir
+
+
+def _unknown_content_type(
+    name: str, config: BartlebyConfig, *, other_targets: Sequence[str] = ()
+) -> UsageError:
+    """Build the usage error for a content type that bartleby.yml does not define.
+
+    :param name: The name as typed.
+    :param config: The loaded site configuration, whose content types the hint lists.
+    :param other_targets: Names the command accepts besides a content type.
+    """
+    if config.content_types:
+        hint = f"use one of the content types in bartleby.yml ({', '.join(config.content_types)})"
+    else:
+        hint = "bartleby.yml defines no content types; run `bartleby enable blog blog` to add one"
+    if other_targets:
+        hint += f", or use {' or '.join(other_targets)}"
+    return UsageError(format_error(f"unknown content type {name!r}", hint=hint))
+
+
+def _missing_page(path: str, pages: list[Page]) -> UsageError:
+    """Build the usage error for a page path that names no page.
+
+    :param path: The path as typed.
+    :param pages: Every page the command could have returned, drafts included.
+    """
+    sources = [page.source_path.as_posix() for page in pages]
+    listing = "run `bartleby content list` for every published path"
+    if not sources:
+        hint = "add a Markdown file under content/"
+    elif close := difflib.get_close_matches(normalise_source_path(path), sources, n=1):
+        hint = f"did you mean {close[0]!r}? {listing}"
+    else:
+        hint = f"{listing}; one page here is {sources[0]!r}"
+    return UsageError(format_error(f"no content page at {path!r}", hint=hint))
 
 
 # The starter files `new site` copies, laid out as they land in the new project.
@@ -695,6 +872,23 @@ def _nav_links_to(entries: Sequence[object], target: str) -> bool:
     return False
 
 
+# What JSON leaves raw in a string but YAML rejects (DEL, C1 controls, U+FFFE, U+FFFF) or
+# folds to a space as a line break (U+0085, U+2028, U+2029).
+_YAML_UNSAFE = re.compile(r"[\x7f-\x9f\u2028\u2029\ufffe\uffff]")
+
+
+def _yaml_quoted(text: str) -> str:
+    """Return ``text`` as a double-quoted YAML scalar that reads back as the same text.
+
+    A JSON string is a valid double-quoted YAML scalar once the characters YAML does
+    not take raw are escaped. Accents and emoji stay readable.
+
+    :param text: The title or site name to quote.
+    """
+    quoted = json.dumps(text, ensure_ascii=False)
+    return _YAML_UNSAFE.sub(lambda match: f"\\u{ord(match[0]):04x}", quoted)
+
+
 def _cmd_new_site(args: argparse.Namespace) -> NewSiteOutput:
     """Scaffold a docs-shaped project under ``./{args.name}/`` from the files in ``scaffold/``.
 
@@ -711,13 +905,17 @@ def _cmd_new_site(args: argparse.Namespace) -> NewSiteOutput:
             )
         )
 
-    target.mkdir(parents=True)
-    # A JSON string is a valid double-quoted YAML scalar, so a quote or a backslash in
-    # the name reaches site.title intact. A failure past this point removes the
-    # directory, so a retry does not stop at "already exists".
+    try:
+        target.mkdir(parents=True)
+    except OSError as exc:
+        raise _unwritable_path_error(
+            target, exc, "choose a shorter name, or run it in a directory you can write to"
+        ) from exc
+    # The quoted title carries any name to site.title intact. A failure past this point
+    # removes the directory, so a retry does not stop at "already exists".
     values = {
         "name": name,
-        "title": json.dumps(name, ensure_ascii=False),
+        "title": _yaml_quoted(name),
         "today": datetime.date.today().isoformat(),
     }
     try:
@@ -775,7 +973,6 @@ def _cmd_new_post(args: argparse.Namespace) -> NewPostOutput:
             )
         )
     posts_dir = project_dir / "content" / content_type.path
-    posts_dir.mkdir(parents=True, exist_ok=True)
     slug = slugify(args.title)
     destination = posts_dir / f"{slug}.md"
     if destination.exists():
@@ -785,11 +982,133 @@ def _cmd_new_post(args: argparse.Namespace) -> NewPostOutput:
             )
         )
     today = datetime.date.today().isoformat()
+    title = _yaml_quoted(args.title)
     front_matter = (
-        f'---\ntitle: "{args.title}"\ndate: {today}\ndraft: true\n---\n\nWrite something here.\n'
+        f"---\ntitle: {title}\ndate: {today}\ndraft: true\n---\n\nWrite something here.\n"
     )
-    destination.write_text(front_matter, encoding="utf-8")
+    try:
+        posts_dir.mkdir(parents=True, exist_ok=True)
+        destination.write_text(front_matter, encoding="utf-8")
+    except OSError as exc:
+        raise _unwritable_path_error(
+            destination, exc, f"choose a shorter title, and check that {posts_dir} is writable"
+        ) from exc
     return NewPostOutput(path=str(destination))
+
+
+def _unwritable_path_error(path: Path, exc: OSError, hint: str) -> UsageError:
+    """Build the usage error for a path the user named that cannot be created or written."""
+    return UsageError(format_error(f"cannot write {path}: {exc.strerror or exc}", hint=hint))
+
+
+def _unreadable_page_error(relative_path: str, reason: str) -> UsageError:
+    """Build the usage error for a page path that exists but cannot be read as text."""
+    return UsageError(
+        format_error(
+            f"cannot read the existing page: {reason}",
+            source=relative_path,
+            hint="remove or rename that path, or choose a title with a different slug",
+        )
+    )
+
+
+def _cmd_new_page(args: argparse.Namespace) -> NewPageOutput:
+    """Write ``content/[DIR/]<slug>.md`` and link it from ``nav`` in ``bartleby.yml``.
+
+    The slug comes from the title. A rerun with the same title leaves a page that exists
+    with that title alone (edits included), and ``nav`` gains no second entry; when
+    ``nav`` lost the entry, the rerun appends it again. A directory target in ``nav``
+    (``guides/``) that navigation expands into a section already lists a page under it,
+    so no entry is appended for one; a directory that is or holds a content-type path
+    is a plain listing link, so a page under it gets its own entry. A page that is a
+    listing's intro file gets an entry for the listing (``blog/``). The entry is
+    appended through the comment-preserving ``config_edit`` writer, and only when the
+    site has an explicit ``nav``; without one the navigation is built from the content
+    tree, which picks the page up.
+
+    :raises UsageError: When the title has no slug, the slug names an existing page
+        whose title differs (so two titles would share one file), the existing path
+        cannot be read as UTF-8 text (a directory, for one), or the page cannot be
+        written (a ``--dir`` that names a file, for one).
+    """
+    config_path = _resolve_config_path(args)
+    project_dir = config_path.parent
+    config = load_config(config_path)
+    slug = slugify(args.title)
+    if not slug:
+        raise UsageError(
+            format_error(
+                f"title {args.title!r} has no letters or digits to make a file name from",
+                hint="give the page a title with at least one letter or digit",
+            )
+        )
+    target = (args.dir / f"{slug}.md").as_posix()
+    destination = project_dir / "content" / target
+    relative_path = f"content/{target}"
+
+    created = not destination.exists()
+    if not created:
+        try:
+            existing_text = destination.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise _unreadable_page_error(relative_path, exc.strerror or str(exc)) from exc
+        except UnicodeDecodeError as exc:
+            raise _unreadable_page_error(relative_path, "it is not UTF-8 text") from exc
+        metadata, _ = parse_front_matter(existing_text)
+        existing_title = metadata.get("title")
+        if existing_title != args.title:
+            existing = "no title" if existing_title is None else f"title {existing_title!r}"
+            raise UsageError(
+                format_error(
+                    f"{relative_path} already exists with {existing}, "
+                    f"and {args.title!r} would reuse its file name",
+                    hint="choose a title with a different slug, or pass --dir for "
+                    "another directory",
+                )
+            )
+
+    # A listing's intro file is not a page, so the entry links the listing it belongs to.
+    nav_target = target
+    for content_type_name in config.enabled_content_types():
+        if target == listing_intro_source(content_type_name).as_posix():
+            nav_target = f"{content_type_name}/"
+
+    if config.nav is None:
+        nav_status = "automatic"
+    elif nav_lists_source(config.nav, nav_target, content_type_dirs(config)):
+        nav_status = "present"
+    else:
+        nav_status = "appended"
+        edited = append_to_list(
+            read_config_text(config_path), "nav", {args.title: nav_target}, source=config_path
+        )
+        validate_config_text(edited, config_path)
+
+    if created:
+        title = _yaml_quoted(args.title)
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(f"---\ntitle: {title}\n---\n\nWrite something here.\n", "utf-8")
+        except OSError as exc:
+            raise UsageError(
+                format_error(
+                    f"cannot write the page: {exc.strerror or exc}",
+                    source=relative_path,
+                    hint="pass a --dir that is a directory (or a new name) under content/, "
+                    "and check that content/ is writable",
+                )
+            ) from exc
+    if nav_status == "appended":
+        write_config_text(config_path, edited)
+
+    return NewPageOutput(
+        path=relative_path,
+        created=created,
+        config=config_path.name,
+        nav_title=args.title,
+        nav_target=nav_target,
+        nav_status=nav_status,
+    )
 
 
 def _cmd_build(args: argparse.Namespace) -> BuildOutput | DryRunOutput:
@@ -823,50 +1142,134 @@ def _cmd_build(args: argparse.Namespace) -> BuildOutput | DryRunOutput:
         )
     )
     if result.config.ai.skills.regenerate_on_build:
-        _write_skills(config_path, result.config)
+        with collect_warnings() as skill_warnings:
+            _write_skills(config_path, result.config)
+        result.warnings += skill_warnings
     return BuildOutput.from_result(result)
 
 
 def _cmd_validate(args: argparse.Namespace) -> ValidateOutput:
-    """Validate the config and content without running a full build.
+    """Check the config and every page, drafts included, without writing output.
 
-    Beyond metadata validation this dry-runs URL generation, checks that every
-    page-level ``template:`` override resolves to an existing template, and scans
-    rendered HTML for broken cross-references (Design 17).
+    Metadata, output URLs, and ``template:`` overrides are checked first. Once metadata and
+    URLs are valid, the page bodies render through the build's own phases, plugin hooks
+    included, which finds broken cross-references, pages that fail to render, and
+    markwright's render problems (Design 17).
     """
     config_path = _resolve_config_path(args)
     project_dir = config_path.parent
-    config = load_config(config_path, _config_overrides(args))
-    content_dir = project_dir / "content"
+    overrides = _config_overrides(args)
+    config = load_config(config_path, overrides)
     authors = load_authors(config.config_dir / config.authors_file)
-    pages, _assets = discover_content(config, content_dir)
+    pages, _assets = discover_content(config, project_dir / "content")
+    pages_by_path = {page.source_path: page for page in pages}
 
+    metadata_errors = validate_all_metadata(pages, config, authors)
     errors: list[ValidationError] = [
-        ValidationError(file=error.file_path, line=0, field="", message=error.message, code="E001")
-        for error in validate_all_metadata(pages, config, authors)
+        ValidationError(
+            file=error.file_path,
+            line=front_matter_key_line(pages_by_path[Path(error.file_path)], error.field),
+            field=error.field,
+            # The line prints the field itself, so a message that opens with it drops that.
+            message=error.message.removeprefix(f"{error.field}: "),
+            code="E001",
+        )
+        for error in metadata_errors
     ]
-    errors += _validate_urls(pages, config)
+    errors += _url_errors(assign_urls(pages, config, metadata_errors))
+    renderable = not errors
     errors += _validate_template_overrides(pages, config, project_dir)
-    errors += _validate_crossrefs(pages, config, project_dir, content_dir)
 
-    return ValidateOutput(valid=not errors, files_checked=len(pages), errors=errors)
+    warnings: list[ValidationError] = []
+    note: str | None = None
+    unplaced_note = "page bodies and cross-references are checked once metadata and URLs are valid"
+    if renderable:
+        try:
+            rendered = render_content(
+                config_path, command="validate", include_drafts=True, overrides=overrides
+            )
+        except UrlCollisionError as exc:
+            note = unplaced_note
+            errors += _url_errors(exc.errors)
+        except BuildError as exc:
+            note = "cross-references are checked once every page renders"
+            errors += [
+                ValidationError(
+                    file=error.file_path, line=None, field="", message=error.message, code="E005"
+                )
+                for error in exc.errors
+            ]
+        else:
+            errors += _url_errors(rendered.draft_collisions)
+            pages_by_path |= {intro.source_path: intro for intro in rendered.intros}
+            errors += [
+                ValidationError(
+                    file=error.source_path,
+                    line=_link_line(pages_by_path.get(Path(error.source_path)), error.target_path),
+                    field="",
+                    message=format_error(error.message, hint=error.hint),
+                    code="E004",
+                )
+                for error in rendered.crossref_errors
+            ]
+            warnings = [
+                ValidationError(
+                    file=diagnostic.file_path,
+                    line=diagnostic.line,
+                    field="",
+                    message=format_error(diagnostic.message, hint=diagnostic.hint),
+                    code="W001",
+                )
+                for diagnostic in rendered.diagnostics
+            ]
+    else:
+        note = unplaced_note
+
+    return ValidateOutput(
+        valid=not errors, files_checked=len(pages), errors=errors, warnings=warnings, note=note
+    )
 
 
-def _validate_urls(pages: list[Page], config: BartlebyConfig) -> list[ValidationError]:
-    """Dry-run URL generation, reporting any page whose URL cannot be built."""
-    errors: list[ValidationError] = []
-    try:
-        generate_all_urls(pages, config)
-    except ValueError as exc:
-        errors.append(ValidationError(file="", line=0, field="url", message=str(exc), code="E002"))
-    return errors
+def _url_errors(errors: list[PageError]) -> list[ValidationError]:
+    """The ``E002`` form of each problem with a page's output URL."""
+    return [
+        ValidationError(
+            file=error.file_path, line=None, field="url", message=error.message, code="E002"
+        )
+        for error in errors
+    ]
+
+
+#: What sits before a link's target, most telling first: an inline link or a reference
+#: definition, with optional whitespace and angle bracket, then the quote of an HTML or
+#: shortcode attribute, which a fence title or prose may hold too.
+_LINK_OPENERS = (r"\](?:\(|:)\s*<?", "[\"']")
+
+
+def _link_line(page: Page | None, target: str) -> int | None:
+    """The line of the first link to ``target`` in a page's file.
+
+    :param page: The page as discovery read it, or ``None`` when a hook added the file.
+    :param target: The path part of the link, as the rendered HTML holds it.
+    :returns: The line, or ``None`` when the file holds no such link, as when a hook or a
+        shortcode wrote it.
+    """
+    if page is None:
+        return None
+    written = re.escape(html.unescape(target))
+    return source_line(page, *(re.compile(opener + written) for opener in _LINK_OPENERS))
 
 
 def _validate_template_overrides(
     pages: list[Page], config: BartlebyConfig, project_dir: Path
 ) -> list[ValidationError]:
-    """Report pages whose ``template:`` override does not resolve to a real template."""
-    from bartleby.templates import create_jinja_env
+    """Report pages whose ``template:`` override is missing or does not load."""
+    from bartleby.templates import (
+        create_jinja_env,
+        missing_override_hint,
+        template_error_hint,
+        template_errors,
+    )
 
     env = create_jinja_env(config, project_dir)
     errors: list[ValidationError] = []
@@ -874,47 +1277,42 @@ def _validate_template_overrides(
         if page.template_override is None:
             continue
         try:
-            env.get_template(page.template_override)
-        except TemplateNotFound:
-            errors.append(
-                ValidationError(
-                    file=str(page.source_path),
-                    line=0,
-                    field="template",
-                    message=f"template override not found: {page.template_override}",
-                    code="E003",
-                )
-            )
-    return errors
-
-
-def _validate_crossrefs(
-    pages: list[Page], config: BartlebyConfig, project_dir: Path, content_dir: Path
-) -> list[ValidationError]:
-    """Render every page and report markdown links that resolve to no page."""
-    from bartleby.templates import create_jinja_env
-
-    env = create_jinja_env(config, project_dir)
-    md_renderer = create_markdown_renderer(config)
-    errors: list[ValidationError] = []
-    for page in pages:
-        try:
-            processed = process_shortcodes(page.raw_content, {"page": page}, env)
-        except ShortcodeError:
+            with template_errors():
+                env.get_template(page.template_override)
             continue
-        html = render_markdown(processed, md_renderer).html
-        _rewritten, crossref_errors = resolve_page_crossrefs(html, page, pages, content_dir)
-        errors += [
+        except TemplateNotFound:
+            problem = f"template override not found: {page.template_override}"
+            hint = missing_override_hint(page.template_override)
+        except TemplateError as exc:
+            problem = f"template override {page.template_override} does not load: {exc.message}"
+            hint = template_error_hint(exc, page.template_override)
+        errors.append(
             ValidationError(
-                file=error.source_path,
-                line=0,
-                field="",
-                message=error.message,
-                code="E004",
+                file=str(page.source_path),
+                line=front_matter_key_line(page, "template"),
+                field="template",
+                message=format_error(problem, hint=hint),
+                code="E003",
             )
-            for error in crossref_errors
-        ]
+        )
     return errors
+
+
+def _discover_pages(config: BartlebyConfig) -> list[Page]:
+    """Read the site's pages for a command that does not validate their metadata.
+
+    Each front matter value a page cannot use, such as a ``date`` that is not a date, is
+    logged as a warning, since the command goes on without it. A page whose ``draft`` value
+    cannot be read counts as a draft here, so it is never published by a command that would
+    not report the value as an error.
+    """
+    pages, _assets = discover_content(config, config.config_dir / "content")
+    for page in pages:
+        for error in validate_standard_fields(page):
+            logging.getLogger("bartleby").warning("%s: %s", error.file_path, error.message)
+        if "draft" in page.rejected_fields:
+            page.draft = True
+    return pages
 
 
 def _cmd_schema(args: argparse.Namespace) -> Result:
@@ -932,19 +1330,26 @@ def _cmd_schema(args: argparse.Namespace) -> Result:
         authors = load_authors(config.config_dir / config.authors_file)
         return derive_authors_schema(authors)
     if target == "taxonomies":
-        pages, _assets = discover_content(config, config.config_dir / "content")
+        pages = _discover_pages(config)
         return derive_taxonomies_schema(pages, config)
     try:
         return derive_content_type_schema(target, config)
     except SchemaError as exc:
-        raise UsageError(str(exc)) from exc
+        raise _unknown_content_type(
+            target, config, other_targets=("authors", "taxonomies")
+        ) from exc
 
 
 def _cmd_content_list(args: argparse.Namespace) -> ContentList:
-    """List published content (``content list``) with curated fields."""
+    """List published content (``content list``) with curated fields.
+
+    :raises UsageError: When ``--type`` names an undefined content type.
+    """
     config_path = _resolve_config_path(args)
     config = load_config(config_path)
-    pages, _assets = discover_content(config, config.config_dir / "content")
+    if args.type is not None and args.type not in config.content_types:
+        raise _unknown_content_type(args.type, config)
+    pages = _discover_pages(config)
     return list_content(
         pages,
         config,
@@ -961,80 +1366,44 @@ def _cmd_content_get(args: argparse.Namespace) -> ContentGet:
     """
     config_path = _resolve_config_path(args)
     config = load_config(config_path)
-    pages, _assets = discover_content(config, config.config_dir / "content")
+    pages = _discover_pages(config)
     try:
         return get_content(args.path, pages, config)
     except ContentQueryError as exc:
-        raise UsageError(str(exc)) from exc
+        raise _missing_page(args.path, pages) from exc
 
 
 def _cmd_render(args: argparse.Namespace) -> RenderOutput:
-    """Render one content file without a full build (``render <path>``).
+    """Print one page's body as the build renders it (``render <path>``).
 
-    Resolves shortcodes and cross-references and runs markdown rendering for the
-    single page, never touching the ``site/`` output tree. ``--format`` selects
-    HTML (default), processed markdown, or just the parsed metadata.
+    Every page body, drafts included, renders through the build's own phases, plugin hooks
+    included, and nothing is written. ``--format`` selects HTML (default), the processed
+    Markdown, or just the parsed metadata.
 
     :raises UsageError: When ``path`` names a page that does not exist.
     """
-    config_path = _resolve_config_path(args)
-    project_dir = config_path.parent
-    config = load_config(config_path)
-    content_dir = project_dir / "content"
-    pages, _assets = discover_content(config, content_dir)
-    page = _find_page(args.path, pages)
+    rendered = render_content(_resolve_config_path(args), command="render", include_drafts=True)
+    page = _find_page(args.path, rendered.pages)
     if page is None:
-        raise UsageError(f"no content page at {args.path!r}")
+        raise _missing_page(args.path, rendered.pages)
 
-    generate_all_urls(pages, config)
-    metadata = _render_metadata(page)
-    word_count = len(page.raw_content.split())
-    read_time = calculate_readtime(page.raw_content)
-
-    render_format: str = args.render_format
-    if render_format == "metadata":
-        return RenderOutput(
-            path=args.path,
-            url=page.output_url,
-            metadata=metadata,
-            word_count=word_count,
-            read_time_minutes=read_time,
-        )
-
-    from bartleby.templates import create_jinja_env
-
-    env = create_jinja_env(config, project_dir)
-    try:
-        processed = process_shortcodes(page.raw_content, {"page": page}, env)
-    except ShortcodeError as exc:
-        raise UsageError(str(exc)) from exc
-
-    if render_format == "markdown":
-        return RenderOutput(
-            path=args.path,
-            url=page.output_url,
-            metadata=metadata,
-            word_count=word_count,
-            read_time_minutes=read_time,
-            markdown=processed,
-        )
-
-    md_renderer = create_markdown_renderer(config)
-    html = render_markdown(processed, md_renderer).html
-    html, crossref_errors = resolve_page_crossrefs(html, page, pages, content_dir)
-    warnings = [
-        Warning(file=error.source_path, message=error.message, code="broken-crossref")
-        for error in crossref_errors
-    ]
-    return RenderOutput(
+    result = RenderOutput(
         path=args.path,
         url=page.output_url,
-        metadata=metadata,
-        word_count=word_count,
-        read_time_minutes=read_time,
-        warnings=warnings,
-        html=html,
+        metadata=_render_metadata(page),
+        word_count=len(page.raw_content.split()),
+        read_time_minutes=calculate_readtime(page.raw_content),
     )
+    if args.render_format == "markdown":
+        result.markdown = rendered.markdown[page.source_path]
+    elif args.render_format == "html":
+        result.html = page.rendered_content
+        result.warnings = [
+            Warning(file=error.source_path, message=error.message, code="broken-crossref")
+            for error in rendered.crossref_errors
+            if error.source_path == page.source_path.as_posix()
+        ]
+    return result
 
 
 def _cmd_lint(args: argparse.Namespace) -> LintOutput | LintRulesOutput:
@@ -1055,6 +1424,8 @@ def _cmd_lint(args: argparse.Namespace) -> LintOutput | LintRulesOutput:
         pages,
         config,
         config_path.parent / "content",
+        nav=rendered.nav,
+        intros=rendered.intros,
         check_external=args.check_external,
         rules=args.rules,
         skip=args.skip,
@@ -1079,7 +1450,7 @@ def _cmd_export(args: argparse.Namespace) -> RawOutput:
         config, pages = rendered.config, rendered.pages
     else:
         config = load_config(config_path)
-        pages, _assets = discover_content(config, config.config_dir / "content")
+        pages = _discover_pages(config)
     if args.type is not None and args.type not in config.content_types:
         raise _unknown_content_type(args.type, config)
     payload = export_content(
@@ -1091,7 +1462,15 @@ def _cmd_export(args: argparse.Namespace) -> RawOutput:
         include_html=args.include_html,
     )
     if args.file is not None:
-        Path(args.file).write_text(payload + "\n", encoding="utf-8")
+        try:
+            Path(args.file).write_text(payload + "\n", encoding="utf-8")
+        except OSError as exc:
+            raise UsageError(
+                format_error(
+                    f"cannot write {args.file}: {exc.strerror or exc}",
+                    hint="pass --file a file path whose directory exists and is writable",
+                )
+            ) from exc
         return RawOutput(text=f"wrote {args.file}")
     return RawOutput(text=payload)
 
@@ -1111,8 +1490,7 @@ def _write_skills(config_path: Path, config: BartlebyConfig) -> GenerateSkillOut
     """Render the agent skills for the site at ``config_path`` and write them to disk."""
     project_dir = config_path.parent
     authors = load_authors(project_dir / config.authors_file)
-    pages, _assets = discover_content(config, project_dir / "content")
-    generate_all_urls(pages, config)
+    pages = _discover_pages(config)
 
     shortcodes = _discover_shortcode_names(project_dir)
     style_guide_text = _load_style_guide(project_dir, config.ai.skills.style_guide)
@@ -1126,12 +1504,21 @@ def _write_skills(config_path: Path, config: BartlebyConfig) -> GenerateSkillOut
     )
 
     output_dir = project_dir / config.ai.skills.output_dir
-    output_dir.mkdir(parents=True, exist_ok=True)
     generated: list[dict[str, object]] = []
-    for skill in skills:
-        destination = output_dir / skill.filename
-        destination.write_text(skill.content, encoding="utf-8")
-        generated.append({"type": skill.name.removeprefix("bartleby-"), "path": str(destination)})
+    try:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        for skill in skills:
+            destination = output_dir / skill.filename
+            destination.write_text(skill.content, encoding="utf-8")
+            generated.append(
+                {"type": skill.name.removeprefix("bartleby-"), "path": str(destination)}
+            )
+    except OSError as exc:
+        raise _unwritable_path_error(
+            output_dir,
+            exc,
+            "set ai.skills.output_dir in bartleby.yml to a directory you can write to",
+        ) from exc
     return GenerateSkillOutput(skills_generated=generated, output_dir=config.ai.skills.output_dir)
 
 
@@ -1154,7 +1541,7 @@ def _discover_shortcode_names(project_dir: Path) -> list[str]:
 def _load_style_guide(project_dir: Path, style_guide: str | None) -> str | None:
     """Read the configured style-guide markdown, if any.
 
-    :raises UsageError: When ``style_guide`` points to a missing file.
+    :raises UsageError: When ``style_guide`` points to a missing file or one that is not UTF-8.
     """
     if style_guide is None:
         return None
@@ -1166,13 +1553,15 @@ def _load_style_guide(project_dir: Path, style_guide: str | None) -> str | None:
                 hint="fix ai.skills.style_guide in bartleby.yml, which is relative to the project",
             )
         )
-    return path.read_text(encoding="utf-8")
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        problem, hint = describe_value_error(exc)
+        raise UsageError(format_error(problem, source=path, hint=hint)) from exc
 
 
 def _find_page(path: str, pages: list[Page]) -> Page | None:
     """Return the page whose source path matches ``path`` (content-relative ok)."""
-    from bartleby.content_query import normalise_source_path
-
     target = normalise_source_path(path)
     for page in pages:
         if normalise_source_path(page.source_path.as_posix()) == target:
@@ -1213,7 +1602,12 @@ def _cmd_theme_eject(args: argparse.Namespace) -> EjectResult:
             destination = project_dir / destination
     else:
         destination = project_dir / "themes" / theme.chain[0].name
-    return flatten_chain(theme, destination, project_dir=project_dir, force=args.force)
+    try:
+        return flatten_chain(theme, destination, project_dir=project_dir, force=args.force)
+    except OSError as exc:
+        raise _unwritable_path_error(
+            destination, exc, "pass --to a shorter path in a directory you can write to"
+        ) from exc
 
 
 def _cmd_theme_inspect(args: argparse.Namespace) -> InspectResult:
@@ -1365,7 +1759,8 @@ def _cmd_serve(args: argparse.Namespace) -> None:
     """Start the development server (HTTP + initial build + change-driven rebuilds).
 
     ``DevServer.run`` binds its socket before the initial build, so a busy port
-    fails here at once rather than after a full build.
+    fails here at once rather than after a full build. ``--output json`` prints the same
+    event lines as ``--events``.
 
     :raises UsageError: When the host and port cannot be bound.
     """
@@ -1379,15 +1774,20 @@ def _cmd_serve(args: argparse.Namespace) -> None:
         config_path,
         host=host,
         port=port,
-        events=args.events,
+        events=args.events or args.output == "json",
+        quiet=args.quiet,
         overrides=_config_overrides(args),
     )
     try:
         server.run()
     except ServeBindError as exc:
-        raise UsageError(
-            format_error(
-                f"cannot serve on {url_host(host)}:{port} ({exc.reason})",
-                hint="pass --port with a free port, or --port 0 to pick one",
+        hint = "pass --port with a free port, or --port 0 to pick one"
+        if exc.bad_host:
+            hint = "pass --host with an address of this machine, such as 127.0.0.1"
+        elif exc.port_denied:
+            hint = (
+                "pass --port with a port this user may bind, such as 8000, or --port 0 to pick one"
             )
+        raise UsageError(
+            format_error(f"cannot serve on {url_host(host)}:{port} ({exc.reason})", hint=hint)
         ) from exc

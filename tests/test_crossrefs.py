@@ -5,12 +5,23 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from bartleby.build import BuildError, build
+from bartleby.config import (
+    AIConfig,
+    BartlebyConfig,
+    DevServerConfig,
+    SiteConfig,
+    ThemeConfig,
+)
 from bartleby.content import Page
 from bartleby.crossrefs import (
     CrossRefError,
     resolve_all_crossrefs,
     resolve_page_crossrefs,
 )
+from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
 
 
 def _page(source: str, output_url: str) -> Page:
@@ -133,3 +144,65 @@ def test_excerpt_html_links_are_rewritten() -> None:
     errors = resolve_all_crossrefs([current, target], Path("/content"))
     assert errors == []
     assert 'href="/blog/posts/b/"' in current.excerpt_html
+
+
+def _render(source: str) -> str:
+    """The body HTML the build's renderer gives ``source``, markwright extensions included."""
+    config = BartlebyConfig(
+        site=SiteConfig(title="t", url="u"),
+        nav=None,
+        theme=ThemeConfig(),
+        authors_file=".authors.yml",
+        content_types={},
+        taxonomies={},
+        exclude_patterns=[],
+        markdown_extensions=[],
+        plugins=[],
+        extra_css=[],
+        extra_js=[],
+        ai=AIConfig(),
+        dev_server=DevServerConfig(),
+        config_dir=Path("/tmp"),
+        markwright={},
+    )
+    return render_markdown(source, create_markdown_renderer(config)).html
+
+
+def test_button_to_md_page_is_rewritten() -> None:
+    """A markwright ``[button guide.md ...]`` link gets the target page's output URL."""
+    current = _page("index.md", "/")
+    target = _page("guide.md", "/guide/")
+    html = _render("[button guide.md Read the guide]\n")
+    assert 'class="mw-button"' in html
+    new_html, errors = resolve_page_crossrefs(html, current, [current, target], Path("/content"))
+    assert errors == []
+    assert '<a class="mw-button" href="/guide/">Read the guide</a>' in new_html
+
+
+def test_button_to_missing_md_page_is_broken() -> None:
+    """A button whose ``.md`` target has no page is reported as a broken cross-reference."""
+    current = _page("index.md", "/")
+    html = _render("[button primary missing.md Get started]\n")
+    assert "mw-button-primary" in html
+    _new, errors = resolve_page_crossrefs(html, current, [current], Path("/content"))
+    assert len(errors) == 1
+    assert "missing.md" in errors[0].target_path
+
+
+def test_strict_error_for_a_broken_link_names_both_fixes(tmp_path: Path) -> None:
+    """The hint offers the link's path or the page it names, resolved under ``content/``."""
+    (tmp_path / "content" / "guides").mkdir(parents=True)
+    (tmp_path / "content" / "guides" / "a.md").write_text("[x](nope.md)\n", encoding="utf-8")
+    config_path = tmp_path / "bartleby.yml"
+    config_path.write_text("site: {title: T, url: https://example.com}\n", encoding="utf-8")
+
+    with pytest.raises(BuildError) as exc:
+        build(config_path, strict=True)
+
+    (error,) = exc.value.errors
+    assert error.file_path == "guides/a.md"
+    assert error.message == (
+        "strict mode: unresolved cross-reference to 'nope.md': link target not found: nope.md "
+        "(fix: correct the path in the link, or create the page content/guides/nope.md "
+        "(a draft does not count))"
+    )

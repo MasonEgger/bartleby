@@ -69,6 +69,14 @@ The global index is "Tags" and the blog's is "Tags in Blog".
 A term page is "Tags: python" globally and "Tags in Blog: python" for the blog.
 The back link on a scoped term page reads "All tags in blog".
 
+## Spellings That Share a Slug
+
+Values that slugify to the same text are one term.
+A page tagged `Python` and a page tagged `python` both land on `/tags/python/`, which lists the two of them.
+The term is named by the first spelling in source-path order, and each page's tag links show that name.
+The name can differ between the two scopes, since each scope reads only its own pages.
+Slugs drop most punctuation, so `C` and `C++` are one term too; write `cpp` to keep them apart.
+
 ## Slug Formats
 
 Each taxonomy's `slug_format` is a template applied to the slugified term.

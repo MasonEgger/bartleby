@@ -16,13 +16,16 @@ Every command that does work accepts these flags, before or after the subcommand
 |------|---------|---------|
 | `--output {text,json}` | `text` | Output format. `json` is machine-readable and is the stable contract for agents. |
 | `--config CONFIG` | `./bartleby.yml` | Path to `bartleby.yml`. |
-| `--quiet` | off | Hide warnings and the text confirmation of `new`, `build`, and `generate-skill`. Errors, JSON output, and commands that return data still print. |
+| `--quiet` | off | Hide warnings and the text confirmation of `new`, `build`, `serve`, and `generate-skill`. Errors, JSON output, and commands that return data still print. |
 | `--verbose` | off | Log detailed progress to stderr, such as how many pages were found and where the build wrote them. |
 
 `--quiet` and `--verbose` exclude each other.
 Commands run from the directory that holds `bartleby.yml`, or take `--config` with a path to it.
 Commands do not take a site directory as an argument.
 To act on the docs site from the repository root, run `bartleby build --config docs/bartleby.yml`.
+
+Every argument must be valid UTF-8 text, a path included.
+One that is not is a usage error, and the command does nothing.
 
 ## `bartleby new`
 
@@ -72,8 +75,40 @@ bartleby new post TITLE [--type TYPE]
 `--type` defaults to `blog`.
 The command slugifies the title to name the file, and writes it to the content type's `path` under `content/`.
 The front matter stub holds `title`, `date` (today, in ISO format), and `draft: true`.
+Any title round-trips through the front matter, including one with quotes, a backslash, a colon, or a leading `#`.
 Fails if the content type is not declared in `bartleby.yml`, or if the file already exists.
 A disabled content type is a usage error whose fix line reads `run bartleby enable blog <name>`, because nothing would build the post.
+
+### `bartleby new page`
+
+Create a page under `content/` and link it from `nav`.
+
+```
+bartleby new page TITLE [--dir DIR]
+```
+
+The command slugifies the title to name the file, and writes `content/<slug>.md`, or `content/DIR/<slug>.md` with `--dir`.
+The front matter stub holds `title`.
+When `bartleby.yml` has a `nav` list, the command appends `- TITLE: <path>` to it and keeps the file's comments.
+An entry that already links the page, or a directory entry such as `- Guides: guides/` that holds it, means nothing is appended.
+A directory that is or holds a content type's `path` is a plain listing link, so a page under it still gets its own entry.
+A page that is a listing's intro file, such as `content/blog/index.md`, gets an entry for the listing, `- TITLE: blog/`.
+Without `nav`, the navigation comes from the content tree, so the config is left alone.
+
+```
+$ bartleby new page "Release Notes" --dir guides
+Created page content/guides/release-notes.md
+Added nav entry 'Release Notes: guides/release-notes.md' to bartleby.yml
+```
+
+The page opens with the stub line `Write something here.` under its front matter.
+See the [Markdown feature pages](markdown-extensions.md#reference-features) for what to write in it.
+
+A rerun with the same title leaves the page as you edited it and adds no second `nav` entry; if the entry was removed, the rerun adds it back.
+The rerun prints `Page content/guides/release-notes.md already exists; left unchanged` and exits 0.
+A different title with the same slug is a usage error, and nothing is written.
+
+With `--output json`, the result has `path`, `created`, `config`, and `nav` with `title`, `target`, and `status` (`appended`, `present`, or `automatic`).
 
 ## `bartleby build`
 
@@ -88,7 +123,7 @@ bartleby build [--include-drafts] [--strict] [--dry-run] [--set KEY.PATH=VALUE] 
 - `--dry-run` renders into a temporary directory, compares the result with the existing `site/`, and reports what would change.
   It writes nothing.
 - `--set KEY.PATH=VALUE` overrides one config value for this run.
-  The key must be one that `bartleby config schema` lists, or sit under an open mapping such as `markwright` or `theme.tokens`; an unknown key is an error that names the closest known key.
+  The key must be one that `bartleby config schema` lists, or sit under an open mapping such as `markwright`, `plugins`, or `theme.tokens`; an unknown key is an error that names the closest known key.
   A string key takes the text as typed, and every other key parses the value as YAML and checks its type, so `--set site.title=Yes` sets the title to the text `Yes` and `--set dev_server.port=notaport` is an error.
   The flag repeats.
   An error that comes from an override names `--set` as its source, as in `error [config_error] --set: theme.features: unknown feature 'bogus' ...`.
@@ -98,22 +133,62 @@ bartleby build [--include-drafts] [--strict] [--dry-run] [--set KEY.PATH=VALUE] 
 
 Output goes to `site/` next to `bartleby.yml`, or to the directory named by `output_dir`.
 The new output replaces the old one only when the whole build succeeds.
-On success, the command prints a summary line such as `Built 62 pages (5 static files) into site/`.
+On success, the command prints a summary line such as `Built 62 pages (46 static files) into site/`.
+Each warning, such as an unresolved cross-reference without `--strict`, prints on stderr as `WARNING: <message>`.
 A dry run prints `dry run: A added, M modified, U unchanged, D deleted`, followed by one line per changed path.
+
+With `--output json`, a successful build prints one object:
+
+```
+{"duration_ms": 412, "errors": [], "output_dir": "site/", "pages": 62, "static_files": 46, "status": "success", "warnings": [{"message": "crossref: index.md -> gone.md: link target not found: gone.md"}]}
+```
+
+`warnings` holds every warning the build logged, in the order it logged them, `--quiet` included.
+`errors` is always empty here, because a build with an error fails with an [error object](#error-output) instead.
+A dry run's object has no `warnings` key; its warnings are on stderr only.
 
 ## `bartleby validate`
 
-Check the config and content without rendering the site.
+Check the config and every page, drafts included, without writing `site/`.
 
 ```
 bartleby validate [--set KEY.PATH=VALUE] [--base-url URL]
 ```
 
-The command checks metadata against each content type's schema, author references, URL generation, `template:` overrides in front matter, and cross-references.
+The checks run in this order:
+
+1. The config loads.
+2. Metadata matches each content type's schema and names known authors (`E001`), each page can be given a URL (`E002`), and each `template:` override in front matter loads (`E003`).
+3. When there is no `E001` or `E002` error, every page body, drafts included, renders the way `build` renders it, [plugin hooks](plugin-hooks.md#hooks-outside-a-build) included.
+   A page that fails to render is an `E005` error, such as one that calls an unknown shortcode.
+   Two pages with the same output URL are an `E002` error, found just before the bodies render.
+   Anything else that stops a build before it writes a page, such as a missing `content/` directory, is an `E005` error too.
+4. When every page renders, each link to a `.md` file that is not a page is an `E004` error.
+   A published page's link to a draft is one too, as in `build --strict`; a draft may link to another draft.
+
+When an error keeps a later check from running, the output ends with a `note:` line that says which one.
+A mistake in the config, a hook, or the authors file, a `nav` target that does not exist included, stops the command with its own [error](#error-output) instead of a report.
+
 `--set KEY.PATH=VALUE` validates the config with one value overridden.
 `--base-url URL` validates with `site.url` overridden.
 On success, it prints `validation passed (N files checked)`.
-On failure, it prints `validation failed`, then one line per error in the form `<file>:<line> [<code>] <field>: <message>`.
+On failure, it prints `validation failed (N files checked)`, then one line per error in the form `<file>:<line> [<code>] <field>: <message>`.
+The line is where the file sets the front matter key or writes the link.
+`:<line>` is left out when the file holds no such line, as with a required key that is missing or a link that a hook wrote.
+A target that a page links to more than once is one error, at the first link.
+
+A directive that markwright cannot apply is a warning with the code `W001`, and never fails the command.
+Each one prints on stderr, as in a [build](errors.md#render-warnings-from-markwright), and `markwright.warn: false` turns them off.
+
+With `--output json`, the command prints one object:
+
+```
+{"errors": [{"code": "E004", "field": "", "file": "index.md", "line": 7, "message": "link target not found: gone.md (fix: ...)"}], "files_checked": 3, "valid": false, "warnings": []}
+```
+
+`line` is `null` where text mode leaves it out.
+`warnings` holds the markwright warnings in the same shape as `errors`.
+`note` is present only when a check did not run.
 
 ## `bartleby lint`
 
@@ -173,25 +248,40 @@ bartleby serve [--host HOST] [--port PORT] [--events] [--set KEY.PATH=VALUE] [--
 - `--port` defaults to `dev_server.port`, which defaults to `8000`.
   It must be 0 to 65535; 0 picks a free port, and anything else is a usage error.
 - `--events` prints one JSON object per line on stdout: a `ready` object once, then objects for each burst of changes and its rebuild.
+  `--output json` prints the same lines.
   See [the event stream](#the-event-stream).
 - `--set KEY.PATH=VALUE` overrides one config value for the whole session, rebuilds included.
 - `--base-url URL` overrides `site.url` for the whole session.
+- `--quiet` hides the startup lines, the `Rebuilt` lines, and the output directory line in text mode.
+  Errors still print, and so does every JSON line.
 
 The server always includes drafts.
 Every change triggers a full rebuild, because Bartleby has no incremental build.
 Changes that land within 100 ms of each other (an editor's save is several filesystem events) are one rebuild and one reload.
 A failed rebuild keeps serving the last good output, and in text mode prints each error to stderr as `error: <path>: <message>`.
-A rebuild that fails outside the usual labeled errors, such as a hook file with a syntax error or a `bartleby.yml` that is missing mid-save, is reported the same way with the exception's type and message, and the next good edit rebuilds.
+A rebuild that fails in code, such as a hook that raises or a hook file with a syntax error, is reported the same way with the exception's type and message, then prints the traceback on stderr.
+Its error line and traceback reach stderr in every mode, `--quiet` and `--output json` included.
+The next good edit rebuilds.
 A successful rebuild prints `Rebuilt N pages in X ms` on stdout.
 
-The watcher covers the project directories in the configuration reference plus the selected theme's directories, both a `theme.path` inside the project and one outside it.
+The watcher covers these paths, and a change anywhere else starts no rebuild:
+
+- `bartleby.yml`, and the directories `content/`, `templates/`, `overrides/`, `static/`, `hooks/`, `data/`, `shortcodes/`, and `partials/`.
+- The file [`authors_file`](configuration.md#authors_file) names, `.authors.yml` by default.
+- The directories of the selected theme, unless it is a bundled one.
+- Every directory under [`markwright.icons.packs`](configuration.md#markwright).
+
+The last three may sit inside the project or outside it.
+A directory that holds the project or the output, and any path inside the output, is not watched, since each build would start another.
+The watch follows them when `bartleby.yml` changes, when a directory is replaced, and when a symlink points somewhere else.
+When `bartleby.yml` itself fails to load, as it does when it names an icon directory that does not exist, save the file again after you create the directory.
 Deleting or moving a whole directory out of the project rebuilds too.
 Changing `output_dir` in `bartleby.yml` while serving moves the output and the serving to the new directory, and text mode prints one line saying so.
 
 Once the initial build finishes and the server is listening, the command prints the build summary, the address, and how to stop:
 
 ```
-Built 9 pages (12 static files) into site/
+Built 9 pages (46 static files) into site/
 Serving at http://127.0.0.1:8000/
 Press Ctrl+C to stop
 ```
@@ -200,12 +290,12 @@ The address carries the host and port the server actually bound.
 
 ### The Event Stream
 
-With `--events`, the command prints these objects in place of the text above, one per line, and flushes each line as it writes it.
+With `--events` or `--output json`, the command prints these objects in place of the text above, one per line, and flushes each line as it writes it.
 
 | `type` | When | Fields |
 |--------|------|--------|
 | `ready` | Once, after the first build, when the server is listening | `url`, `pages`, `static_files`, `output_dir`, `stop_hint` |
-| `change` | A watched file changed | `path`, relative to the project, or absolute for a theme directory outside it |
+| `change` | A watched file changed | `path`, relative to the project, or absolute for a file outside it |
 | `rebuild` | The rebuild after a burst of changes succeeded | `status`, always `ok`, and `output_dir`, the directory it wrote |
 | `error` | The rebuild after a burst of changes failed | `errors`, a list of messages |
 
@@ -215,10 +305,11 @@ With `--events`, the command prints these objects in place of the text above, on
 
 One or more `change` objects, one per path in the burst, are always followed by one `rebuild` or one `error`.
 `output_dir` in `ready` and `rebuild` is relative to the project when the directory sits under it and absolute otherwise.
+When the first build fails, the command exits `1` with no `ready` line: `--output json` prints the [error object](#error-output) on stdout, and `--events` alone prints the error as text on stderr.
 
 ## `bartleby render`
 
-Render one content file without a full build, for fast feedback.
+Print one page's body as the build renders it, without writing `site/`.
 
 ```
 bartleby render PATH [--format {html,markdown,metadata}]
@@ -226,9 +317,13 @@ bartleby render PATH [--format {html,markdown,metadata}]
 
 `PATH` is the page's source path relative to `content/`, as `content list` shows it.
 `--format` defaults to `html`.
-`markdown` prints the source after shortcodes run, and `metadata` prints the title and path.
-With `--output json`, every format also returns the URL, word count, and reading time.
-The command never touches `site/`.
+`markdown` prints the source after shortcodes and `on_page_markdown` hooks run, and `metadata` prints the title and path.
+With `--output json`, every format also returns the URL, word count, and reading time, and `html` returns the page's broken cross-references under `warnings`.
+
+The command renders every page, drafts included, through the build's own phases and prints the one you name, so the HTML is the body that `build` puts in the page.
+A published page's link to a draft stays unresolved, as in `build`, and a draft may link to another draft.
+[Plugin hooks](plugin-hooks.md#hooks-outside-a-build) run, and an error on any page fails the command with the code `build_error`.
+A `PATH` that names no page is a usage error whose hint names one that exists and points at `bartleby content list`.
 
 ## `bartleby schema`
 
@@ -240,6 +335,7 @@ bartleby schema TARGET
 
 `TARGET` is a content type name, `authors`, or `taxonomies`.
 A disabled content type prints `enabled: false` under its first line, and its JSON carries `"enabled": false`.
+Any other `TARGET` is a usage error whose hint lists the content types you defined, plus `authors` and `taxonomies`.
 See [Agent output formats](agent-surface.md#bartleby-schema) for the output shapes.
 
 ## `bartleby content`
@@ -252,9 +348,11 @@ bartleby content get PATH
 ```
 
 `list` returns the path, title, date, content type, URL, and draft flag of each published page.
+`--type` keeps one content type; a name that `bartleby.yml` does not define is a usage error whose hint lists the ones it does.
 `--sort` defaults to `date`, newest first.
 `get` returns one page's metadata, raw Markdown body, and word count.
 `PATH` is the source path, as `list` shows it.
+A `PATH` that names no page is a usage error whose hint names the closest path, when one is close, and points at `bartleby content list`.
 
 ## `bartleby export`
 
@@ -271,8 +369,9 @@ bartleby export [--format {jsonl,json,csv}] [--type TYPE]
 - `--include-html` adds an `html` field with each page's rendered body.
   The export runs the build's own render phase to get it, so the field holds the same HTML the built page embeds.
   It writes no `site/` output.
-  Plugin hooks run too: see [hooks during export](plugin-hooks.md#hooks-during-export).
+  Plugin hooks run too: see [hooks outside a build](plugin-hooks.md#hooks-outside-a-build).
 - `--file` writes to a file and prints `wrote FILE`. Without it, the export goes to stdout.
+  A file that cannot be written, such as one under a directory that does not exist, is a usage error.
 
 ## `bartleby generate-skill`
 
@@ -429,12 +528,24 @@ See [Themes](themes.md#bartleby-theme-inspect) for the fields of each file.
 | Code | Meaning |
 |------|---------|
 | `0` | The command succeeded. |
-| `1` | The command ran and found a problem: a build, config, author, theme, or content error, a failed `validate`, or a `lint` error. |
+| `1` | The command ran and found a problem: a build, config, author, theme, content, plugin, or internal error, a failed `validate`, or a `lint` error. |
 | `2` | Usage error: no `bartleby.yml` at the resolved path, an unknown content type, a missing page, an existing target directory, or an invalid argument. |
 
 ## Error Output
 
 With `--output text`, errors go to stderr in the form `error [code] message`.
 With `--output json`, an error is a JSON object on stdout with `error` and `code` keys, and a `file` key when one applies.
-The codes are `usage_error`, `build_error`, `config_error`, `author_error`, `content_error`, `theme_error`, `theme_compile_error`, and `agent_surface_error`.
+An invalid argument follows the same rule: `--output json` anywhere on the command line prints the object with the code `usage_error` and no usage text, and text mode prints the command's usage block and then the message.
+`bartleby`, `new`, `content`, `theme`, and `config` with no command after them exit `1` and print the help; with `--output json` the help goes to stderr and the error object to stdout.
+The codes are `usage_error`, `build_error`, `config_error`, `author_error`, `content_error`, `theme_error`, `theme_compile_error`, `agent_surface_error`, `plugin_error`, and `internal_error`.
+`plugin_error` (an exception in a hook) and `internal_error` (any exception without a code of its own) print the message and then the full Python traceback on stderr in both formats.
 Each message follows one shape, described in [Error messages](errors.md).
+
+A `build_error` holds every page error the build collected, in the order text mode prints them:
+
+```
+{"code": "build_error", "error": "unknown shortcode ... (fix: ...)", "errors": [{"file": "a.md", "message": "unknown shortcode ... (fix: ...)"}, {"file": "b.md", "message": "..."}], "file": "a.md"}
+```
+
+`error` and `file` repeat the first entry of `errors`.
+No other code has an `errors` key.

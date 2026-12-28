@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import jinja2
 import pytest
 
+from bartleby.navigation import NavItem
 from bartleby.themes import bundled_theme_root
 from tests.theme_helpers import bundled_theme, material_theme
 
@@ -308,7 +309,7 @@ def test_color_mode_toggle_is_an_icon_switch(theme_name: str) -> None:
 # --- theme.logo and theme.favicon -------------------------------------------
 
 
-def _themed_env(theme_name: str) -> jinja2.Environment:
+def _themed_env(theme_name: str, features: list[str] | None = None) -> jinja2.Environment:
     from bartleby.templates import make_feature_checker
 
     env = jinja2.Environment(
@@ -317,7 +318,7 @@ def _themed_env(theme_name: str) -> jinja2.Environment:
         ),
         autoescape=True,
     )
-    env.globals["feature"] = make_feature_checker([])
+    env.globals["feature"] = make_feature_checker(features or [])
     return env
 
 
@@ -340,3 +341,56 @@ def test_no_logo_or_favicon_renders_neither(theme_name: str) -> None:
     )
     assert 'rel="icon"' not in rendered
     assert "site-logo" not in rendered
+
+
+# --- external nav entries ----------------------------------------------------
+
+
+@pytest.mark.parametrize("features", [[], ["nav.tabs"]], ids=["plain", "tabs"])
+@pytest.mark.parametrize("theme_name", ["material", "scrivener"])
+def test_external_nav_entry_links_to_the_url_as_written(
+    theme_name: str, features: list[str]
+) -> None:
+    """The header link is the URL itself, never a path under the site."""
+    nav = [NavItem(title="Source", url="https://example.org/x", external=True)]
+    env = _themed_env(theme_name, features)
+    rendered = env.get_template("base.html").render(**_ctx(nav=nav))
+    assert '<a href="https://example.org/x"' in rendered
+    assert 'href="/https:' not in rendered
+
+
+@pytest.mark.parametrize("features", [[], ["nav.tabs"]], ids=["plain", "tabs"])
+@pytest.mark.parametrize("theme_name", ["material", "scrivener"])
+def test_section_header_link_prefers_a_page_over_an_external_child(
+    theme_name: str, features: list[str]
+) -> None:
+    """A section opens its first page at any depth, or its first external link without one."""
+    external = NavItem(title="Source", url="https://example.org/x", external=True)
+    page = NavItem(title="Install", url="/guide/install/")
+    nav = [
+        NavItem(title="Guide", children=[external, page], is_section=True),
+        NavItem(title="Links", children=[external], is_section=True),
+        NavItem(
+            title="Nested",
+            children=[NavItem(title="Repo", children=[external], is_section=True), page],
+            is_section=True,
+        ),
+        NavItem(
+            title="Emptied",
+            children=[NavItem(title="Drafts", is_section=True), page],
+            is_section=True,
+        ),
+        NavItem(
+            title="Away",
+            children=[NavItem(title="Drafts", is_section=True), external],
+            is_section=True,
+        ),
+        NavItem(title="Hollow", is_section=True),
+    ]
+    env = _themed_env(theme_name, features)
+    rendered = env.get_template("base.html").render(**_ctx(nav=nav))
+    for title in ("Guide", "Nested", "Emptied"):
+        assert re.search(rf'<a href="/guide/install/"[^>]*>{title}</a>', rendered), title
+    for title in ("Links", "Away"):
+        assert re.search(rf'<a href="https://example.org/x"[^>]*>{title}</a>', rendered), title
+    assert '<span class="nav-link">Hollow</span>' in rendered

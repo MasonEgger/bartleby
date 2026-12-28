@@ -113,8 +113,8 @@ def drop_draft_only_assets(
 ) -> list[ColocatedAsset]:
     """Drop assets whose directory held only pages that draft filtering removed.
 
-    An asset survives when its directory still contains a published page, or
-    when it never had any associated page to begin with (a genuine orphan,
+    An asset survives when its directory still contains a published page or a
+    listing intro, or when it never had any associated page to begin with (a genuine orphan,
     unaffected by draft filtering; see the fallback in
     :func:`copy_colocated_assets`). Without this, a draft's co-located asset
     falls through that same orphan fallback and leaks into the output at its
@@ -123,14 +123,17 @@ def drop_draft_only_assets(
     :param assets: Every discovered co-located asset, before draft filtering.
     :param all_pages: Every discovered page, drafts included.
     :param published_pages: The subset of ``all_pages`` surviving draft filtering.
-    :returns: The assets whose directory still has a published page, or never
-        had a page at all.
+    :returns: The assets whose directory still has a published page or a listing
+        intro, or never had a page at all.
     """
     published_dirs = {page.source_path.parent.as_posix() for page in published_pages}
     all_dirs = {page.source_path.parent.as_posix() for page in all_pages}
     draft_only_dirs = all_dirs - published_dirs
     return [
-        asset for asset in assets if asset.source_path.parent.as_posix() not in draft_only_dirs
+        asset
+        for asset in assets
+        if asset.associated_page_source is not None
+        or asset.source_path.parent.as_posix() not in draft_only_dirs
     ]
 
 
@@ -144,13 +147,20 @@ def _find_associated_page(
     happen to share: a shared directory with no assets is legal, so nothing
     should be checked until an asset needs an association.
 
+    A listing intro counts as one more user of the directory but is not a page: an
+    asset that only the intro can use has no page, and its source path is already
+    beside the listing.
+
     :raises AssetCollisionError: When ``asset``'s directory holds more than
-        one page.
+        one page, or a page and a listing intro.
     """
     asset_dir = asset.source_path.parent.as_posix()
     directory_pages = pages_by_dir.get(asset_dir, [])
-    if len(directory_pages) > 1:
-        raise AssetCollisionError(asset_dir, [str(page.source_path) for page in directory_pages])
+    users = [str(page.source_path) for page in directory_pages]
+    if asset.associated_page_source is not None:
+        users.insert(0, str(asset.associated_page_source))
+    if len(users) > 1:
+        raise AssetCollisionError(asset_dir, users)
     return directory_pages[0] if directory_pages else None
 
 

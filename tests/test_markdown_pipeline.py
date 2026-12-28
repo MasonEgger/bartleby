@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal
 import markdown
 import markwright
 import pytest
-from markwright import ConfigWarning, config_from_mapping, selected_extensions
+from markwright import ConfigWarning, Diagnostic, config_from_mapping, selected_extensions
 
 from bartleby import config as config_module
 from bartleby.config import (
@@ -24,7 +24,7 @@ from bartleby.config import (
 from bartleby.markdown_pipeline import (
     RenderedContent,
     create_markdown_renderer,
-    disallowed_environments,
+    describe_diagnostic,
     html_to_plain_text,
     render_markdown,
 )
@@ -122,6 +122,58 @@ def test_pymdownx_tasklist() -> None:
     assert "checkbox" in html
 
 
+def test_numbered_fence_renders_inline_line_anchors_not_a_layout_table() -> None:
+    """A ``linenums`` fence is a plain ``pre > code`` with a line span and link per line."""
+    source = '```python linenums="1"\nprint("hi")\nx = 1\n```\n'
+    renderer = create_markdown_renderer(_config())
+    html = render_markdown(source, renderer).html
+    assert "<table" not in html
+    assert html.count('<span id="__span-') == 2
+    assert html.count('href="#__codelineno-') == 2
+    assert html.count('<span class="linenos" data-linenos="') == 2
+    assert '<span id="__span-0-1">' in html
+    assert 'href="#__codelineno-0-1"><span class="linenos" data-linenos="1 ">' in html
+
+
+def test_unnumbered_fence_renders_no_line_numbers() -> None:
+    """An unnumbered fence carries no visible line number: no ``linenos`` span, no number."""
+    source = '```python\nprint("hi")\nx = 1\n```\n'
+    renderer = create_markdown_renderer(_config())
+    html = render_markdown(source, renderer).html
+    assert "<table" not in html
+    assert "data-linenos" not in html
+    assert 'class="linenos"' not in html
+
+
+def test_numbered_fence_keeps_label_environment_and_highlighted_lines() -> None:
+    """A numbered fence still carries its label, its environment wash, and an ``hl_lines`` mark."""
+    source = (
+        '```python linenums="1" hl_lines="2"\n'
+        "[label app.py]\n[environment local]\nprint('hi')\nx = 1\n```\n"
+    )
+    renderer = create_markdown_renderer(_config())
+    html = render_markdown(source, renderer).html
+    assert '<div class="code-label" title="app.py">app.py</div>' in html
+    assert 'class="environment-local"' in html
+    assert '<span class="hll">' in html
+    # The marked line is line 2, the one whose anchor is __codelineno-0-2.
+    marked = html.split('<span class="hll">', 1)[1]
+    assert "__codelineno-0-2" in html
+    assert marked.startswith('<a aria-label="Line 2" href="#__codelineno-0-2">')
+
+
+def test_table_linenums_override_wins_and_keeps_anchor_linenums() -> None:
+    """A site ``linenums_style: table`` override restores the table and keeps anchored numbers."""
+    overrides: list[dict[str, object] | str] = [
+        {"name": "pymdownx.highlight", "config": {"linenums_style": "table"}}
+    ]
+    renderer = create_markdown_renderer(_config(markdown_extensions=overrides))
+    html = render_markdown('```python linenums="1"\nprint("hi")\n```\n', renderer).html
+    assert '<table class="highlighttable">' in html
+    # anchor_linenums stays on, so the table's line number is itself a link.
+    assert '<a href="#__codelineno-0-1">1</a>' in html
+
+
 _TABS_SOURCE = '=== "Python"\n\n    one\n\n=== "Bash"\n\n    two\n'
 
 
@@ -202,6 +254,13 @@ _MARKWRIGHT_EXTENSIONS = (
     "instagram",
     "slideshow",
     "image_compare",
+    "button",
+    "lightbox",
+    "mermaid",
+    "icons",
+    "grid",
+    "annotate",
+    "tabs",
 )
 
 
@@ -392,6 +451,23 @@ def test_emoji_render_as_text_with_no_remote_image() -> None:
     assert "<img" not in html
 
 
+def test_loaded_override_merges_over_the_bundled_options(tmp_path: Path) -> None:
+    """An override read from ``bartleby.yml`` keeps the bundled options it does not name."""
+    config_path = tmp_path / "bartleby.yml"
+    config_path.write_text(
+        "site: {title: T, url: https://example.com}\n"
+        "markdown_extensions:\n"
+        "  - name: pymdownx.tabbed\n"
+        "    config: {separator: '***'}\n",
+        encoding="utf-8",
+    )
+
+    renderer = create_markdown_renderer(config_module.load_config(config_path))
+    html = render_markdown('=== "One"\n\n    First.\n', renderer).html
+
+    assert "tabbed-alternate" in html
+
+
 def test_emoji_override_names_a_generator_by_dotted_path() -> None:
     """A string ``emoji_generator`` or ``emoji_index`` in bartleby.yml resolves to the callable."""
     overrides: list[dict[str, object] | str] = [
@@ -411,20 +487,79 @@ def test_emoji_override_with_an_unknown_dotted_path_is_a_config_error() -> None:
         create_markdown_renderer(_config(markdown_extensions=overrides))
 
 
-_ENVIRONMENT_SOURCE = (
-    "Prose with [environment third] in it.\n\n"
-    "```\n[label app.py]\n[environment third]\nssh host\n```\n\n"
-    "````\n```\n[environment third]\nnested source\n```\n````\n\n"
-    "```\n[environment local]\nssh host\n```\n\n"
-    "```\n[environment third]\nssh again\n```\n"
+_UNCLOSED_TAB_SOURCE = "Intro.\n\n[tab One]\n\nText.\n"
+
+
+def test_render_markdown_returns_markwright_diagnostics_without_a_raw_warning() -> None:
+    """An unclosed ``[tab]`` is one diagnostic on the result, and no RenderWarning escapes."""
+    renderer = create_markdown_renderer(_config())
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = render_markdown(_UNCLOSED_TAB_SOURCE, renderer)
+    assert [(entry.extension, entry.reason) for entry in result.diagnostics] == [
+        ("tabs", "unclosed")
+    ]
+
+
+def test_render_markdown_diagnostics_reset_between_pages() -> None:
+    """A clean page and a blank page after a failing one report nothing (one shared renderer)."""
+    renderer = create_markdown_renderer(_config())
+    assert render_markdown(_UNCLOSED_TAB_SOURCE, renderer).diagnostics
+    assert render_markdown("# Clean\n", renderer).diagnostics == []
+    render_markdown(_UNCLOSED_TAB_SOURCE, renderer)
+    assert render_markdown("", renderer).diagnostics == []
+
+
+_DOCUMENTED_REASONS = (
+    "unclosed",
+    "stray-closer",
+    "card-outside-grid",
+    "disallowed-environment",
+    "malformed-marker",
+    "no-target",
+    "unmatched-marker",
 )
 
 
-def test_disallowed_environments_names_each_directive_a_fence_would_drop() -> None:
-    """Only a leading directive in a fenced block counts, and each name is reported once."""
-    assert disallowed_environments(_ENVIRONMENT_SOURCE, ["local", "second"]) == ["third"]
-    assert disallowed_environments(_ENVIRONMENT_SOURCE, None) == []
-    assert disallowed_environments(_ENVIRONMENT_SOURCE, ["third"]) == ["local"]
+def _diagnostic(
+    reason: str, *, directive: str | None = "[tab]", line: int | None = 3
+) -> Diagnostic:
+    """A markwright Diagnostic; ``model_construct`` lets a test use a reason markwright lacks."""
+    return Diagnostic.model_construct(
+        extension="tabs", line=line, directive=directive, reason=reason, message="on line 3"
+    )
+
+
+@pytest.mark.parametrize("reason", _DOCUMENTED_REASONS)
+def test_describe_diagnostic_has_a_message_and_a_fix_for_each_reason(reason: str) -> None:
+    """Every documented reason gets Bartleby's own message and hint, not the fallback text."""
+    Diagnostic.model_validate(_diagnostic(reason).model_dump())  # still a reason markwright knows
+    message, hint = describe_diagnostic(_diagnostic(reason))
+    _fallback_message, fallback_hint = describe_diagnostic(_diagnostic("later-reason"))
+    assert message
+    assert "line 3" not in message
+    assert hint
+    assert hint != fallback_hint
+
+
+def test_describe_diagnostic_composes_without_a_directive() -> None:
+    """A ``no-target`` report has no directive or line; the message names the extension."""
+    diagnostic = Diagnostic(
+        extension="grid", line=None, directive=None, reason="no-target", message="Skipping"
+    )
+    message, hint = describe_diagnostic(diagnostic)
+    assert "[grid]" in message
+    assert "None" not in message
+    assert "directly before" in hint
+
+
+def test_describe_diagnostic_unlisted_reason_names_the_directive_and_the_docs() -> None:
+    """A reason a later markwright adds still yields a line naming the directive and the docs."""
+    message, hint = describe_diagnostic(_diagnostic("later-reason", directive="[tab Two]"))
+    assert "[tab Two]" in message
+    assert "later-reason" in message
+    assert "markwright" in hint
+    assert "Diagnostics" in hint
 
 
 def test_pygments_long_classes_carry_the_short_class_the_palette_styles() -> None:
@@ -553,3 +688,54 @@ def test_markwright_embeds_get_their_missing_attributes() -> None:
     assert '<iframe title="YouTube video" src="https://www.youtube.com/embed/jNQXAC9IVRw"' in html
     assert '<input type="range" class="control" aria-label="Image comparison position"' in html
     assert '<div class="slides" tabindex="0">' in html
+
+
+def _render_html(source: str, markwright_section: dict[str, object] | None = None) -> str:
+    renderer = create_markdown_renderer(_config(markwright=markwright_section))
+    return render_markdown(source, renderer).html
+
+
+def test_bundled_icon_shortcodes_render_inline_svg() -> None:
+    """With no ``markwright:`` section, Octicon and Lucide shortcodes become inline SVG."""
+    html = _render_html("A :octicons-alert-16: and a :lucide-check: here.\n")
+    assert html.count('<span aria-hidden="true" class="mw-icon"><svg') == 2
+
+
+def test_unknown_icon_shortcode_stays_text() -> None:
+    assert ":lucide-no-such-icon:" in _render_html("Missing :lucide-no-such-icon: icon.\n")
+
+
+def test_emoji_shortcode_beside_an_icon_still_renders_the_emoji() -> None:
+    html = _render_html("Happy :smile: and :lucide-check: done.\n")
+    assert "\U0001f604" in html
+    assert 'class="mw-icon"' in html
+
+
+def test_icon_shortcode_takes_attr_list_classes() -> None:
+    assert 'class="mw-icon lg"' in _render_html("Big :lucide-check:{ .lg } icon.\n")
+
+
+def test_site_icon_pack_merges_over_the_defaults(tmp_path: Path) -> None:
+    """A site pack is added beside both defaults, and a site ``lucide`` entry wins."""
+    brand = tmp_path / "brand"
+    brand.mkdir()
+    (brand / "logo.svg").write_text('<svg viewBox="0 0 8 8"><path d="M0 0h8v8H0z"/></svg>')
+    site_lucide = tmp_path / "lucide"
+    site_lucide.mkdir()
+    (site_lucide / "only-here.svg").write_text('<svg viewBox="0 0 8 8"><circle r="4"/></svg>')
+
+    html = _render_html(
+        ":brand-logo: :octicons-alert-16: :lucide-only-here: :lucide-check:\n",
+        {"icons": {"packs": {"brand": str(brand), "lucide": str(site_lucide)}}},
+    )
+
+    assert '<path d="M0 0h8v8H0z"/>' in html
+    assert '<circle r="4"/>' in html
+    assert html.count('class="mw-icon"') == 3
+    assert ":lucide-check:" in html
+
+
+def test_disabled_icons_extension_leaves_shortcodes_as_text() -> None:
+    html = _render_html("A :lucide-check: here.\n", {"disable": ["icons"]})
+    assert ":lucide-check:" in html
+    assert "mw-icon" not in html

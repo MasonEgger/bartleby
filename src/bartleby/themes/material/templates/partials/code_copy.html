@@ -4,6 +4,19 @@
     if (!navigator.clipboard) {
       return;
     }
+    // The text to copy: the code without any markwright annotation marker inside it, and
+    // without the spaces that stood before a marker, so a "(1)!" never lands on the clipboard.
+    function copyText(codeBlock) {
+      var copy = codeBlock.cloneNode(true);
+      copy.querySelectorAll("a.mw-annotation").forEach(function (marker) {
+        var before = marker.previousSibling;
+        if (before !== null && before.nodeType === Node.TEXT_NODE) {
+          before.textContent = before.textContent.replace(/[ \t]+$/, "");
+        }
+        marker.remove();
+      });
+      return copy.textContent || "";
+    }
     document.querySelectorAll("pre > code").forEach(function (codeBlock) {
       var pre = codeBlock.parentElement;
       if (pre.querySelector(".code-copy-button")) {
@@ -19,7 +32,7 @@
       status.setAttribute("role", "status");
       var resetTimer = null;
       button.addEventListener("click", function () {
-        navigator.clipboard.writeText(codeBlock.textContent || "").then(function () {
+        navigator.clipboard.writeText(copyText(codeBlock)).then(function () {
           button.textContent = "Copied";
           button.classList.add("is-copied");
           status.textContent = "Code copied to clipboard";

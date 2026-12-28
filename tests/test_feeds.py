@@ -498,6 +498,53 @@ def test_combined_feed_off_keeps_type_feeds(tmp_path: Path) -> None:
     ]
 
 
+def test_site_with_no_content_types_writes_no_combined_feed(tmp_path: Path) -> None:
+    """With no content types there is nothing to merge, so no root feed file is written."""
+    config = _config()
+    config.content_types.clear()
+    generate_feeds([], config, tmp_path)
+    assert not (tmp_path / "feed.xml").exists()
+    assert not (tmp_path / "atom.xml").exists()
+
+
+def test_site_with_only_a_feedless_type_writes_no_combined_feed(tmp_path: Path) -> None:
+    """A lone type with ``feeds: []`` leaves the combined feed with no source."""
+    posts = [_post(source="blog/posts/a.md", title="A", date=datetime.date(2026, 3, 1))]
+    generate_feeds(posts, _config(feeds=[]), tmp_path)
+    assert not (tmp_path / "feed.xml").exists()
+    assert not (tmp_path / "atom.xml").exists()
+
+
+def test_site_whose_only_feed_type_is_disabled_writes_no_combined_feed(tmp_path: Path) -> None:
+    """A disabled type does not count as a feed source."""
+    config = _config()
+    config.content_types["blog"].enabled = False
+    generate_feeds([], config, tmp_path)
+    assert not (tmp_path / "feed.xml").exists()
+    assert not (tmp_path / "atom.xml").exists()
+
+
+def test_one_feed_bearing_type_writes_the_combined_feed_unless_switched_off(
+    tmp_path: Path,
+) -> None:
+    """One type with feeds is enough, and ``site.feed.enabled: false`` still removes both files."""
+    config = _config()
+    generate_feeds([], config, tmp_path / "on")
+    assert (tmp_path / "on" / "feed.xml").is_file()
+    assert (tmp_path / "on" / "atom.xml").is_file()
+
+    config.site.feed = FeedConfig(enabled=False)
+    generate_feeds([], config, tmp_path / "off")
+    assert not (tmp_path / "off" / "feed.xml").exists()
+    assert not (tmp_path / "off" / "atom.xml").exists()
+
+
+def test_feed_links_omit_the_combined_feed_when_no_type_has_feeds() -> None:
+    """No page head links the combined feed when the build writes none."""
+    post = _post(source="blog/posts/a.md", title="A", date=datetime.date(2026, 1, 1))
+    assert feed_links_for_page(post, _config(feeds=[])) == []
+
+
 def test_built_site_feeds_carry_entries_for_enabled_types_only(tmp_path: Path) -> None:
     """Two enabled blog-shaped types and one disabled, built end to end."""
     config_text = (

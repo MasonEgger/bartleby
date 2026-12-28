@@ -47,6 +47,9 @@ See [Taxonomies](taxonomies.md).
 **Custom metadata** is everything else.
 In the example, `difficulty` and `last_verified` are custom metadata.
 Bartleby stores them on the page as `page.custom_metadata`, where templates can read them.
+Strings, numbers, booleans, dates, lists, and mappings are all kept, so `version: 1.2` reaches a template as the number `1.2`.
+List items and mapping keys become strings.
+A null value, such as `subtitle:` with nothing after it, means the key is absent.
 A content type can declare a schema for these fields.
 
 The [front matter fields reference](../reference/pages/front-matter-fields.md) lists each standard field with its type and default.

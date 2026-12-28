@@ -363,7 +363,7 @@ class TestBuild:
         assert not (site / "tutorials").exists()
         schema = json.loads((site / "schema.json").read_text(encoding="utf-8"))
         assert "tutorials" not in [entry["name"] for entry in schema["content_types"]]
-        assert "Intro Tutorial" not in (site / "feed.xml").read_text(encoding="utf-8")
+        assert not (site / "feed.xml").exists()
         assert "Intro Tutorial" not in (site / "llms.txt").read_text(encoding="utf-8")
         assert (site / "index.html").is_file()
 

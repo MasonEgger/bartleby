@@ -53,6 +53,58 @@
   <link rel="stylesheet" href="/css/click_to_load.css">
   <script defer src="/js/click_to_load.js"></script>
   {% endif %}
+  {# Bundled KaTeX loads only on a page whose rendered body holds an arithmatex element
+     (the uses_math flag), so a page without math fetches no typesetter and no fonts. #}
+  {% if page is defined and page.asset_usage and page.asset_usage.get('uses_math') %}
+  <link rel="stylesheet" href="/css/katex.min.css">
+  <script defer src="/js/katex.min.js"></script>
+  <script defer src="/js/katex-auto-render.min.js"></script>
+  <script defer src="/js/math.js"></script>
+  {% endif %}
+  {# Bundled tablesort loads only on a page whose rendered body holds a data table
+     (the uses_tables flag), so a page without one fetches no table sorter. #}
+  {% if page is defined and page.asset_usage and page.asset_usage.get('uses_tables') %}
+  <script defer src="/js/tablesort.min.js"></script>
+  <script defer src="/js/tables.js"></script>
+  {% endif %}
+  {# The tooltip script loads only on a page whose rendered body holds an abbreviation,
+     a footnote reference, or a titled link (the uses_tooltips flag). The annotation
+     popover script loads only on a page whose rendered body holds a markwright
+     annotation list (the uses_annotations flag). Both place their floating element with
+     the shared positioner in floating.js, which loads first on a page that uses either. #}
+  {% set uses_tooltips = page is defined and page.asset_usage and page.asset_usage.get('uses_tooltips') %}
+  {% set uses_annotations = page is defined and page.asset_usage and page.asset_usage.get('uses_annotations') %}
+  {% if uses_tooltips or uses_annotations %}
+  <script defer src="/js/floating.js"></script>
+  {% endif %}
+  {% if uses_tooltips %}
+  <script defer src="/js/tooltips.js"></script>
+  {% endif %}
+  {% if uses_annotations %}
+  <script defer src="/js/annotations.js"></script>
+  {% endif %}
+  {# The code line-selection script loads only on a page whose rendered body holds a
+     numbered code block, keyed on the data-linenos the inline numbers carry. #}
+  {% if page is defined and page.asset_usage and page.asset_usage.get('uses_code_lines') %}
+  <script defer src="/js/code_lines.js"></script>
+  {% endif %}
+  {# The linked content tabs script loads only on a page whose rendered body holds a
+     tab set (the uses_tabs flag). #}
+  {% if page is defined and page.asset_usage and page.asset_usage.get('uses_tabs') %}
+  <script defer src="/js/linked_tabs.js"></script>
+  {% endif %}
+  {# The vendored Mermaid build and its init script load only on a page whose rendered body
+     holds a markwright diagram block (the uses_mermaid flag); Mermaid loads first. #}
+  {% if page is defined and page.asset_usage and page.asset_usage.get('uses_mermaid') %}
+  <script defer src="/js/mermaid.min.js"></script>
+  <script defer src="/js/mermaid_init.js"></script>
+  {% endif %}
+  {# The lightbox script and its dialog (included in main below) load only on a page whose
+     rendered body holds a markwright lightbox link (the uses_lightbox flag). #}
+  {% set uses_lightbox = page is defined and page.asset_usage and page.asset_usage.get('uses_lightbox') %}
+  {% if uses_lightbox %}
+  <script defer src="/js/lightbox.js"></script>
+  {% endif %}
   <script defer src="/js/alpine.min.js"></script>
   <script defer src="/js/htmx.min.js"></script>
   <script defer src="/js/lunr.min.js"></script>
@@ -85,9 +137,10 @@
   {% block sidebar %}{% endblock %}
   <main id="main-content" tabindex="-1">
     {% block content %}{{ page.content | safe if page.content else "" }}{% endblock %}
+    {% if uses_lightbox %}{% include "partials/lightbox.html" %}{% endif %}
+    {% if feature is defined and feature('nav.back-to-top') %}{% include "partials/back_to_top.html" ignore missing %}{% endif %}
   </main>
   {% block toc %}{% endblock %}
-  {% if feature is defined and feature('nav.back-to-top') %}{% include "partials/back_to_top.html" ignore missing %}{% endif %}
   {% if feature is defined and feature('content.code.copy') %}{% include "partials/code_copy.html" ignore missing %}{% endif %}
   {% block footer %}{% include "partials/footer.html" %}{% endblock %}
   {% block scripts %}

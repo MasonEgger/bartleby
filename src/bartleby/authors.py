@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from bartleby.errors import format_error
+from bartleby.errors import VALUE_ERRORS, describe_value_error, format_error
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -99,8 +99,8 @@ def load_authors(authors_path: Path) -> dict[str, Author]:
     if not authors_path.exists():
         return {}
 
-    raw_text = authors_path.read_text(encoding="utf-8")
     try:
+        raw_text = authors_path.read_text(encoding="utf-8")
         parsed: Any = yaml.load(raw_text, Loader=_UniqueKeyLoader)
     except yaml.YAMLError as exc:
         raise AuthorError(
@@ -108,6 +108,9 @@ def load_authors(authors_path: Path) -> dict[str, Author]:
             hint="remove the repeated id or fix the syntax at that line",
             source=authors_path,
         ) from exc
+    except VALUE_ERRORS as exc:
+        problem, hint = describe_value_error(exc)
+        raise AuthorError(problem, hint=hint, source=authors_path) from exc
 
     if parsed is None:
         return {}

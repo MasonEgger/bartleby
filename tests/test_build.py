@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 from pathlib import Path
 
@@ -17,9 +18,13 @@ from bartleby.build import (
     build_dry_run,
     calculate_readtime,
     extract_excerpt,
+    format_page_error,
+    render_content,
 )
+from bartleby.cli import main
 from bartleby.config import ConfigError
-from bartleby.theme_loader import resolve_theme
+from bartleby.theme_loader import DEFAULT_THEME_NAME, resolve_theme
+from bartleby.urls import slugify
 from tests.config_helpers import replace_top_level_keys
 from tests.theme_helpers import material_theme
 
@@ -353,13 +358,22 @@ def test_static_file_count_excludes_generated_artifacts(project: Path) -> None:
     ``css/custom.css``), plus the two co-located assets that survive draft
     filtering (``published-with-asset/photo.png`` and the orphaned
     ``media/diagram.png``).
-    The default config also emits a search index, feeds, a sitemap, a
+    The build also emits a search index, feeds, a sitemap, a
     ``robots.txt``, ``llms.txt`` files, markdown variants, and agent-surface
     JSON; those generated artifacts must not inflate the count. This test
     asserts each of those artifacts actually exists in the tree, so it proves
     they are excluded rather than merely absent.
     """
-    result = build(project / "bartleby.yml")
+    # The combined feed needs a content type with feeds, and the fixture declares none.
+    config_path = project / "bartleby.yml"
+    config_text = config_path.read_text(encoding="utf-8")
+    config_path.write_text(
+        config_text.replace(
+            "    path: blog/posts\n", "    path: blog/posts\n    feeds: [rss, atom]\n"
+        ),
+        encoding="utf-8",
+    )
+    result = build(config_path)
     site_dir = project / "site"
 
     # Prove the generated artifacts are present, so their exclusion is real.
@@ -669,6 +683,25 @@ def test_build_collects_all_page_errors_into_one_build_error(project: Path) -> N
     reported = "\n".join(str(error.file_path) for error in collected)
     assert "first-post.md" in reported
     assert "second-post.md" in reported
+
+
+def test_build_collects_broken_shortcode_fragments(project: Path) -> None:
+    """Two pages that call a fragment with a Jinja error give two page errors in one report."""
+    (project / "shortcodes").mkdir()
+    (project / "shortcodes" / "broken.html").write_text("{{ missing.attr }}", encoding="utf-8")
+    posts = project / "content" / "blog" / "posts"
+    for name in ("first-post.md", "second-post.md"):
+        text = (posts / name).read_text(encoding="utf-8")
+        (posts / name).write_text(f"{text}\n[% broken %]\n", encoding="utf-8")
+
+    with pytest.raises(BuildError) as exc:
+        build(project / "bartleby.yml")
+
+    assert [error.file_path for error in exc.value.errors] == [
+        "blog/posts/first-post.md",
+        "blog/posts/second-post.md",
+    ]
+    assert all("shortcode 'broken' failed" in error.message for error in exc.value.errors)
 
 
 def test_failed_build_leaves_existing_site_untouched(project: Path) -> None:
@@ -1205,3 +1238,521 @@ def test_build_accepts_a_runtime_dry_run_flag(project: Path) -> None:
     flag = False
     assert isinstance(build(project / "bartleby.yml", dry_run=flag), BuildResult)
     assert isinstance(build_dry_run(project / "bartleby.yml"), DryRunResult)
+
+
+# Four front matter lines, then the unclosed [tab One] on body line 3 (file line 7).
+_UNCLOSED_TAB_PAGE = "---\ntitle: Tabs\ndescription: d\n---\nIntro.\n\n[tab One]\n\nText.\n"
+
+
+def _diagnostic_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The bartleby WARNING lines that come from a markwright diagnostic (they carry a fix)."""
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelname == "WARNING" and "(fix: " in record.getMessage()
+    ]
+
+
+def test_markwright_diagnostic_logs_one_warning_with_the_file_line(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An unclosed ``[tab]`` is one warning at the file line: body line plus front matter."""
+    (project / "content" / "tabs.md").write_text(_UNCLOSED_TAB_PAGE, encoding="utf-8")
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml")
+
+    warnings = _diagnostic_warnings(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].startswith("tabs.md:7: ")
+    assert "[tab]" in warnings[0]
+    assert warnings[0].endswith(")")
+
+
+def test_markwright_no_target_diagnostic_has_no_line(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A ``[grid]`` with nothing after it has no line or directive, so the label is the file."""
+    (project / "content" / "grid.md").write_text(
+        "---\ntitle: Grid\n---\n\n[grid]\n\nJust prose.\n", encoding="utf-8"
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml")
+
+    warnings = _diagnostic_warnings(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].startswith("grid.md: ")
+    assert "(fix: " in warnings[0]
+    assert warnings[0].endswith(")")
+
+
+def test_disallowed_environment_is_reported_once_from_markwright(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A disallowed environment is one warning (markwright's), with the allow-list fix."""
+    replace_top_level_keys(
+        project / "bartleby.yml", "markwright:\n  fence:\n    allowed_environments: [a]\n"
+    )
+    (project / "content" / "envs.md").write_text(
+        "---\ntitle: Envs\n---\n\n```\n[environment zed]\nssh host\n```\n", encoding="utf-8"
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml")
+
+    warnings = [line for line in _diagnostic_warnings(caplog) if "zed" in line]
+    assert len(warnings) == 1
+    assert warnings[0].startswith("envs.md:6: ")
+    assert "markwright.fence.allowed_environments" in warnings[0]
+    assert "markwright.warn" in warnings[0]
+
+
+def test_markwright_warn_false_silences_diagnostics(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``markwright.warn: false`` logs no diagnostic and the site still builds."""
+    replace_top_level_keys(project / "bartleby.yml", "markwright:\n  warn: false\n")
+    (project / "content" / "tabs.md").write_text(_UNCLOSED_TAB_PAGE, encoding="utf-8")
+    with caplog.at_level("WARNING", logger="bartleby"):
+        result = build(project / "bartleby.yml")
+
+    assert _diagnostic_warnings(caplog) == []
+    assert (project / "site" / "tabs" / "index.html").is_file()
+    assert result.page_count > 0
+
+
+def test_markwright_diagnostic_from_a_replaced_source_has_no_line(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A source from ``on_page_read_source`` has no file lines to map, so the label is the file."""
+    (project / "content" / "tabs.md").write_text(
+        "---\ntitle: Tabs\n---\nClean.\n", encoding="utf-8"
+    )
+    hooks_dir = project / "hooks"
+    hooks_dir.mkdir()
+    (hooks_dir / "replace.py").write_text(
+        "# ABOUTME: Test hook that swaps one page's source for an unclosed tab.\n"
+        "# The build then cannot map the diagnostic's line back to the file.\n"
+        "def on_page_read_source(page, config):\n"
+        "    if page.title == 'Tabs':\n"
+        "        return 'Intro.\\n\\n[tab One]\\n\\nText.\\n'\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml")
+
+    warnings = _diagnostic_warnings(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].startswith("tabs.md: ")
+
+
+def test_markwright_diagnostic_after_a_line_changing_shortcode_has_no_line(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A shortcode that expands to more lines shifts the body, so the label is the file."""
+    shortcodes = project / "templates" / "shortcodes"
+    shortcodes.mkdir(parents=True)
+    (shortcodes / "three.html").write_text("one\n\ntwo\n\nthree\n", encoding="utf-8")
+    (project / "content" / "tabs.md").write_text(
+        "---\ntitle: Tabs\n---\n[% three %]\n\n[tab One]\n\nText.\n", encoding="utf-8"
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml")
+
+    warnings = _diagnostic_warnings(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].startswith("tabs.md: ")
+
+
+def test_markwright_diagnostic_after_a_line_changing_markdown_hook_has_no_line(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An ``on_page_markdown`` hook that adds a line shifts the body; the label is the file."""
+    (project / "content" / "tabs.md").write_text(_UNCLOSED_TAB_PAGE, encoding="utf-8")
+    hooks_dir = project / "hooks"
+    hooks_dir.mkdir()
+    (hooks_dir / "prepend.py").write_text(
+        "# ABOUTME: Test hook that prepends a line to one page's Markdown.\n"
+        "# The build then cannot map the diagnostic's line back to the file.\n"
+        "def on_page_markdown(markdown, page, config):\n"
+        "    if page.title == 'Tabs':\n"
+        "        return 'Added.\\n' + markdown\n"
+        "    return markdown\n",
+        encoding="utf-8",
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml")
+
+    warnings = _diagnostic_warnings(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].startswith("tabs.md: ")
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_markwright_diagnostic_never_fails_the_build(
+    project: Path, monkeypatch: pytest.MonkeyPatch, strict: bool
+) -> None:
+    """A diagnostic stays a warning: ``bartleby build`` exits 0 with and without ``--strict``."""
+    from bartleby.cli import main
+
+    (project / "content" / "tabs.md").write_text(_UNCLOSED_TAB_PAGE, encoding="utf-8")
+    monkeypatch.chdir(project)
+    main(["build", "--strict"] if strict else ["build"])
+    assert (project / "site" / "tabs" / "index.html").is_file()
+
+
+_ICON_PAGE = "---\ntitle: Icons\n---\n\nAlert :octicons-alert-16: and check :lucide-check: here.\n"
+
+
+@pytest.mark.parametrize("theme_name", [DEFAULT_THEME_NAME, material_theme().chain[0].name])
+def test_icon_shortcodes_build_to_inline_svg_in_each_theme(
+    tmp_path: Path, theme_name: str
+) -> None:
+    """Both bundled packs inline their SVG in the built page, with no image or remote URL."""
+    config_path = _write_themed_project(tmp_path, f"  name: {theme_name}\n")
+    (tmp_path / "content" / "icons.md").write_text(_ICON_PAGE, encoding="utf-8")
+
+    build(config_path)
+
+    html = (tmp_path / "site" / "icons" / "index.html").read_text(encoding="utf-8")
+    body = html[html.index("Alert") : html.index("here.")]
+    assert body.count('<span aria-hidden="true" class="mw-icon"><svg') == 2
+    assert "<img" not in body
+    assert "http" not in body.replace('xmlns="http://www.w3.org/2000/svg"', "")
+
+
+def test_page_without_icon_shortcodes_is_unchanged_by_the_icons_extension(
+    tmp_path: Path,
+) -> None:
+    """The icons extension is a no-op on a page that holds no shortcode."""
+    outputs: list[str] = []
+    for markwright_body in ("", "markwright:\n  disable: [icons]\n"):
+        project = tmp_path / f"project-{len(outputs)}"
+        project.mkdir()
+        config_path = _write_themed_project(project, f"  name: {DEFAULT_THEME_NAME}\n")
+        config_path.write_text(
+            config_path.read_text(encoding="utf-8") + markwright_body, encoding="utf-8"
+        )
+        build(config_path)
+        outputs.append((project / "site" / "index.html").read_text(encoding="utf-8"))
+    assert outputs[0] == outputs[1]
+
+
+def test_template_prints_a_float_custom_field(project: Path) -> None:
+    """A float in the front matter reaches the template as the number the author wrote."""
+    templates = project / "templates"
+    templates.mkdir(exist_ok=True)
+    (templates / "release.html").write_text(
+        "<p>v{{ page.custom_metadata.version }}</p>", encoding="utf-8"
+    )
+    (project / "content" / "release.md").write_text(
+        "---\ntitle: Release\ntemplate: release.html\nversion: 1.2\n---\n", encoding="utf-8"
+    )
+    build(project / "bartleby.yml")
+    rendered = (project / "site" / "release" / "index.html").read_text(encoding="utf-8")
+    assert "<p>v1.2</p>" in rendered
+
+
+# --- warnings on BuildResult -------------------------------------------------
+
+
+def test_build_result_carries_the_warnings_in_logged_order(
+    project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``BuildResult.warnings`` is what the build logged, a hook's own warnings included."""
+    (project / "content" / "tabs.md").write_text(
+        _UNCLOSED_TAB_PAGE + "\n[x](gone.md)\n", encoding="utf-8"
+    )
+    (project / "hooks").mkdir(exist_ok=True)
+    (project / "hooks" / "late.py").write_text(
+        "import logging\n"
+        "def on_shutdown():\n"
+        "    logging.getLogger('bartleby.late').warning('done after %d', 2)\n",
+        encoding="utf-8",
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        result = build(project / "bartleby.yml")
+
+    assert result.warnings == [
+        record.getMessage() for record in caplog.records if record.levelname == "WARNING"
+    ]
+    assert any("[tab]" in message for message in result.warnings)
+    assert any("gone.md" in message for message in result.warnings)
+    assert result.warnings[-1] == "done after 2"
+
+    # Each build starts from none.
+    (project / "content" / "tabs.md").unlink()
+    (project / "hooks" / "late.py").unlink()
+    assert build(project / "bartleby.yml").warnings == []
+
+
+def test_no_handler_is_left_after_a_build(project: Path) -> None:
+    """The collector is attached for one build only, whether the build finishes or fails."""
+    logger = logging.getLogger("bartleby")
+    before = list(logger.handlers)
+    build(project / "bartleby.yml")
+    assert logger.handlers == before
+
+    (project / "content" / "bad.md").write_text("[% no_such_card %]\n", encoding="utf-8")
+    with pytest.raises(BuildError):
+        build(project / "bartleby.yml")
+    assert logger.handlers == before
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    ["'%d pages', 'many'", "'%c', 99999999", "'%s', Unprintable()"],
+    ids=["type", "overflow", "str-raises"],
+)
+def test_malformed_log_call_in_a_hook_does_not_end_the_build(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    arguments: str,
+) -> None:
+    """A message that cannot be formatted is reported the way ``logging`` reports it."""
+    # pytest's own handler on the root logger raises for such a message.
+    monkeypatch.setattr(logging.getLogger("bartleby"), "propagate", False)
+    (project / "hooks").mkdir(exist_ok=True)
+    (project / "hooks" / "bad_log.py").write_text(
+        "import logging\n"
+        "class Unprintable:\n"
+        "    def __str__(self):\n"
+        "        raise AttributeError('no name')\n"
+        "def on_startup(command):\n"
+        f"    logging.getLogger('bartleby').warning({arguments})\n",
+        encoding="utf-8",
+    )
+    result = build(project / "bartleby.yml")
+    assert result.warnings == []
+    stderr = capsys.readouterr().err
+    assert "--- Logging error ---" in stderr
+    assert "Traceback (most recent call last):" in stderr
+
+
+_COLLISION_SITE = (
+    "site: {title: T, url: https://example.com}\n"
+    "content_types: {blog: {path: blog/posts, url_base: blog, taxonomies: [tags]}}\n"
+    "taxonomies: {tags: {}}\n"
+)
+
+
+def _colliding_site(root: Path, files: dict[str, str]) -> Path:
+    """Write a small site with a ``blog`` type, plus ``files``; return its config path."""
+    for name, text in {"bartleby.yml": _COLLISION_SITE, **files}.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root / "bartleby.yml"
+
+
+def _collision_lines(config_path: Path, *, include_drafts: bool = False) -> list[str]:
+    """Build a site that must fail and return its page errors as printed."""
+    with pytest.raises(BuildError) as exc:
+        build(config_path, include_drafts=include_drafts)
+    return [format_page_error(error) for error in exc.value.errors]
+
+
+_SAME = "---\nurl: /same/\n---\nText.\n"
+
+
+def test_two_pages_on_one_url_fail_and_keep_the_previous_output(tmp_path: Path) -> None:
+    """One error names both files and the fix, and the last good site stays as it was."""
+    config_path = _colliding_site(tmp_path, {"content/a.md": "A.\n"})
+    build(config_path)
+    before = {path: path.read_bytes() for path in (tmp_path / "site").rglob("*") if path.is_file()}
+
+    _colliding_site(tmp_path, {"content/a.md": _SAME, "content/b.md": _SAME})
+    assert _collision_lines(config_path) == [
+        "a.md: a.md and b.md have the same output URL, /same/ "
+        "(fix: set a different `url` in the front matter of one of them)"
+    ]
+    after = {path: path.read_bytes() for path in (tmp_path / "site").rglob("*") if path.is_file()}
+    assert after == before
+    assert not list(tmp_path.glob(".bartleby-*"))
+
+
+def test_three_pages_on_one_url_are_one_error(tmp_path: Path) -> None:
+    """The error names all three, however each one spells the URL."""
+    same = {f"content/{name}.md": _SAME for name in "ab"}
+    config_path = _colliding_site(tmp_path, {**same, "content/same.md": "Text.\n"})
+    assert _collision_lines(config_path) == [
+        "a.md: a.md, b.md, and same.md have the same output URL, /same/ "
+        "(fix: set a different `url` in the front matter of all but one of them)"
+    ]
+
+
+def test_collision_hint_offers_slug_only_where_a_slug_moves_the_page(tmp_path: Path) -> None:
+    """Two posts with one file name can set ``slug``, and following the hint fixes the build."""
+    config_path = _colliding_site(
+        tmp_path,
+        {
+            "content/blog/posts/2025/trip.md": "One.\n",
+            "content/blog/posts/2026/trip.md": "Two.\n",
+        },
+    )
+    assert _collision_lines(config_path) == [
+        "blog/posts/2025/trip.md: blog/posts/2025/trip.md and blog/posts/2026/trip.md have the "
+        "same output URL, /blog/trip/ "
+        "(fix: set a different `slug` or `url` in the front matter of one of them)"
+    ]
+    _colliding_site(tmp_path, {"content/blog/posts/2026/trip.md": "---\nslug: rome\n---\nTwo.\n"})
+    build(config_path)
+    assert (tmp_path / "site" / "blog" / "rome" / "index.html").is_file()
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        (
+            {"content/tags/index.md": "My tags.\n"},
+            "tags/index.md: tags/index.md and the generated taxonomy page 'Tags' have the same "
+            "output URL, /tags/ (fix: set a different `url` in the front matter of tags/index.md)",
+        ),
+        (
+            {"content/a.md": "---\nurl: /blog/\n---\n"},
+            "a.md: a.md and the generated listing 'Blog' have the same output URL, /blog/ "
+            "(fix: set a different `url` in the front matter of a.md)",
+        ),
+        (
+            {"bartleby.yml": _COLLISION_SITE.replace("blog: {path", "tags: {path")},
+            "bartleby.yml: the generated taxonomy page 'Tags' and the generated listing 'Tags' "
+            "have the same output URL, /tags/ "
+            "(fix: rename the content type `tags` or the taxonomy of that name)",
+        ),
+        (
+            {"content/blog/posts/a.md": "---\ntags: ['!!!']\n---\n"},
+            "bartleby.yml: the generated taxonomy page 'Tags' and the generated taxonomy page "
+            "'Tags: !!!' have the same output URL, /tags/ "
+            "(fix: rename the term '!!!' in the pages that use it)",
+        ),
+        (
+            {
+                "bartleby.yml": _COLLISION_SITE.replace("tags: {}", "tags: {slug_format: x}"),
+                "content/blog/posts/a.md": "---\ntags: [a, b]\n---\n",
+            },
+            "bartleby.yml: the generated taxonomy page 'Tags: a' and the generated taxonomy page "
+            "'Tags: b' have the same output URL, /tags/x/ "
+            "(fix: put `{slug}` in `taxonomies.tags.slug_format`)",
+        ),
+        (
+            {
+                "bartleby.yml": _COLLISION_SITE.replace(
+                    "url_base: blog",
+                    "url_base: blog, pagination: {enabled: true, per_page: 1, url_format: more}",
+                ),
+                **{f"content/blog/posts/{name}.md": "Text.\n" for name in "abc"},
+            },
+            "bartleby.yml: the generated listing 'Blog' (page 2) and the generated listing 'Blog' "
+            "(page 3) have the same output URL, /blog/more/ "
+            "(fix: put `{page}` in `content_types.blog.pagination.url_format`)",
+        ),
+    ],
+    ids=["taxonomy-index", "listing", "type-and-taxonomy", "empty-slug", "slug-format", "page"],
+)
+def test_collision_with_a_generated_page_names_it(
+    tmp_path: Path, files: dict[str, str], expected: str
+) -> None:
+    """A page Bartleby generates counts, and the fix is one the author can make."""
+    lines = _collision_lines(_colliding_site(tmp_path, {"content/index.md": "Home.\n", **files}))
+    assert lines[0] == expected
+
+
+def test_colliding_draft_counts_only_when_drafts_are_built(tmp_path: Path) -> None:
+    """A draft may hold a published page's URL until it is built beside it."""
+    draft = "---\nurl: /a/\ndraft: true\n---\nB.\n"
+    config_path = _colliding_site(tmp_path, {"content/a.md": "A.\n", "content/b.md": draft})
+    build(config_path)
+    assert _collision_lines(config_path, include_drafts=True) == [
+        "a.md: a.md and b.md have the same output URL, /a/ "
+        "(fix: set a different `url` in the front matter of one of them)"
+    ]
+
+
+@pytest.mark.parametrize("shape", ["blog", "docs"])
+def test_shipped_sites_build_with_no_warning_and_no_collision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str
+) -> None:
+    """Paginated listings, scoped and global terms, and ``404.html`` each have their own URL."""
+    if shape == "docs":
+        source = Path(__file__).parent.parent / "docs"
+        shutil.copytree(source, tmp_path / shape, ignore=shutil.ignore_patterns("site"))
+    else:
+        monkeypatch.chdir(tmp_path)
+        main(["new", "site", shape, "--blog"])
+        (tmp_path / shape / "content" / "blog" / "index.md").write_text("Hello.\n", "utf-8")
+        replace_top_level_keys(
+            tmp_path / shape / "bartleby.yml",
+            "content_types:\n  blog:\n    path: blog/posts\n    taxonomies: [tags]\n"
+            "    pagination: {enabled: true, per_page: 1}\n",
+        )
+        for name in ("one", "two"):
+            post = f"---\ntitle: {name}\ndate: 2026-01-01\ntags: [{name}]\n---\nText.\n"
+            (tmp_path / shape / "content" / "blog" / "posts" / f"{name}.md").write_text(post)
+    config_path = tmp_path / shape / "bartleby.yml"
+    result = build(config_path)
+    assert result.warnings == []
+
+    pages = render_content(config_path).pages
+    slugs = {
+        slugify(value)
+        for page in pages
+        if page.content_type_name
+        for value in page.taxonomy_values.get("tags", [])
+    }
+    term_pages = {
+        path.parent.name for path in (config_path.parent / "site" / "tags").glob("*/index.html")
+    }
+    assert term_pages == slugs
+
+
+@pytest.mark.parametrize("url", ["/x/../about/", "/./about/", "/../about/", "../../about"])
+def test_dot_segments_in_a_url_do_not_hide_a_collision(tmp_path: Path, url: str) -> None:
+    """``.`` and ``..`` resolve as a browser resolves them, so the pages share ``/about/``."""
+    config_path = _colliding_site(
+        tmp_path,
+        {"content/about.md": "About.\n", "content/b.md": f"---\nurl: {url}\n---\nOther.\n"},
+    )
+    assert _collision_lines(config_path) == [
+        "about.md: about.md and b.md have the same output URL, /about/ "
+        "(fix: set a different `url` in the front matter of one of them)"
+    ]
+
+
+@pytest.mark.parametrize(
+    "front_matter",
+    [
+        "url: ../../escaped",
+        "url: /../../escaped/",
+        "slug: ../../escaped",
+        "url_base: ../../escaped",
+    ],
+)
+def test_no_front_matter_field_writes_outside_the_output(
+    tmp_path: Path, front_matter: str
+) -> None:
+    """A leading ``..`` stops at the site root: the page, its variant, and its image stay in."""
+    project = tmp_path / "outer" / "project"
+    post = "content/blog/posts/trip/index.md"
+    config_path = _colliding_site(
+        project,
+        {post: f"---\n{front_matter}\n---\nText.\n", "content/blog/posts/trip/map.svg": ""},
+    )
+    before = {path for path in tmp_path.rglob("*") if path.is_file()}
+    build(config_path)
+    written = {path for path in tmp_path.rglob("*") if path.is_file()} - before
+    assert all(path.is_relative_to(project / "site") for path in written)
+    (image,) = (project / "site").rglob("map.svg")
+    assert "escaped" in image.as_posix()
+    assert (image.parent / "index.html").is_file()
+    assert (image.parent / "index.md").is_file()
+
+
+def test_slug_format_that_climbs_out_of_its_taxonomy_is_a_collision(tmp_path: Path) -> None:
+    """Both scopes' term pages stop at the site root, and nothing is written."""
+    project = tmp_path / "outer" / "project"
+    config = _COLLISION_SITE.replace("tags: {}", "tags: {slug_format: '../../../../{slug}'}")
+    post = "---\ntags: [escaped]\n---\nText.\n"
+    files = {"bartleby.yml": config, "content/blog/posts/a.md": post}
+    (line,) = _collision_lines(_colliding_site(project, files))
+    assert line.endswith("(fix: remove the `..` from `taxonomies.tags.slug_format`)")
+    assert not list(tmp_path.rglob("escaped"))

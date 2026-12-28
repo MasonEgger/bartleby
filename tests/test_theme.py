@@ -170,6 +170,16 @@ def test_back_to_top_feature_enabled_includes_markup() -> None:
     assert "back-to-top" in rendered
 
 
+def test_back_to_top_link_sits_inside_the_main_landmark() -> None:
+    """The back-to-top link renders inside ``main``, so it is never outside a landmark."""
+    rendered = (
+        _env(features=["nav.back-to-top"]).get_template("base.html").render(**_base_context())
+    )
+    main_open = rendered.index("<main")
+    main_close = rendered.index("</main>")
+    assert main_open < rendered.index("back-to-top") < main_close
+
+
 def test_back_to_top_feature_disabled_removes_markup() -> None:
     """Disabling ``nav.back-to-top`` removes the back-to-top button entirely."""
     rendered = _env(features=[]).get_template("base.html").render(**_base_context())
@@ -311,12 +321,14 @@ def test_base_html_wires_search_and_dark_mode_to_bundles() -> None:
     assert "/js/lunr.min.js" in rendered
     # Search container wired to Alpine + the lunr-backed search hook.
     assert "search-modal" in rendered
-    assert "bartleby:search-open" in rendered
     assert 'x-data="bartlebySearch()"' in rendered
+    # The header field binds the trigger component; the open event lives in the engine.
+    assert 'x-data="bartlebySearchTrigger()"' in rendered
     # The engine is a base static script loaded ahead of Alpine, not inline markup.
     assert "/js/search.js" in rendered
     assert rendered.index("/js/search.js") < rendered.index("/js/alpine.min.js")
     engine = (bundled_theme_root("base") / "static" / "js" / "search.js").read_text()
+    assert "bartleby:search-open" in engine
     assert "/search/search_index.json" in engine
     assert "lunr(" in engine
     # Dark-mode toggle wired to Alpine.

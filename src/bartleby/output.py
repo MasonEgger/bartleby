@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from bartleby.build import BuildResult
+    from bartleby.build import BuildResult, PageError
     from bartleby.config_schema import ConfigField
 
 # Meaningful exit codes (spec.md "Global Flags"): 0 success, 1 error, 2 usage error.
@@ -36,22 +36,35 @@ class Result(Protocol):
 
 @dataclass(slots=True)
 class Warning:
-    """A non-fatal advisory tied to a content file."""
+    """A non-fatal advisory.
 
-    file: str
+    :ivar file: The content file it is tied to, or ``None`` for a logged message, which
+        names its own source. JSON leaves the key out then.
+    :ivar code: The kind of advisory, or ``None``, left out the same way.
+    """
+
     message: str
-    code: str
+    file: str | None = None
+    code: str | None = None
 
     def to_dict(self) -> dict[str, object]:
-        return {"file": self.file, "message": self.message, "code": self.code}
+        payload: dict[str, object] = {"message": self.message}
+        if self.file is not None:
+            payload["file"] = self.file
+        if self.code is not None:
+            payload["code"] = self.code
+        return payload
 
 
 @dataclass(slots=True)
 class ValidationError:
-    """A fatal validation failure with file/line/field locality."""
+    """One ``validate`` finding, an error or a warning, with file/line/field locality.
+
+    :ivar line: The 1-based line in the file, or ``None`` when the file holds no such line.
+    """
 
     file: str
-    line: int
+    line: int | None
     field: str
     message: str
     code: str
@@ -65,10 +78,18 @@ class ValidationError:
             "code": self.code,
         }
 
+    def to_text(self) -> str:
+        location = self.file if self.line is None else f"{self.file}:{self.line}"
+        return f"{location} [{self.code}] {self.field}: {self.message}"
+
 
 @dataclass(slots=True)
 class BuildOutput:
-    """Result of ``bartleby build`` (spec.md ``bartleby build`` JSON output)."""
+    """Result of ``bartleby build`` (spec.md ``bartleby build`` JSON output).
+
+    :ivar warnings: Every warning the build logged. Text mode leaves them out, since each
+        one is already a log line on stderr.
+    """
 
     pages: int
     static_files: int
@@ -85,6 +106,7 @@ class BuildOutput:
             static_files=result.static_file_count,
             duration_ms=round(result.duration_seconds * 1000),
             output_dir=result.output_dir,
+            warnings=[Warning(message=message) for message in result.warnings],
         )
 
     @property
@@ -103,11 +125,9 @@ class BuildOutput:
         }
 
     def to_text(self) -> str:
-        lines = [
+        return (
             f"Built {self.pages} pages ({self.static_files} static files) into {self.output_dir}"
-        ]
-        lines += [f"warning [{w.code}] {w.file}: {w.message}" for w in self.warnings]
-        return "\n".join(lines)
+        )
 
 
 @dataclass(slots=True)
@@ -145,31 +165,40 @@ class DryRunOutput:
 
 @dataclass(slots=True)
 class ValidateOutput:
-    """Result of ``bartleby validate`` (spec.md ``bartleby validate`` JSON output)."""
+    """Result of ``bartleby validate`` (spec.md ``bartleby validate`` JSON output).
+
+    :ivar note: Which checks did not run because of the errors, or ``None`` when every check
+        ran. JSON leaves the key out then.
+    """
 
     valid: bool
     files_checked: int
     errors: list[ValidationError] = field(default_factory=list)
     warnings: list[ValidationError] = field(default_factory=list)
+    note: str | None = None
 
     @property
     def exit_code(self) -> int:
         return EXIT_SUCCESS if self.valid else EXIT_ERROR
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "valid": self.valid,
             "errors": [error.to_dict() for error in self.errors],
             "warnings": [warning.to_dict() for warning in self.warnings],
             "files_checked": self.files_checked,
         }
+        if self.note is not None:
+            payload["note"] = self.note
+        return payload
 
     def to_text(self) -> str:
         if self.valid:
             return f"validation passed ({self.files_checked} files checked)"
         lines = [f"validation failed ({self.files_checked} files checked)"]
-        lines += [f"{e.file}:{e.line} [{e.code}] {e.field}: {e.message}" for e in self.errors]
-        lines += [f"{w.file}:{w.line} [{w.code}] {w.field}: {w.message}" for w in self.warnings]
+        lines += [finding.to_text() for finding in self.errors + self.warnings]
+        if self.note is not None:
+            lines.append(f"note: {self.note}")
         return "\n".join(lines)
 
 
@@ -271,6 +300,50 @@ class NewPostOutput:
 
 
 @dataclass(slots=True)
+class NewPageOutput:
+    """Result of ``bartleby new page``: the page file and what happened to its nav entry.
+
+    ``created`` is false when the page already existed with the same title and was left
+    alone. ``nav_status`` is ``appended`` when the entry was added to ``nav``, ``present``
+    when ``nav`` already linked the page, and ``automatic`` when the site has no explicit
+    ``nav``, so the navigation is built from the content tree and the file was not touched.
+    """
+
+    path: str
+    created: bool
+    config: str
+    nav_title: str
+    nav_target: str
+    nav_status: str
+
+    @property
+    def exit_code(self) -> int:
+        return EXIT_SUCCESS
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "status": "success",
+            "path": self.path,
+            "created": self.created,
+            "config": self.config,
+            "nav": {"title": self.nav_title, "target": self.nav_target, "status": self.nav_status},
+        }
+
+    def to_text(self) -> str:
+        if self.created:
+            page_line = f"Created page {self.path}"
+        else:
+            page_line = f"Page {self.path} already exists; left unchanged"
+        entry = f"'{self.nav_title}: {self.nav_target}'"
+        nav_lines = {
+            "appended": f"Added nav entry {entry} to {self.config}",
+            "present": f"nav in {self.config} already links {self.nav_target}; left unchanged",
+            "automatic": f"{self.config} has no nav list, so the page joins the automatic nav",
+        }
+        return "\n".join([page_line, nav_lines[self.nav_status]])
+
+
+@dataclass(slots=True)
 class RawOutput:
     """A pre-serialised text payload (e.g. export output) emitted as-is.
 
@@ -320,12 +393,15 @@ class ErrorOutput:
     """A failure rendered to stderr (text) or stdout (json) per the error contract.
 
     :ivar usage: When ``True``, the failure is a usage error and exits 2.
+    :ivar errors: Every page error of a failed build, the first included, or ``None`` for
+        any other failure. JSON leaves the key out then.
     """
 
     message: str
     code: str
     file: str | None = None
     usage: bool = False
+    errors: list[PageError] | None = None
 
     @property
     def exit_code(self) -> int:
@@ -335,6 +411,10 @@ class ErrorOutput:
         payload: dict[str, object] = {"error": self.message, "code": self.code}
         if self.file is not None:
             payload["file"] = self.file
+        if self.errors is not None:
+            payload["errors"] = [
+                {"file": error.file_path, "message": error.message} for error in self.errors
+            ]
         return payload
 
     def to_text(self) -> str:

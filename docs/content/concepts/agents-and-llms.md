@@ -41,7 +41,7 @@ The CLI answers the same questions live, and every command takes `--output json`
 - `bartleby schema` prints the schema of a content type, the authors, or the taxonomies.
   It uses the same derivation as `schema.json`, so the two agree.
 - `bartleby content list` and `bartleby content get` query the pages.
-- `bartleby render` renders one file for fast feedback.
+- `bartleby render` prints one page's body as the build renders it.
 - `bartleby export` writes the published content as JSONL, JSON, or CSV.
 - `bartleby lint` checks content quality and accessibility; `--list-rules` prints the rule table, and the review skill carries it.
 - `bartleby generate-skill` writes agent skills, described next.
@@ -63,6 +63,7 @@ Voice, audience, and constraints appear in the skills only when you declare them
 
 Three toggles under `ai` control what Bartleby publishes: `llms_txt`, `llms_full_txt`, and `markdown_variants`.
 A fourth, `agent_surface`, controls `schema.json` and `content-index.json`.
+The files that remain link only to what exists: without Markdown variants, `llms.txt` links to each page's HTML.
 Whether crawlers may index the site is a different decision, and `robots.txt` handles it.
 Keeping the two apart lets you publish `llms.txt` for agents that act on a person's request while still blocking opportunistic crawlers.
 The [crawler directives guide](../guides/posts/ai-crawler-directives.md) shows how.

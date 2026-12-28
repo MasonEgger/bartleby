@@ -10,6 +10,11 @@ Bartleby loads it once at the start of every build.
 The `site` section is the only required one.
 A key written twice in one mapping is a config error naming the line, because the second value would silently replace the first.
 
+A key Bartleby does not know is a config error at any depth, and the message names the full path and the closest accepted key.
+`dev_server: {prot: 8001}` fails with `dev_server.prot: unknown key (fix: did you mean 'dev_server.port'?)`, the same answer `--set` and `bartleby config set` give.
+Five places take any key: `markwright` (markwright validates that section itself), `plugins`, `theme.tokens`, `theme.icon_packs`, and `ai.robots`.
+The names you choose for content types, taxonomies, and metadata fields are open too.
+
 Each section below has a short example and the notes that the tables cannot hold.
 The [Option Reference](#option-reference) at the end lists every key with its type, default, allowed values, and whether it is required.
 That list is generated from the same schema that `bartleby config schema` prints and `bartleby new site --full-config` writes, and a test fails when the page and the schema disagree.
@@ -44,6 +49,7 @@ Override it for one run with `--base-url` or `--set site.url=...`.
 A string key left null in the file (`description:` with nothing after it) reads as its default.
 
 The `site.feed` block controls the aggregate feed that merges items across content types.
+The build writes that feed, and links it from page heads, only when at least one enabled content type has `feeds`.
 A type listed in `site.feed.include` must define `feeds`.
 Leave `include` empty to merge every type that has its own `feeds`.
 
@@ -60,7 +66,24 @@ nav:
   - Docs:
       - Intro: docs/intro.md
       - Guide: docs/guide.md
+  - Source: https://github.com/example/project
 ```
+
+Each entry is a title and a target.
+The target decides what the entry becomes:
+
+| Target | Becomes |
+|---|---|
+| A path that ends in `.md` | A link to that page. Write the path relative to `content/`. |
+| A directory that ends in `/` | A section that holds the directory's pages, or a link to the listing when the directory is or holds a content type |
+| A URL with a scheme, such as `https://` or `mailto:` | An external link, printed as written |
+| A list of entries | A section |
+
+A `.md` target must exist under `content/`.
+A missing file is a `config_error` that names the entry and suggests the closest file.
+A target whose file exists but whose page is not in the build, such as a draft or an excluded file, is left out of the navigation with a warning.
+So is a listing's intro file, such as `blog/index.md`: write `blog/` to link the listing.
+An entry with no title, such as a bare `- index.md`, is left out with a warning too.
 
 ## `content_types`
 
@@ -97,7 +120,7 @@ content_types:
 
 `<field>` stands for a field name that you choose.
 The supported types are listed in [Front matter fields](front-matter-fields.md#custom-metadata).
-`url_format` accepts the placeholders `{slug}`, `{date:FORMAT}` (strftime), `{title}`, and `{categories}`.
+`url_format` accepts the placeholders `{slug}`, `{date:FORMAT}` (strftime), `{title}`, and `{categories}`; any other placeholder is a config error.
 Setting `enabled: false` skips the type's pages, listing, and feeds and keeps the block, as `bartleby disable` does.
 See [Enable Content Types](../../guides/posts/enable-content-types.md) for the commands.
 
@@ -144,14 +167,16 @@ theme:
     fontawesome: true
     octicons: true
     simple: true
+    lucide: true
   logo: "img/logo.svg"
   favicon: "img/favicon.ico"
 ```
 
 `theme.color_mode.default` is the starting mode, `light` or `dark`.
 Without it, the toggle follows the reader's system setting.
-`theme.icon_packs` maps a bundled pack to a flag: `material`, `fontawesome`, `octicons`, and `simple`.
+`theme.icon_packs` maps a bundled pack to a flag: `material`, `fontawesome`, `octicons`, `simple`, and `lucide`.
 Every pack is on until you set it to `false`.
+`octicons` and `lucide` ship whole, so those two packs have icon shortcodes in Markdown, such as `:octicons-alert-16:` and `:lucide-check:`; setting either to `false` turns its shortcodes back into text.
 `theme.logo` and `theme.favicon` take a path relative to `static/` or a full URL, so `img/logo.svg` is the file `static/img/logo.svg`.
 The bundled themes show the logo before the site title in the header and link the favicon from the `<head>`.
 Templates read them as `config.theme.logo` and `config.theme.favicon`, both root-relative URLs such as `/img/logo.svg`.
@@ -264,6 +289,19 @@ markwright:
   disable: [twitter]
 ```
 
+A site adds its own icon pack under `markwright.icons.packs`, a pack name mapped to a directory of SVG files.
+A relative directory resolves against the directory that holds `bartleby.yml`, wherever you run the build from, and a directory that does not exist is a config error.
+The site's packs are merged over the bundled `octicons` and `lucide` packs, and a site entry with one of those names replaces the bundled directory:
+
+```yaml
+markwright:
+  icons:
+    packs:
+      brand: icons/brand
+```
+
+With that entry, `:brand-logo:` inlines `icons/brand/logo.svg`.
+
 ## `plugins`
 
 Controls installed plugins.
@@ -354,10 +392,10 @@ A path segment in angle brackets, such as `<name>`, stands for a name that you c
 | `site.default_image` | string | none | any | no | A fallback social image path or URL. |
 | `site.twitter` | string | none | any | no | The site Twitter handle for social cards. |
 | `site.language` | string | `en` | any | no | The BCP 47 language tag of the site's pages, written to the html lang attribute. |
-| `site.feed.enabled` | boolean | `true` | any | no | Generate the site-wide aggregate feed. |
+| `site.feed.enabled` | boolean | `true` | any | no | Generate the site-wide aggregate feed; written only when an enabled type has feeds. |
 | `site.feed.formats` | list | `["rss", "atom"]` | `rss`, `atom` | no | Feed formats to emit at the site root. |
 | `site.feed.include` | list | `[]` | any | no | Content types to aggregate; empty means every type with feeds. |
-| `site.feed.limit` | integer | `50` | any | no | Maximum items in the aggregate feed. |
+| `site.feed.limit` | integer | `50` | any | no | Maximum items in the aggregate feed, 0 or more. |
 | `site.feed.title` | string | none | any | no | Feed title override; falls back to site.title. |
 
 ### Options for `nav`
@@ -441,7 +479,7 @@ A path segment in angle brackets, such as `<name>`, stands for a name that you c
 | `content_types.<name>.readtime` | boolean | `false` | any | no | Compute a reading time for each page. |
 | `content_types.<name>.excerpt_separator` | string | none | any | no | The marker that ends a page excerpt. |
 | `content_types.<name>.pagination.enabled` | boolean | `false` | any | no | Paginate the listing page. |
-| `content_types.<name>.pagination.per_page` | integer | `10` | any | no | Items per listing page. |
+| `content_types.<name>.pagination.per_page` | integer | `10` | any | no | Items per listing page, 1 or more. |
 | `content_types.<name>.pagination.url_format` | string | `page/{page}` | any | no | The URL pattern for pages after the first. |
 | `content_types.<name>.metadata.<field>.type` | string | none | `string`, `integer`, `boolean`, `date`, `list` | yes | The front matter field type. |
 | `content_types.<name>.metadata.<field>.required` | boolean | `false` | any | no | Whether pages must set this field. |
@@ -474,6 +512,6 @@ A path segment in angle brackets, such as `<name>`, stands for a name that you c
 | Path | Type | Default | Allowed Values | Required | Description |
 |---|---|---|---|---|---|
 | `dev_server.host` | string | `127.0.0.1` | any | no | The host the dev server binds to. |
-| `dev_server.port` | integer | `8000` | any | no | The port the dev server listens on. |
+| `dev_server.port` | integer | `8000` | any | no | The port the dev server listens on, 0 to 65535, where 0 picks a free one. |
 
 <!-- config-schema:end -->

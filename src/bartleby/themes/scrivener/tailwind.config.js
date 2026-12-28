@@ -14,18 +14,18 @@
 //   gradients, no shadows beyond the search modal, no icons in admonitions,
 //   no italics outside quotes and captions.
 //
-//   Palette, light. Neutral paper, near-black ink, one blue.
+//   Palette, light. Neutral paper, near-black ink, one forest green.
 //     paper     #FAFAF9   page background (--bb-color-bg)
 //     surface   ink 4% over paper: code, panels, hover wash
 //     ink       #1F2328   text and headings (--bb-color-text)
 //     muted     ink 72% over paper: metadata, secondary text
 //     ruling    ink 14% over paper: hairlines, table rows, borders
-//     accent    #1F5FBF   current place, search marks (--bb-color-accent)
-//     link      #1F5FBF   (--bb-color-primary)
+//     accent    #1A6B1A   current place, fence labels, search marks (--bb-color-accent)
+//     link      #1A6B1A   (--bb-color-primary)
 //   Palette, dark.
 //     paper     #16181D   (--bb-color-bg-dark)
 //     ink       #E6E6E3   (--bb-color-text-dark)
-//     accent    the light accent lifted toward #C2D6FF
+//     accent    the forest green lifted toward #CFECCF
 //
 //   Type. No webfonts. Text and ui share the system sans stack
 //   (ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, ...);
@@ -44,8 +44,9 @@
 //   contents on the right, quiet. Left-aligned, ragged right.
 //
 //   markwright hooks. markwright emits class hooks and ships no CSS, so tailwind.css
-//   styles them here: a muted marker wash for highlights, a header strip for fence
-//   labels, a faint wash over the whole block per fence environment (the one place
+//   styles them here: a muted marker wash for highlights, a header strip in the accent
+//   for fence labels, a faint wash over the whole block per fence environment with the
+//   environment name on a tab welded to the block's top-right edge (the one place
 //   several hues appear, since environments exist to be told apart), hairline
 //   cards for embeds, ink-on-paper controls for the slideshow and image compare.
 //

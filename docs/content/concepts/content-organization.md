@@ -65,6 +65,10 @@ They get URLs, but no listing page, no feed, and no reading time.
 Each content type automatically gets a listing page at its base URL, such as `/blog/`.
 If `content/{type}/index.md` exists, its rendered body appears above the post list as introductory content.
 Relative `.md` links in that intro resolve against the `content/{type}/` directory, the same way links in a page body do.
+The file is only the intro and never a page of its own.
+A Markdown link to it, such as `[Blog](blog/index.md)`, opens the listing, and in `nav` the listing's target is `blog/`.
+The listing is in the sitemap once, and the intro is not in search, `llms.txt`, or the Markdown variants.
+When the content type is disabled, or no content type has that name, `content/{type}/index.md` is an ordinary static page.
 
 Each row in the list shows the page's title, its date when it has one, and its excerpt when the content type sets `excerpt_separator`.
 A page without a date gets a row without a date column.
@@ -94,6 +98,8 @@ Both bundled themes do this for posts, listings, and pages alike.
 Files placed alongside content, such as `content/blog/posts/diagram.png`, follow the page's output URL and not the source path.
 This matters when `url_format` relocates a post.
 The diagram lands in the same directory as the page, so `![](diagram.png)` keeps working.
+A page with files of its own is a page bundle: a directory that holds `index.md` and the files it uses.
+The bundle's slug is its directory name, so `content/blog/posts/my-trip/index.md` with `url_base: blog` lands at `/blog/my-trip/`, next to its images.
 See [URL generation](urls.md) for the relocation details.
 
 ## File Exclusion

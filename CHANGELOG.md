@@ -28,7 +28,7 @@ Each enabled blog now publishes its own RSS and Atom feeds, and the combined sit
 A disabled content type produces no output on any surface: no listing, pages, feeds, taxonomy pages, `schema.json` entry, or generated skill.
 
 The default theme is now `scrivener`, which replaces the old built-in look.
-Set `theme.name: material` to keep an indigo, mkdocs-material style layout.
+Set `theme.name: material` for a mkdocs-material style layout.
 
 The `theme:` section of `bartleby.yml` now uses Bartleby-native names.
 Old mkdocs-material names are a `ConfigError` that names the replacement.
@@ -49,6 +49,19 @@ Any other mkdocs-material feature (`navigation.footer`, `navigation.tracking`, `
 Listings render the HTML; feeds and `llms.txt` use the plain text.
 A theme template that printed `post.excerpt | safe` must print `post.excerpt_html | safe`.
 
+Bartleby now needs markwright 0.5.0 or later and Python-Markdown 3.11.1 or later.
+Seven more markwright extensions are on by default: `button`, `lightbox`, `mermaid`, `icons`, `grid`, `annotate`, and `tabs`, so a site with no `markwright:` section loads fifteen.
+A page that already used their syntax as plain text now renders it; list the extensions you want under `markwright.enable` to keep the old set.
+markwright 0.5.0 also changes some output the first eight extensions already produced:
+
+- A code block with command prefixes closes each line's `span` inside its list item and drops the empty item after the last line.
+- A literal `<^>` shown in a code sample is written with the entity `&#94;` for the caret, which displays the same.
+- An embed beside text becomes its own block, so a tight list item that holds one may render loose.
+- A fence with directives under a tight list item keeps the list.
+- A fence inside a block quote is read as code.
+- Directives inside a raw HTML block render.
+- A fence that names an `[environment NAME]` outside `fence.allowed_environments` gains an `mw-fence` marker.
+
 ### Removed (Breaking)
 
 `theme.color_mode.toggle` is a `ConfigError`.
@@ -58,6 +71,18 @@ The `color-mode.toggle` feature is the only switch for the light and dark toggle
 Incremental rebuilds are a non-goal, and the flag always ran a full rebuild.
 
 ### Added
+
+Bundled assets load per page: the build reads each page's rendered HTML and ships a script or stylesheet only where the page uses it.
+Math pages get the vendored KaTeX, and a page with a data table gets the vendored tablesort (both MIT, no CDN); a page with neither fetches neither.
+A data table is now sortable by clicking a column header or pressing Enter or Space on it, with the sort direction shown by a glyph and `aria-sort`; a numbered code block's layout table is left alone.
+An abbreviation, a link with a title, and a footnote reference show a styled tooltip in both themes on hover or keyboard focus; an abbreviation now takes keyboard focus so its definition is reachable, Escape dismisses the tooltip, and with JavaScript off the title and the footnote still work.
+A numbered code block (`linenums`) renders without a layout table, so each line number is a real link that reads as "Line N" for a screen reader.
+Clicking a line number selects the line and writes a shareable URL hash, shift-click extends the selection to a range, and opening the hashed URL selects the lines and scrolls to them.
+The numbers stay out of copied text, a selected line carries a non-color cue beside its tint in both themes, and the line-selection script loads only on a page that holds a numbered block.
+Content tabs that share a label stay in sync across a page: picking "Python" in one tab set picks "Python" in every set that has it, by click or arrow key, and a set without that label is left alone.
+The set you clicked keeps its place on screen when a set above it changes height, and the linking script loads only on a page with a tab set.
+An image with `{ align=left }` or `{ align=right }` floats beside the text in both themes, the next heading clears it, and on a phone-width screen it drops to a centered block.
+A figure made with a `/// caption` block centers its image and shows the caption below it in muted text.
 
 The Markdown pipeline ends with an accessibility pass (`bartleby.accessibility`) that every theme inherits.
 Each admonition title and `???` summary starts with an icon for its type (ten Octicons added to the `base` theme, overridable per theme) and, when the title is custom, hidden text that reads the type word first.
@@ -84,7 +109,7 @@ The site name, the `nav`, and the six starter theme features are kept, and the `
 It is generated from `CONFIG_SCHEMA`, the one schema behind config validation, `config schema`, and the configuration reference, and a test fails when any accepted key is missing from it.
 
 `--set key.path=value` on `build`, `serve`, and `validate` overrides config for one run without touching the file.
-The key must be one the schema lists or sit under an open mapping (`markwright`, `theme.tokens`, `theme.icon_packs`, `ai.robots`); a misspelled key is an error that names the closest known one.
+The key must be one the schema lists or sit under an open mapping (`markwright`, `plugins`, `theme.tokens`, `theme.icon_packs`, `ai.robots`); a misspelled key is an error that names the closest known one.
 A string key takes the text as typed, and every other key parses the value as YAML and checks it against the key's type, so `--set site.title=Yes` is the text `Yes` and `--set dev_server.port=notaport` is an error naming the expected type.
 The value goes through the same validator as the file, and an error names `--set` as its source, cross-field errors on a parent key (`theme: set only one of name, path, or package`) and markwright errors included.
 A token name keeps its dots: `--set theme.tokens.color.primary=red` sets the one token `color.primary`.
@@ -150,7 +175,7 @@ The themes reference documents the three-column layout, `nav.toc-fold`, and the 
   A theme is a directory with a `theme.yml` manifest, and it can build on another theme with `extends`.
 - Three themes ship with Bartleby.
   `base` holds the shared templates, scripts, and icons that every other theme builds on.
-  `material` is an indigo header bar, navigation tabs, a section sidebar, and a table of contents, in the style of mkdocs-material.
+  `material` is a forest green header bar, navigation tabs, a section sidebar, and a table of contents, in the style of mkdocs-material.
   `scrivener` is the default: a plain reading layout in the system sans, neutral colors, and one accent for the current page, with a light and a dark palette.
 - Both `material` and `scrivener` ship compiled CSS, so a site builds with no Tailwind install and no custom CSS.
   Each has a section sidebar that folds behind a toggle on narrow screens, search with `?h=` result highlighting, and a color-mode toggle.
@@ -160,7 +185,98 @@ The themes reference documents the three-column layout, `nav.toc-fold`, and the 
 - `bartleby new site` writes a `README.md` with the commands and the project layout.
 - `bartleby theme inspect` lists every theme file with the layer that provides it, so you can see which files a project, an ejected theme, or a bundled theme supplies.
 
+`bartleby new page TITLE [--dir DIR]` writes `content/<slug>.md` (or `content/DIR/<slug>.md`) with a front matter stub.
+When `bartleby.yml` has a `nav` list, it appends the page's entry and keeps the file's comments; without one, the navigation comes from the content tree and the config is left alone.
+A rerun with the same title changes nothing and exits 0, and a different title with the same slug is a usage error that writes nothing.
+
+A `nav` target with a URL scheme, such as `Source: https://example.org/x` or a `mailto:` address, is an external link, printed as written.
+Before, it became the dead link `/https://example.org/x/`.
+Its `NavItem` reports `external` as true, and a section's header link opens the section's first page rather than an external entry above it.
+
 ### Changed
+
+#### Changes That Can Break an Existing Site
+
+A site that built before can fail, move a page, or print different output because of these.
+Run `bartleby validate` after upgrading: it reports each of the config and page errors below.
+
+Config errors, in `build`, `validate`, and `serve` rebuilds:
+
+- An unknown key at any depth in `bartleby.yml` is a `config_error` that names its path and the closest accepted key, as `--set` and `config set` already did.
+  Before, only a top-level key was checked, so `dev_server: {prot: 8001}` loaded and did nothing.
+  Fix the spelling or delete the key.
+  A mapping under a string key, such as an unquoted `title: {name}`, is an error too, and `config set` on a section refuses a mapping that holds an unknown key.
+- A `nav` target that names a `.md` file missing from `content/` is a `config_error` with the entry's title and the closest file.
+  Before, the typo shipped as a dead link.
+  A target whose page is not in the build (a draft or an excluded file) is left out of the navigation with a warning, and so is an entry with no title, such as a bare `- index.md`.
+- A `markdown_extensions` entry Bartleby cannot use is a `config_error`.
+  The mkdocs shape (`- toc: {permalink: true}`) is refused with the native shape in the hint, and so are an extra key beside `name` and `config` and a `config` that is not a mapping.
+  Before, each of these was ignored in silence.
+  An extension name that cannot be loaded names the extension; before, it was an `ImportError` during the build.
+- An unknown `url_format` placeholder, such as `{year}`, a placeholder inside another, and an unbalanced brace are a `config_error` at `content_types.<name>.url_format` whose hint lists the accepted placeholders.
+  Before, the build stopped with a `ValueError` traceback at the first page of that type.
+
+Page errors:
+
+- A `date` that is not a calendar date (`12/24/2026`, `2026-02-30`) and a `draft` that is not a boolean (`"false"`) are metadata errors on their page, collected with the others.
+  Before, a bad `date` was a `ValueError` traceback or was dropped in silence, and any non-empty `draft` text, `"false"` included, hid the page.
+- A float in an `integer` metadata field is an error that names the value, and a float in a `string` field is an error until you quote it.
+  Before, a float was dropped in silence.
+- Two pages with the same output URL fail the build with one error that names every page on it and what to change, generated listing and taxonomy pages included; `validate` reports it as `E002`.
+  Before, the page written later replaced the earlier one in silence.
+
+URLs and output that move:
+
+- A page bundle's `index.md` takes its directory name as the slug under `url_base` or `url_format`, so `blog/posts/my-trip/index.md` lands at `/blog/my-trip/`.
+  Before, its slug was `index`, and every bundle in a content type landed on the same URL.
+- `content/<name>/index.md` for an enabled content type `<name>` is only the intro of the listing at `/<name>/`.
+  Before, it was also built as a static page there, so the URL was in the sitemap twice and in search, `llms.txt`, and the Markdown variants.
+  A Markdown link to the file still opens the listing; a `nav` entry for `<name>/index.md` is left out with a warning that says to write `<name>/`.
+  `content get` and `render` no longer take the path, since it is not a page.
+- Taxonomy values that slugify alike, such as `Python` and `python`, are one term that holds the pages of both and takes the first spelling in source-path order.
+  Before, they were two terms at one URL, and the later term page replaced the earlier one.
+  `TaxonomyData.terms` is now keyed by the slugified value, so a template that looks a term up by name must use its slug.
+- A `..` in a page's `url` or `url_base` resolves inside the site, so `url: ../../x` is `/x/`.
+  Before, the page was written outside the output directory.
+- A site where no enabled content type has `feeds`, the plain scaffold included, writes no combined `feed.xml` or `atom.xml`, links none from its pages, and lists none in `schema.json`.
+  Before, it wrote and linked both files with zero entries.
+- The agent files follow the `ai` switches.
+  With `ai.markdown_variants: false`, `llms.txt` links to each page's HTML and every `md_url` in `content-index.json` is `null`; with `ai.llms_txt: false`, `schema.json` lists no `llms_txt`.
+  Before, they pointed at files the build had not written.
+
+Hooks and scripts:
+
+- `bartleby validate` checks the page bodies the build renders, with plugin hooks run and `on_startup` receiving `"validate"`.
+  A page that fails to render is an `E005` error, where before the page was skipped, and links are checked in the Markdown that hooks and shortcodes produce.
+  A published page's link to a draft is an `E004` error, as `build --strict` already had it.
+  Bodies are checked once metadata and URLs are valid, and the output says so when an error stops that check.
+- `bartleby render` prints the body the build puts in the page: plugin hooks, the `build` value in shortcodes, and a theme's icon overrides apply, and `on_startup` receives `"render"`.
+  It renders every page, drafts included, so an error on any page fails it with `build_error` (exit 1), a shortcode error or an unusable `date` or `draft` included.
+- An exception inside a hook is a `plugin_error` that names the hook file, the event, and the exception, and a hook file or plugin that fails to load is one too.
+  The full traceback follows on stderr in both output formats, and `--output json` prints the error object.
+  A hook that calls `sys.exit()` fails the same way; before, the build ended with exit code 0 and no output, and `serve` stopped rebuilding.
+- Every failure after the hooks load fires `on_build_error` and then `on_shutdown`: a hook's own exception, a `ConfigError` from `nav`, an output directory that cannot be replaced, and an `internal_error` too.
+  `on_build_error` can therefore receive any exception, and only a `BuildError` has `errors`.
+- A path argument whose name is not valid UTF-8, such as `--config` under a directory with such a name, is a usage error.
+  Before, `--config` could name one; run the command from inside that directory instead.
+- `bartleby content list --type <unknown>` is a usage error (exit 2) that lists the defined types, where it printed an empty list.
+- `bartleby validate` reports the line of a front matter key or a link in the file, and `null` (no `:<line>` in text) where there is none; it always reported 0.
+
+#### Other Changes
+
+The scaffold home page and README now add a page with `bartleby new page` first, and show the file it writes and the `nav` entry it appends.
+The tour's attribute-list example is a link styled as a button by the `md-button` class, so a reader can see the attribute list take effect; it used to add a class no theme styles.
+The feature tour covers every mkdocs-material reference feature, one section each: admonitions, annotations, buttons, code blocks, content tabs, data tables, diagrams, footnotes, formatting, grids, icons and emoji, images, lists, math, and tooltips.
+Each section shows its Markdown source and then the live result, so the tour's math typesets, its diagram draws, its table sorts, its two tab sets switch together, and its lightbox opens.
+The docs have a reference page per mkdocs-material feature, under Reference, Markdown Features: each gives the syntax with a live example, the markup a theme styles, the bundled asset it loads and on which pages, and what an author supplies for accessibility.
+The CLI reference shows a `bartleby new page` run and its output, and the Markdown Extensions page says KaTeX is bundled instead of telling the reader to add a math renderer.
+
+Scrivener's accent moved from blue to forest green, the same hue material uses, and the fence label now carries it.
+Each pair holds AA text contrast, and `tests/test_theme_contrast.py` pins the new ratios.
+Both themes now render a fence environment's name as a tab welded to the block's top-right edge, lifted onto the page ground so it reads as a label outside the code and never collides with the Copy button.
+
+Search is a header text field in both themes instead of a button.
+Clicking it, typing in it, or pressing Enter or ArrowDown opens the search dialog and carries the typed text into the query; Tab focus alone does not open it, and the `/` and Ctrl/Cmd+K shortcuts still do.
 
 Material prose links are underlined at all times, since the link green is 2.27:1 against the body text, under the 3:1 a color-only link needs.
 Material's muted text moved from a 62% to a 68% mix of text into page, and faint from 38% to 50%, so secondary copy clears 4.5:1 on every surface and the line-number gutter uses muted; header nav links are no longer faded to 80%.
@@ -198,7 +314,38 @@ Before, every emoji was an `<img>` fetched from an EmojiOne CDN when the page op
 A site that wants images sets `emoji_generator` to a dotted path such as `pymdownx.emoji.to_svg` under `markdown_extensions`; `emoji_index` takes a dotted path the same way.
 
 The `markwright` section's `warn` is on unless the site sets it to `false`.
-With `fence.allowed_environments` set, a page that names an environment outside the list gets one build warning per name, with the page and a fix; before, the directive stayed in the code block as text with no message.
+With `fence.allowed_environments` set, a page that names an environment outside the list gets one build warning per directive, with the page, the line, and a fix; before, the directive stayed in the code block as text with no message.
+The warning comes from markwright's own diagnostics, so it is reported once.
+
+markwright's grid, tabs, and annotation problems (an unclosed `[tab]`, a stray `[/grid]`, a `[card]` outside a grid, a directive with nothing after it) are build warnings with the file, the line, and a fix, in `build`, `lint`, and `export --include-html` alike.
+Before, they printed as raw Python warnings.
+They never fail a build, `--strict` included, and `markwright.warn: false` silences them.
+
+Icon shortcodes work for the full Octicons (19.44.0, 788 icons, MIT) and Lucide (1.96.0, 2,537 icons, ISC) sets, which the `base` theme now vendors whole.
+`:octicons-alert-16:` and `:lucide-check:` inline the icon's SVG in a `span.mw-icon`, hidden from screen readers, that takes the text color and sits on the baseline in both themes.
+Add `{ .lg }`, `{ .xl }`, or `{ .xxl }` after a shortcode to make it larger, or `{ .middle }` to center it on the line.
+`theme.icon_packs.lucide: false` (or `octicons: false`) turns that pack's shortcodes back into text.
+A site adds its own pack under `markwright.icons.packs`, with a directory relative to `bartleby.yml`, and its entries are merged over the two bundled packs.
+The ten Octicons the admonition titles use are now the upstream files, which carry `width` and `height` attributes, and `star-16` is now the upstream outline star.
+The wheel and an ejected `scrivener` theme hold about 3,300 more files.
+
+Both bundled themes style markwright's buttons, grids, cards, `[tab NAME]` sets, and annotations, in light and dark mode and at phone width.
+`[button URL TEXT]` is a bordered button in the text color and `[button primary URL TEXT]` is filled with the theme's green; a button to a `.md` page gets the page's URL, and a missing page is a broken cross-reference.
+`[grid]`, `[grid cards]`, and `[grid N]` lay a list or a block of `[card]` boxes out in columns, N from 1 to 6, and every grid is one column at phone width.
+A `[tab NAME]` set looks and behaves like a `===` content tab set and switches with any set that shares a label.
+An annotation marker is a small numbered badge, and clicking, tapping, or pressing Enter on it opens its note in a popover beside it; Escape or a click outside closes it.
+With JavaScript off, and in print, the markers link to the numbered list of notes after the block.
+The Copy button on an annotated code block leaves the markers out of the copied text.
+
+A `mermaid` fence draws as a diagram in both bundled themes, in the page's color mode, and draws again when the reader switches modes.
+Mermaid 13.0.0 (MIT) is bundled in the `base` theme and loads only on a page with a diagram, from the site's own static path.
+Write `accTitle:` and `accDescr:` lines in the diagram to give it an accessible name and description.
+With JavaScript off, the diagram source shows as text.
+
+`[lightbox URL ALT TEXT]` shows an image that opens larger in a dialog on click or Enter, and Escape, the Close button, or a click outside closes it and puts focus back on the image.
+The dialog script is bundled and loads only on a page with a lightbox; with JavaScript off, the image links to its file.
+A lightbox with no alt text is reported by `bartleby lint` as `link-empty`.
+The wheel and an ejected `scrivener` theme hold four more files, the Mermaid build among them (about 2.7 MB).
 
 Errors name the file, the key path or id, and a concrete fix, in one shape: `<file>: <key path>: <message> (fix: <hint>)`.
 `bartleby.yml` now rejects unknown top-level keys, unknown metadata field types, and a non-list `choices`.
@@ -227,11 +374,61 @@ Generated skills contain no placeholders.
 During that export `on_startup` receives `"export"`, and the page hooks fire.
 
 The public reference docs (hooks, config schema, template context, CLI, theme manifest, agent output formats) were corrected against the code.
-`tests/test_docs_reference.py` compares 28 surfaces in both directions, so a change to code or docs that drifts apart fails the suite.
+`tests/test_docs_reference.py` compares 30 surfaces in both directions, so a change to code or docs that drifts apart fails the suite.
 The docs site builds on the Scrivener theme, with a corrected listing, excerpt, and tag display, and a new `errors.md` reference page.
+
+The CI and release workflows run `just check`, the full gate: ruff, mypy over `src/` and `tests/`, pytest, and the end-to-end smoke test.
+Before, neither type-checked the tests, and the release build could start before its checks finished.
 
 ### Fixed
 
+#### Errors, JSON Output, and Silent Failures
+
+- Any unexpected exception outside a hook is an `internal_error` with a hint to report it, the traceback on stderr, and an error object under `--output json`.
+  Before, it was a bare traceback with no JSON.
+- A template or shortcode expression that Python refuses (`{{ page.title + 1 }}`) is a page error with a fix, and so is a template file that is not UTF-8.
+  A page, a listing intro, `bartleby.yml`, `.authors.yml`, `theme.yml`, a style guide, or an icon file that is not UTF-8 is a labeled error naming the file, and so is a value YAML cannot convert, such as the date `2026-02-30` or `!!bool maybe`, in a YAML file or `--set`.
+  A broken file under `data/` is a `config_error`, and `validate` reports a `template:` override that does not load as `E003`.
+  Before, most of these were tracebacks.
+- An option that a Markdown extension does not take, such as `permalnk` for `toc`, or a value it refuses is a `config_error` at `markdown_extensions.<name>.config` with a fix.
+  Before, it was a `KeyError` or `ValueError` traceback.
+- A `--8<--` line whose file, section, or URL cannot be read is an error that names the page and a fix; before, it was a traceback.
+- A null `toc_class` on `toc` drops the class; before, a page with `[TOC]` ended the build in a traceback.
+- A Jinja error inside a shortcode's template is a page error that names the page, the shortcode, and the file to fix, collected with the other page errors.
+  Before, an attribute of an undefined name or a syntax error in `shortcodes/<name>.html` ended the build in a Jinja traceback.
+- A page without a `date` in a content type whose `url_format` uses `{date}` is a page error with a fix, collected with the metadata errors, and `validate` names the file on its `E002` line.
+  Before, the build stopped at the first such page with a `ValueError` traceback.
+- The errors for an empty title, a strict cross-reference, a shared asset directory, a template Jinja2 cannot load or render, and `theme compile`, and the `E003` and `E004` lines of `validate`, each carry a fix hint.
+  So do the errors for an unknown `schema` target and for a missing `content get` or `render` page, which names the closest page that exists.
+  A Jinja2 error in `404.html` is a `build_error`; before, it was a traceback.
+- A config error's hint shows only a value or command that works as written.
+  Before, the hint for an undefined taxonomy gave a bare `tags:` line the loader refuses, a wrong-typed list suggested `[a, b]` for a key with a closed set, and the hint for an unquoted `slug_format` printed `taxonomies.<name>` in place of the taxonomy's own name.
+- An invalid argument (an unknown flag, an invalid choice, a port out of range) with `--output json` prints one JSON object with the code `usage_error` and exits 2, where it printed usage text on stderr.
+  A command group with no command, such as `bartleby --output json theme`, prints a JSON error object too, with the help on stderr.
+- A failed build with `--output json` lists every page error under `errors`, each with `file` and `message`; it reported only the first.
+- `bartleby build --output json` lists every warning the build logged under `warnings`, `--quiet` included; the array was always empty.
+  The `warnings` array of `bartleby validate` holds markwright's render warnings under the code `W001`; it was always empty too.
+- `bartleby serve` honors the global flags: `--output json` prints the `--events` lines, and `--quiet` drops the startup and `Rebuilt` lines while errors still print.
+- A rebuild in `serve` that fails in a hook or in Bartleby's own code prints its error line and then the traceback on stderr, under `--events` too.
+- `bartleby serve` watches the file `authors_file` names and every directory under `markwright.icons.packs`, inside or outside the project.
+  Before, it watched only `.authors.yml`, whatever the config said, and an edited icon in a site's own pack started no rebuild.
+- `bartleby serve` keeps watching a theme, authors file, or icon directory outside the project after the directory is replaced or its symlink points elsewhere, and it watches a theme whose `theme.yml` failed the rebuild.
+- Custom front matter keeps floats and mappings, so `version: 1.2` and `links: {repo: ...}` reach templates and `content-index.json`.
+  Before, both were dropped in silence, and a `required` field that held one was reported as missing.
+  A null value still means the key is absent.
+- `--set plugins.<name>=false` and `config set plugins.<name> false` turn off one plugin.
+- `bartleby new post` writes its title as a quoted YAML scalar, so a title with a double quote or a backslash reads back as typed and the post builds.
+- `bartleby new site`, `new post`, and `new page` escape the control and line-separator characters that YAML does not take raw, such as a mis-decoded apostrophe (U+0092), so a pasted title or name no longer breaks the build.
+- A title, name, or config value given on the command line that is not valid UTF-8 text is a usage error, and nothing is written.
+  Before, `new` printed a traceback and left an empty page behind, and `config set` and `new page --dir` wrote a value that failed every later build.
+- The `build --strict` help and the generated `bartleby-ops` skill say that the flag fails the build on unresolved cross-references, which is all it checks.
+- The template context reference documents all eight `page.asset_usage` flags, with the markup that sets each one and the files it loads.
+  Before, it named `uses_math` only.
+
+#### Other Fixes
+
+- The back-to-top link renders inside `main`, so it sits in a landmark.
+  Before, it sat between `main` and the footer, and an accessibility audit of a scrolled page reported it as content outside every landmark.
 - A global flag given before the subcommand name is honored: `bartleby --output json validate` prints JSON, `bartleby --quiet build` prints nothing, and `bartleby --config PATH build` reads that file.
   Before, the subcommand's own copy of each flag reset it to the default, so only a flag given after the name counted.
   A flag given after the name still wins over one given before it.
@@ -308,8 +505,9 @@ The docs site builds on the Scrivener theme, with a corrected listing, excerpt, 
 
 ### Dependencies
 
-- markwright is now `>=0.3.0` (was `>=0.1.0`).
-  Rendered output is unchanged for Bartleby's docs; 0.3.0 adds the public config API and click-to-load embeds that Bartleby will use, and fixes fence directives inside list items and indented fences.
+- markwright is now `>=0.5.0` (was `>=0.1.0`), and Python-Markdown is now `>=3.11.1`, the floor markwright 0.5.0 needs.
+  0.3.0 added the public config API and click-to-load embeds, and 0.5.0 adds the buttons, lightbox, mermaid, icons, grid, annotation, and `[tab NAME]` extensions and the render diagnostics Bartleby reports as build warnings (see "Changed (Breaking)" for the output changes).
+- The wheel is about 3.3 MB, up from about 0.7 MB, because the `base` theme now vendors the full Octicons and Lucide packs (about 1.65 MB of the growth) and the Mermaid build (about 0.95 MB compressed).
 - pymdown-extensions is now `>=11.0.1` (was `>=10.0`), the first release without PYSEC-2026-3654.
   The lock resolves 12.2, which escapes quotes in highlighted code as `&quot;` and `&#39;`, which a browser renders as the same text.
 - pydantic arrives as a transitive dependency of markwright 0.3.0.

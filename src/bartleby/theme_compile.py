@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING
 
+from bartleby.errors import format_error
 from bartleby.theme_loader import resolve_theme
 from bartleby.themes import BUNDLED_THEME_NAMES, bundled_theme_root
 
@@ -58,7 +59,27 @@ _TAILWIND_DIRECTIVES = "@tailwind base;\n@tailwind components;\n@tailwind utilit
 
 
 class ThemeCompileError(Exception):
-    """A failure resolving the Tailwind binary or compiling theme CSS."""
+    """A failure resolving the Tailwind binary or compiling theme CSS.
+
+    Message contract: ``<problem> (fix: <hint>)`` (see :func:`bartleby.errors.format_error`).
+
+    :ivar hint: A concrete fix.
+    """
+
+    def __init__(self, message: str, *, hint: str) -> None:
+        super().__init__(format_error(message, hint=hint))
+        self.hint = hint
+
+
+# The fix when Tailwind itself exits with an error.
+_TAILWIND_FAILED_HINT = (
+    "correct the CSS or tailwind.config.js line the tailwindcss output names, then compile again"
+)
+# The fix when no release asset can be downloaded for this machine.
+_OWN_BINARY_HINT = (
+    f"put a tailwindcss {PINNED_TAILWIND_VERSION} binary on PATH, then run "
+    "`bartleby theme compile` without --refresh"
+)
 
 
 @dataclass(slots=True)
@@ -105,7 +126,9 @@ def tailwind_asset_name() -> str:
         return f"tailwindcss-macos-{arch}"
     if system == "windows":
         return f"tailwindcss-windows-{arch}.exe"
-    raise ThemeCompileError(f"no Tailwind standalone build for platform {system!r}")
+    raise ThemeCompileError(
+        f"no Tailwind standalone build for platform {system!r}", hint=_OWN_BINARY_HINT
+    )
 
 
 def default_cache_dir() -> Path:
@@ -160,8 +183,8 @@ def resolve_tailwind_binary(
 
     if not allow_download:
         raise ThemeCompileError(
-            "no tailwindcss on PATH and none cached; run "
-            "`bartleby theme compile` to download the standalone binary"
+            "no tailwindcss on PATH and none cached",
+            hint="run `bartleby theme compile` to download the standalone binary",
         )
 
     return _download_binary(
@@ -185,13 +208,14 @@ def _download_binary(
     url = _GITHUB_RELEASE.format(version=PINNED_TAILWIND_VERSION, asset=asset)
     expected = expected_sha256 or _RELEASE_SHA256.get(asset)
     if expected is None:
-        raise ThemeCompileError(f"no recorded SHA-256 for asset {asset!r}")
+        raise ThemeCompileError(f"no recorded SHA-256 for asset {asset!r}", hint=_OWN_BINARY_HINT)
 
     payload = fetch(url)
     digest = hashlib.sha256(payload).hexdigest()
     if digest != expected:
         raise ThemeCompileError(
-            f"Tailwind binary checksum mismatch: expected {expected}, got {digest}"
+            f"Tailwind binary checksum mismatch: expected {expected}, got {digest}",
+            hint="run `bartleby theme compile --refresh` to download it again",
         )
 
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -252,7 +276,10 @@ def css_import_line(path: PurePath) -> str:
     """
     posix = path.as_posix()
     if '"' in posix:
-        raise ThemeCompileError(f"cannot import a path containing a double quote: {posix}")
+        raise ThemeCompileError(
+            f"cannot import a path containing a double quote: {posix}",
+            hint="rename the file or directory so its path holds no double quote",
+        )
     return f'@import "{posix}";\n'
 
 
@@ -343,7 +370,9 @@ def compile_theme_css(
         check=False,
     )
     if completed.returncode != 0:
-        raise ThemeCompileError(f"tailwindcss failed: {completed.stderr.strip()}")
+        raise ThemeCompileError(
+            f"tailwindcss failed: {completed.stderr.strip()}", hint=_TAILWIND_FAILED_HINT
+        )
 
     duration_ms = round((time.perf_counter() - started) * 1000)
     classes_scanned = _count_classes(output)
@@ -397,7 +426,10 @@ def compile_package_css(
     """
     source = theme.find_file("tailwind.css")
     if source is None:
-        raise ThemeCompileError(f"theme {theme.chain[0].name!r} ships no tailwind.css")
+        raise ThemeCompileError(
+            f"theme {theme.chain[0].name!r} ships no tailwind.css",
+            hint=f"add a tailwind.css to {theme.chain[0].root}",
+        )
     target = output or theme.chain[0].root / "static" / "css" / "main.css"
     command = [str(binary)]
     config = theme.find_file("tailwind.config.js")
@@ -419,7 +451,9 @@ def compile_package_css(
         check=False,
     )
     if completed.returncode != 0:
-        raise ThemeCompileError(f"tailwindcss failed: {completed.stderr.strip()}")
+        raise ThemeCompileError(
+            f"tailwindcss failed: {completed.stderr.strip()}", hint=_TAILWIND_FAILED_HINT
+        )
     return target
 
 

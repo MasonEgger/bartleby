@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from bartleby.build import build
+from bartleby.config import ConfigError, load_config
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -265,39 +266,36 @@ def test_front_matter_named_like_listing_keys_neither_crashes_nor_loads_assets(
     assert "click_to_load" not in html
 
 
-def test_disallowed_environment_logs_one_warning_naming_it(
-    make_project: ProjectFactory, caplog: pytest.LogCaptureFixture
+def test_relative_icon_pack_directory_resolves_against_the_config_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A directive outside ``allowed_environments`` is reported once per page, by name."""
-    project = make_project("markwright:\n  fence:\n    allowed_environments: [local]\n")
-    (project / "content" / "envs.md").write_text(
-        "---\ntitle: Envs\n---\n\n```\n[environment third]\nssh a\n```\n\n"
-        "```\n[environment third]\nssh b\n```\n\n```\n[environment local]\nssh c\n```\n",
+    """``markwright.icons.packs`` directories are project-relative, whatever the working dir."""
+    project = tmp_path / "project"
+    (project / "icons" / "brand").mkdir(parents=True)
+    (project / "bartleby.yml").write_text(
+        "site:\n  title: T\n  url: https://example.com\n"
+        "markwright:\n  icons:\n    packs:\n      brand: icons/brand\n",
         encoding="utf-8",
     )
-    with caplog.at_level("WARNING", logger="bartleby"):
-        build(project / "bartleby.yml")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
 
-    warnings = [
-        record.getMessage() for record in caplog.records if "environment" in record.getMessage()
-    ]
-    assert len(warnings) == 1
-    assert "third" in warnings[0]
-    assert "envs.md" in warnings[0]
-    assert "allowed_environments" in warnings[0]
+    config = load_config(project / "bartleby.yml")
+
+    icons = config.markwright["icons"]
+    assert isinstance(icons, dict)
+    assert icons["packs"] == {"brand": str(project / "icons" / "brand")}
 
 
-def test_warn_false_silences_the_disallowed_environment_warning(
-    make_project: ProjectFactory, caplog: pytest.LogCaptureFixture
-) -> None:
-    """``warn: false`` in the markwright section turns the report off."""
-    project = make_project(
-        "markwright:\n  warn: false\n  fence:\n    allowed_environments: [local]\n"
+def test_missing_icon_pack_directory_is_a_config_error(tmp_path: Path) -> None:
+    (tmp_path / "bartleby.yml").write_text(
+        "site:\n  title: T\n  url: https://example.com\n"
+        "markwright:\n  icons:\n    packs:\n      brand: no/such/dir\n",
+        encoding="utf-8",
     )
-    (project / "content" / "envs.md").write_text(
-        "---\ntitle: Envs\n---\n\n```\n[environment third]\nssh a\n```\n", encoding="utf-8"
-    )
-    with caplog.at_level("WARNING", logger="bartleby"):
-        build(project / "bartleby.yml")
-
-    assert [record for record in caplog.records if "environment" in record.getMessage()] == []
+    with pytest.raises(ConfigError) as caught:
+        load_config(tmp_path / "bartleby.yml")
+    assert caught.value.key_path == "markwright"
+    assert caught.value.hint
+    assert "brand" in str(caught.value)

@@ -195,7 +195,7 @@ class TestSlugFormatIsAString:
         hint = exc_info.value.hint or ""
         assert "quote" in hint
         assert 'slug_format: "{slug}"' in hint
-        assert "config set taxonomies.<name>.slug_format '{slug}'" in hint
+        assert "config set taxonomies.tags.slug_format '{slug}'" in hint
 
 
 class TestChoices:

@@ -201,6 +201,15 @@ def test_schema_json_carries_resource_locations() -> None:
     assert "https://example.com/blog/atom.xml" in feed_urls
 
 
+def test_schema_json_leaves_out_llms_txt_when_it_is_off() -> None:
+    """``resources`` names only files the build writes."""
+    config = _config()
+    config.ai.llms_txt = False
+    resources = build_schema_json(_pages(), config, _authors(), _theme())["resources"]
+    assert isinstance(resources, dict)
+    assert set(resources) == {"sitemap", "content_index", "feeds"}
+
+
 def test_schema_json_advertises_aggregate_rss_feed() -> None:
     """With the aggregate feed enabled and rss in formats, its URL is advertised."""
     config = _config()
@@ -221,6 +230,17 @@ def test_schema_json_advertises_aggregate_atom_feed() -> None:
     feed_urls = {feed["url"] for feed in feeds}
     assert "https://example.com/atom.xml" in feed_urls
     assert "https://example.com/feed.xml" not in feed_urls
+
+
+def test_schema_json_omits_aggregate_feed_when_no_type_has_feeds() -> None:
+    """With no feed-bearing type, the build writes no aggregate feed and none is advertised."""
+    config = _config()
+    config.content_types["blog"].feeds = []
+    schema = build_schema_json(_pages(), config, _authors(), _theme())
+    resources = schema["resources"]
+    assert isinstance(resources, dict)
+    feeds = resources["feeds"]
+    assert [feed for feed in feeds if feed["content_type"] is None] == []
 
 
 def test_schema_json_omits_aggregate_feed_when_disabled() -> None:
@@ -255,6 +275,18 @@ def test_content_index_entry_has_url_and_md_variant() -> None:
     entry = entries[0]
     assert entry["url"] == "https://example.com/blog/posts/first/"
     assert entry["md_url"] == "https://example.com/blog/posts/first/index.md"
+
+
+def test_content_index_md_url_is_null_without_variants() -> None:
+    """The key stays, so a reader finds ``null`` and not a missing key."""
+    config = _config()
+    config.ai.markdown_variants = False
+    entries = build_content_index(_pages(), config)["content"]
+    assert isinstance(entries, list)
+    assert entries
+    for entry in entries:
+        assert entry["md_url"] is None
+        assert entry["url"].endswith("/")
 
 
 def test_content_index_includes_custom_schema_fields() -> None:
@@ -421,15 +453,29 @@ def docs_site(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return project
 
 
+def _assert_built(site: Path, url: str) -> None:
+    """Assert that ``url`` maps to a file in the built ``site`` directory."""
+    built = site / urlsplit(url).path.strip("/")
+    if url.endswith("/"):
+        built /= "index.html"
+    assert built.is_file(), f"{url} has no built file at {built}"
+
+
+def _llms_txt_links(site: Path) -> list[str]:
+    """Return every link in the built ``llms.txt``."""
+    body = (site / "llms.txt").read_text(encoding="utf-8")
+    return re.findall(r"^- \[[^\]]+\]\((\S+)\)", body, flags=re.MULTILINE)
+
+
 def test_every_content_index_url_resolves_to_a_built_page(docs_site: Path) -> None:
     """Each content-index url and md_url maps to a file in the built site."""
     index = json.loads((docs_site / "site" / "content-index.json").read_text(encoding="utf-8"))
     assert index["count"] == len(index["content"]) > 0
     for entry in index["content"]:
-        for key, filename in (("url", "index.html"), ("md_url", None)):
-            path = urlsplit(entry[key]).path.strip("/")
-            built = docs_site / "site" / path / filename if filename else docs_site / "site" / path
-            assert built.is_file(), f"{entry[key]} has no built file at {built}"
+        assert entry["url"].endswith("/")
+        assert entry["md_url"].endswith("/index.md")
+        _assert_built(docs_site / "site", entry["url"])
+        _assert_built(docs_site / "site", entry["md_url"])
 
 
 def test_content_index_matches_the_published_pages_of_the_docs_site(docs_site: Path) -> None:
@@ -458,12 +504,29 @@ def test_schema_theme_block_matches_the_docs_config(docs_site: Path) -> None:
 
 def test_llms_txt_links_resolve_to_built_markdown_variants(docs_site: Path) -> None:
     """Every page link in llms.txt is absolute and points at a built variant."""
-    body = (docs_site / "site" / "llms.txt").read_text(encoding="utf-8")
-    links = re.findall(r"^- \[[^\]]+\]\((\S+)\)", body, flags=re.MULTILINE)
+    links = _llms_txt_links(docs_site / "site")
     assert links
     for link in links:
         assert link.startswith("https://bartleby.dev/")
-        assert (docs_site / "site" / urlsplit(link).path.strip("/")).is_file()
+        assert not link.endswith("/")
+        _assert_built(docs_site / "site", link)
+
+
+def test_agent_files_link_only_to_built_files_without_variants(project: Path) -> None:
+    """With ``ai.markdown_variants`` off, no agent file points at a file nobody wrote."""
+    config_path = project / "bartleby.yml"
+    text = set_key(config_path.read_text(encoding="utf-8"), "ai.markdown_variants", False)
+    config_path.write_text(text, encoding="utf-8")
+    site = project / "site"
+
+    build(config_path)
+
+    index = json.loads((site / "content-index.json").read_text(encoding="utf-8"))
+    links = _llms_txt_links(site) + [entry["url"] for entry in index["content"]]
+    assert len(links) > index["count"] > 0
+    for link in links:
+        _assert_built(site, link)
+    assert {entry["md_url"] for entry in index["content"]} == {None}
 
 
 def test_schema_json_carries_the_configured_language(project: Path) -> None:
@@ -478,13 +541,24 @@ def test_schema_json_carries_the_configured_language(project: Path) -> None:
     assert schema["site"]["language"] == "de-AT"
 
 
-def test_agent_outputs_are_identical_across_two_builds(project: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("switched_off", [None, "markdown_variants", "llms_txt"])
+def test_agent_outputs_are_identical_across_two_builds(
+    project: Path, tmp_path: Path, switched_off: str | None
+) -> None:
     """Two builds of the same input produce byte-identical agent files."""
+    config_path = project / "bartleby.yml"
+    if switched_off is not None:
+        text = set_key(config_path.read_text(encoding="utf-8"), f"ai.{switched_off}", False)
+        config_path.write_text(text, encoding="utf-8")
     second = tmp_path / "second"
     shutil.copytree(project, second)
-    assert isinstance(build(project / "bartleby.yml"), BuildResult)
+    assert isinstance(build(config_path), BuildResult)
     assert isinstance(build(second / "bartleby.yml"), BuildResult)
-    for name in _AGENT_FILES:
+    written = [name for name in _AGENT_FILES if (project / "site" / name).exists()]
+    assert set(_AGENT_FILES) - set(written) == (
+        {"llms.txt"} if switched_off == "llms_txt" else set()
+    )
+    for name in written:
         first_bytes = (project / "site" / name).read_bytes()
         assert first_bytes == (second / "site" / name).read_bytes(), name
         assert first_bytes
@@ -501,3 +575,34 @@ def test_disabled_types_taxonomy_leaves_schema_and_the_site(project: Path) -> No
     schema = json.loads((project / "site" / "schema.json").read_text(encoding="utf-8"))
     assert [taxonomy["name"] for taxonomy in schema["taxonomies"]] == ["tags"]
     assert not (project / "site" / "categories").exists()
+
+
+def test_float_and_mapping_custom_fields_keep_their_json_types(
+    project: Path, tmp_path: Path
+) -> None:
+    """``content-index.json`` holds a number and an object, the same bytes in every build."""
+    (project / "content" / "typed.md").write_text(
+        "---\ntitle: Typed\nversion: 1.2\nlimit: .inf\n"
+        "links: {repo: r, docs: d, when: 2026-01-02, sizes: {b: .nan, a: 0.5}}\n---\n\n"
+        "Body.\n",
+        encoding="utf-8",
+    )
+    second = tmp_path / "second"
+    shutil.copytree(project, second)
+    build(project / "bartleby.yml")
+    build(second / "bartleby.yml")
+
+    text = (project / "site" / "content-index.json").read_text(encoding="utf-8")
+    assert text == (second / "site" / "content-index.json").read_text(encoding="utf-8")
+
+    def reject_constant(name: str) -> None:
+        raise AssertionError(f"{name} is not JSON")
+
+    pages = json.loads(text, parse_constant=reject_constant)["content"]
+    typed = next(page for page in pages if page["title"] == "Typed")
+    assert typed["version"] == 1.2
+    assert typed["limit"] == "inf"
+    links = typed["links"]
+    assert list(links) == ["docs", "repo", "sizes", "when"]
+    assert links["when"] == "2026-01-02"
+    assert list(links["sizes"].items()) == [("a", 0.5), ("b", "nan")]

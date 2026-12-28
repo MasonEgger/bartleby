@@ -164,6 +164,13 @@ def test_ops_skill_includes_cli_invocations() -> None:
     assert "bartleby export" in ops.content
 
 
+def test_ops_skill_says_strict_fails_on_unresolved_cross_references() -> None:
+    """The ops skill names the one thing ``--strict`` checks."""
+    ops = _skill(generate_skills(_pages(), _config(), _authors(), _theme()), "bartleby-ops")
+    assert "`--strict` fails the build on unresolved cross-references." in ops
+    assert "validation errors" not in ops
+
+
 def test_skills_are_byte_identical_for_identical_inputs() -> None:
     """Determinism: same config/schema inputs produce byte-identical skill files."""
     first = generate_skills(_pages(), _config(), _authors(), _theme())
@@ -307,6 +314,18 @@ def test_review_skill_lists_every_lint_rule_with_its_fix() -> None:
     for rule in RULES:
         assert f"`{rule.id}` ({rule.severity}): {rule.description} Fix: {rule.hint}." in section
     assert "bartleby lint --list-rules --output json" in section
+
+
+def test_skills_name_no_agent_file_when_every_switch_is_off() -> None:
+    """A skill never points an agent at a file the ``ai`` switches keep from being written."""
+    config = _config()
+    config.ai.llms_txt = False
+    config.ai.llms_full_txt = False
+    config.ai.markdown_variants = False
+    config.ai.agent_surface = False
+    for skill in generate_skills(_pages(), config, _authors(), _theme()):
+        for name in ("llms.txt", "llms-full.txt", "schema.json", "content-index.json"):
+            assert name not in skill.content, f"{skill.name} names {name}"
 
 
 def test_ops_skill_states_the_active_theme_and_split_features() -> None:

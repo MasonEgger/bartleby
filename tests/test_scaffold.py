@@ -52,8 +52,26 @@ TOUR_HOOKS: dict[str, str] = {
     "table": '<table tabindex="0">',
     "footnote": 'class="footnote"',
     "definition list": "<dl>",
-    "abbreviation": '<abbr title="HyperText Markup Language">',
-    "attr_list": 'id="tour-note"',
+    "abbreviation": '<abbr tabindex="0" title="HyperText Markup Language">',
+    "attr_list": '<a class="md-button" href="/" id="tour-button">',
+    "annotate prose": (
+        r'<p class="mw-annotated">.*?<a class="mw-annotation" href="#mw-annotation-1-1">'
+    ),
+    "annotate code": r'<div class="mw-annotated highlight">',
+    "button primary": '<a class="mw-button mw-button-primary" href="#content-tabs">',
+    "button": '<a class="mw-button" href="/">',
+    "tab directive": 'class="tabbed-set tabbed-alternate mw-tabs"',
+    "mermaid": '<pre class="mermaid">',
+    "grid list": '<ul class="mw-grid mw-grid-cards">',
+    "grid block": r'<div class="mw-grid mw-grid-cols-3">\s*<div class="mw-card">',
+    "octicon": r'<span aria-hidden="true" class="mw-icon lg"><svg',
+    "lucide icon": r'<span aria-hidden="true" class="mw-icon xl"><svg',
+    "image align": '<img align="left" alt="The second slide" src="slide-2.svg"',
+    "lightbox": (
+        '<a class="mw-lightbox" href="slide-3.svg"><img src="slide-3.svg" alt="The third slide"'
+    ),
+    "link title": '<a href="/" title="The first page of the site">',
+    "numbered lines": "data-linenos",
     "youtube": '<iframe title="YouTube video" src="https://www.youtube.com/embed/jNQXAC9IVRw"',
     "codepen": 'class="codepen"',
     "twitter": '<blockquote class="twitter-tweet"',
@@ -93,6 +111,17 @@ def _unresolved_links(site: Path, html: str) -> list[str]:
         if not (built.is_file() or (built / "index.html").is_file()):
             unresolved.append(target)
     return unresolved
+
+
+def _feed_link_hrefs(html: str) -> list[str]:
+    """The href of every RSS or Atom ``rel="alternate"`` link in a page, in document order."""
+    alternates = re.findall(r'<link rel="alternate"[^>]*>', html)
+    return [
+        href
+        for link in alternates
+        if "application/rss+xml" in link or "application/atom+xml" in link
+        for href in re.findall(r'href="([^"]+)"', link)
+    ]
 
 
 @pytest.fixture
@@ -172,6 +201,16 @@ def test_scaffold_loads_without_warnings_and_builds_clean(
     assert not (site / "blog").exists()
 
 
+def test_scaffold_writes_and_links_no_site_feed(scaffold: Path) -> None:
+    """The docs shape has no content type with feeds, so no feed file or head link exists."""
+    main(["build"])
+    site = scaffold / "site"
+    assert not (site / "feed.xml").exists()
+    assert not (site / "atom.xml").exists()
+    home = (site / "index.html").read_text(encoding="utf-8")
+    assert _feed_link_hrefs(home) == []
+
+
 def test_scaffold_passes_lint(scaffold: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """`bartleby lint` finds nothing to report on a fresh site."""
     main(["lint"])
@@ -224,9 +263,29 @@ def test_tour_shows_each_source_in_a_code_block(scaffold: Path) -> None:
     """Directive sources stay inert text inside code blocks beside their rendered result."""
     main(["build"])
     html = (scaffold / "site" / "tour" / "index.html").read_text(encoding="utf-8")
-    for source in ("[youtube jNQXAC9IVRw]", "[codepen MattCowley vwPzeX]", "[compare before.svg"):
-        assert source in html
+    # Only the text of the <pre> listings counts: the prose names several directives in
+    # inline code, so a match anywhere on the page would pass with a listing that fired.
+    listing_text = "\n".join(
+        html_lib.unescape(re.sub(r"<[^>]+>", "", body))
+        for body in re.findall(r"<pre[^>]*>(.*?)</pre>", html, re.S)
+    )
+    for source in (
+        "[youtube jNQXAC9IVRw]",
+        "[codepen MattCowley vwPzeX]",
+        "[compare before.svg",
+        "[annotate]",
+        "[button primary #content-tabs Jump to Content Tabs]",
+        "[tab Python]",
+        "[grid 3]",
+        "[card]",
+        "[lightbox slide-3.svg The third slide]",
+        "```mermaid",
+        ":octicons-rocket-16:{ .lg }",
+        ":lucide-feather:{ .xl }",
+    ):
+        assert source in listing_text, source
     assert html.count("<iframe") == 1
+    assert html.count('<pre class="mermaid">') == 1
 
 
 def test_tour_images_sit_next_to_the_page_and_are_referenced_relatively(scaffold: Path) -> None:
@@ -314,6 +373,8 @@ def test_blog_flag_site_builds_with_the_post_in_listing_and_feeds(
         assert atom_entries((site / feed).read_text(encoding="utf-8")) == welcome, feed
     tour = (site / "tour" / "index.html").read_text(encoding="utf-8")
     assert 'href="/blog/"' in tour
+    home = (site / "index.html").read_text(encoding="utf-8")
+    assert _feed_link_hrefs(home) == ["/feed.xml", "/atom.xml"]
 
 
 def test_blog_flag_matches_what_enable_writes(
@@ -370,3 +431,23 @@ def test_first_run_site_holds_every_claim_end_to_end(blog_scaffold: Path) -> Non
     welcome = [("Welcome to Bartleby", f"{base}/blog/posts/welcome/")]
     assert rss_entries((site / "feed.xml").read_text(encoding="utf-8")) == welcome
     assert atom_entries((site / "atom.xml").read_text(encoding="utf-8")) == welcome
+
+
+@pytest.mark.parametrize("blog", [False, True])
+def test_scaffold_pages_render_with_no_markwright_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, blog: bool
+) -> None:
+    """Every page body of the plain and ``--blog`` scaffold renders with no diagnostic."""
+    from bartleby.build import render_content
+    from bartleby.markdown_pipeline import create_markdown_renderer, render_markdown
+
+    monkeypatch.chdir(tmp_path)
+    main(["new", "site", "mysite", *(["--blog"] if blog else [])])
+    rendered = render_content(tmp_path / "mysite" / "bartleby.yml")
+    renderer = create_markdown_renderer(rendered.config)
+    reported = {
+        str(page.source_path): render_markdown(page.raw_content, renderer).diagnostics
+        for page in rendered.pages
+    }
+    assert reported
+    assert {path: found for path, found in reported.items() if found} == {}

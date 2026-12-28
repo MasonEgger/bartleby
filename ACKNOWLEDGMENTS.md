@@ -37,13 +37,18 @@ The full notices that their licenses require are reproduced under Notices below.
   https://fontawesome.com/license/free.
   Compatible: CC BY 4.0 allows redistribution with attribution, which this entry gives.
   The paths are an earlier revision of the glyphs (512-unit grid, 496 wide), so they differ from the current pack.
-- **Octicons**, 15 SVGs in `themes/base/icons/octicons/`.
+- **Octicons 19.44.0**, the full set of 788 SVGs in `themes/base/icons/octicons/`.
   MIT, Copyright 2026 GitHub Inc.
   https://github.com/primer/octicons.
   Compatible: MIT into MIT.
-  `star-16` matches the outline of the current glyph and omits its inner cutout, so it renders filled.
-  `heart-fill-24`, `link-16`, `mark-github-16`, and `repo-16` are close revisions.
-  `alert-16`, `book-16`, `bug-16`, `check-circle-16`, `info-16`, `light-bulb-16`, `question-16`, `quote-16`, `stop-16`, and `x-circle-16` are the current glyphs, stripped to the viewBox and path; the Markdown pipeline inlines them as the admonition type icons.
+  The files are `build/svg/*.svg` from the npm `@primer/octicons@19.44.0` tarball, unmodified (license read from that tarball on 2026-12-24).
+  The Markdown pipeline inlines ten of them (`alert-16`, `book-16`, `bug-16`, `check-circle-16`, `info-16`, `light-bulb-16`, `question-16`, `quote-16`, `stop-16`, `x-circle-16`) as the admonition type icons, and every file is reachable as an `:octicons-NAME-SIZE:` shortcode.
+- **Lucide 1.96.0**, the full set of 2,537 SVGs in `themes/base/icons/lucide/`.
+  ISC, Copyright 2026 Lucide Icons and Contributors; the icons derived from Feather are also MIT, Copyright 2013-present Cole Bemis.
+  https://github.com/lucide-icons/lucide.
+  Compatible: ISC and MIT need only their notices, reproduced below.
+  The files are `icons/*.svg` from the npm `lucide-static@1.96.0` tarball, unmodified, each keeping its `@license` header comment (license read from that tarball on 2026-12-24).
+  Every file is reachable as a `:lucide-NAME:` shortcode.
 - **Simple Icons**, 4 SVGs in `themes/base/icons/simple/`.
   CC0 1.0 Universal.
   https://github.com/simple-icons/simple-icons.
@@ -54,6 +59,24 @@ The full notices that their licenses require are reproduced under Notices below.
   https://github.com/tailwindlabs/tailwindcss.
   The compiled CSS also carries Tailwind's preflight reset, which is derived from modern-normalize (MIT, Copyright Nicolas Gallagher, Jonathan Neal, and Sindre Sorhus, https://github.com/sindresorhus/modern-normalize).
   Compatible: MIT into MIT.
+- **KaTeX 0.16.11**, `themes/base/static/css/katex.min.css`, `themes/base/static/js/katex.min.js`, the auto-render contrib script as `themes/base/static/js/katex-auto-render.min.js`, and the 20 woff2 fonts in `themes/base/static/css/fonts/`.
+  MIT, Copyright 2013-2020 Khan Academy and other contributors.
+  https://github.com/KaTeX/KaTeX.
+  Compatible: MIT into MIT.
+  The files are the unmodified upstream dist, renamed only for the auto-render script; Bartleby bundles them and loads them from the site's own static path only on a page that holds math, so no CDN is ever requested.
+  The files carry no license header, so the notice below and `THIRD-PARTY-NOTICES` carry it.
+- **tablesort 5.2.1**, `themes/base/static/js/tablesort.min.js`.
+  MIT, Copyright Tristen Brown.
+  https://github.com/tristen/tablesort.
+  Compatible: MIT into MIT.
+  The file is the unmodified upstream dist shipped in the npm `tablesort@5.3.0` tarball (its header self-identifies as the 5.2.1 build); Bartleby bundles it and loads it from the site's own static path only on a page with a data table, so no CDN is ever requested.
+  Keyboard operation and the sortable-header affordance live in Bartleby's own `themes/base/static/js/tables.js`, not in the vendored file.
+- **Mermaid 13.0.0**, `themes/base/static/js/mermaid.min.js`.
+  MIT, Copyright 2014 - 2026 Knut Sveidqvist.
+  https://github.com/mermaid-js/mermaid.
+  Compatible: MIT into MIT.
+  The file is the unmodified single-file browser build `dist/mermaid.min.js` from the npm `mermaid@13.0.0` tarball, which carries its bundled dependencies' notices in its opening comment but not Mermaid's own MIT notice, so that notice is reproduced under Notices below; Bartleby bundles it and loads it from the site's own static path only on a page with a diagram, so no CDN is ever requested.
+  Starting Mermaid and drawing again on a color mode switch live in Bartleby's own `themes/base/static/js/mermaid_init.js`, not in the vendored file.
 
 ## Adapted Code and Assets
 
@@ -68,8 +91,13 @@ The full notices that their licenses require are reproduced under Notices below.
   Its path matches no Lucide, Feather, or Heroicons moon (all three were compared).
 - **markwright** (Mason Egger, MIT) is a dependency, not a borrowing.
   `themes/base/static/js/click_to_load.js` is Bartleby's own host script and follows markwright's documented click-to-load markup contract.
-- **Material indigo color values** in the material theme's palette are color constants, not code.
+- **Material for MkDocs admonition colors**, the twelve per-type `--bm-adm` values in `themes/material/tailwind.css`.
+  MIT, Copyright 2016-2025 Martin Donath.
+  https://github.com/squidfunk/mkdocs-material.
+  Each admonition type (`note` through `quote`) gets the same Material Design palette color that Material for MkDocs assigns it in `_admonition.scss`, `note` `#448aff` and `warning` `#ff9100` among them.
+  They are color constants, not code; the theme's forest green palette (primary `#1f801f`, accent `#2e7d32`) is Bartleby's own.
   No stylesheet or template was copied from Material for MkDocs.
+  Compatible: MIT into MIT.
 
 ## Design Inspiration
 
@@ -158,6 +186,36 @@ modern-normalize (MIT):
 >
 > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+KaTeX (MIT):
+
+> Copyright (c) 2013-2020 Khan Academy and other contributors
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+tablesort (MIT):
+
+> Copyright (c) Tristen Brown
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Mermaid (MIT):
+
+> Copyright (c) 2014 - 2026 Knut Sveidqvist
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 Lucide (ISC):
 
 > Copyright (c) 2026 Lucide Icons and Contributors
@@ -165,6 +223,16 @@ Lucide (ISC):
 > Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
 >
 > THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Lucide, the icons derived from Feather (MIT): airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out.
+
+> Copyright (c) 2013-present Cole Bemis
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Material Design Icons (Apache-2.0): licensed under the Apache License, Version 2.0.
 The full text is in `src/bartleby/THIRD-PARTY-NOTICES`, which ships inside the package.

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from bartleby.config import load_config
 from bartleby.content import (
     ColocatedAsset,
     ContentError,
@@ -78,7 +79,7 @@ def test_discover_content_finds_markdown_files(
     source_paths = {str(page.source_path) for page in pages}
     assert "index.md" in source_paths
     assert "about.md" in source_paths
-    assert "blog/index.md" in source_paths
+    assert "blog/index.md" not in source_paths  # the /blog/ listing's intro, not a page
     assert "blog/posts/first-post.md" in source_paths
     assert "blog/posts/second-post.md" in source_paths
 
@@ -182,3 +183,74 @@ def test_invalid_front_matter_yaml_is_a_content_error_naming_the_file(tmp_path: 
         discover_content(load_config(tmp_path / "bartleby.yml"), content_dir)
     assert excinfo.value.source_path == "broken.md"
     assert "fix:" in str(excinfo.value)
+
+
+def _custom_metadata(tmp_path: Path, front_matter: str) -> dict[str, object]:
+    """Discover one page with this front matter and return its custom metadata."""
+    (tmp_path / "bartleby.yml").write_text(
+        "site:\n  title: T\n  url: https://example.com\n", encoding="utf-8"
+    )
+    content = tmp_path / "content"
+    content.mkdir()
+    (content / "page.md").write_text(f"---\n{front_matter}\n---\n\nBody.\n", encoding="utf-8")
+    pages, _assets = discover_content(load_config(tmp_path / "bartleby.yml"), content)
+    return pages[0].custom_metadata
+
+
+@pytest.mark.parametrize(
+    ("front_matter", "expected"),
+    [
+        ("version: 1.2", {"version": 1.2}),
+        (
+            'links: {repo: "https://x", docs: "https://y"}',
+            {"links": {"repo": "https://x", "docs": "https://y"}},
+        ),
+        ("sizes: {1: small, 2.5: large}", {"sizes": {"1": "small", "2.5": "large"}}),
+        (
+            "build: {made: 2026-01-02, by: {name: Ada, score: 0.5}, tags: [1, a]}",
+            {
+                "build": {
+                    "made": datetime.date(2026, 1, 2),
+                    "by": {"name": "Ada", "score": 0.5},
+                    "tags": ["1", "a"],
+                }
+            },
+        ),
+        ("letters: !!set {b, a}", {"letters": ["a", "b"]}),
+    ],
+    ids=["float", "mapping", "mapping-keys", "nested", "set"],
+)
+def test_custom_metadata_keeps_the_yaml_value(
+    tmp_path: Path, front_matter: str, expected: dict[str, object]
+) -> None:
+    """A float and a mapping reach the page, with mapping keys as strings at any depth."""
+    assert _custom_metadata(tmp_path, front_matter) == expected
+
+
+@pytest.mark.parametrize("front_matter", ["subtitle: null", "subtitle:"])
+def test_null_custom_metadata_reads_as_an_absent_key(tmp_path: Path, front_matter: str) -> None:
+    """A null value, written out or left bare, puts no key on the page."""
+    assert _custom_metadata(tmp_path, front_matter) == {}
+
+
+def test_null_inside_a_mapping_reads_as_an_absent_key(tmp_path: Path) -> None:
+    """The null rule holds inside a mapping too."""
+    assert _custom_metadata(tmp_path, "links: {repo: a, docs: null}") == {"links": {"repo": "a"}}
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["2026-03-01", "2026-03-01 10:30:00", '"2026-03-01"'],
+    ids=["yaml-date", "yaml-datetime", "iso-string"],
+)
+def test_usable_dates_reach_the_page(tmp_path: Path, value: str) -> None:
+    """A YAML date, a YAML datetime, and an ISO string give the same ``page.date``."""
+    (tmp_path / "bartleby.yml").write_text(
+        "site:\n  title: T\n  url: https://example.com\n", encoding="utf-8"
+    )
+    content = tmp_path / "content"
+    content.mkdir()
+    (content / "page.md").write_text(f"---\ndate: {value}\n---\n", encoding="utf-8")
+    pages, _assets = discover_content(load_config(tmp_path / "bartleby.yml"), content)
+    assert pages[0].date == datetime.date(2026, 3, 1)
+    assert pages[0].rejected_fields == {}

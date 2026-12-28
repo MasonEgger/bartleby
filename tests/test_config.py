@@ -1,15 +1,22 @@
 # ABOUTME: Tests for bartleby.yml configuration loading and validation.
 # Covers schema parsing, defaults, validation errors, and edge cases.
 
+import re
+import shlex
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
+from bartleby.cli import main
 from bartleby.config import BartlebyConfig, ConfigError, apply_overrides, load_config
+from bartleby.config_schema import CONFIG_SCHEMA, ConfigField
 from bartleby.theme_loader import DEFAULT_THEME_NAME
+from tests.config_helpers import uncomment_examples
 
 FIXTURES = Path(__file__).parent / "fixtures" / "configs"
+DOCS_CONFIG = Path(__file__).parent.parent / "docs" / "bartleby.yml"
 
 
 def test_load_minimal_config() -> None:
@@ -502,6 +509,367 @@ def test_unknown_top_level_key_without_close_match_lists_valid_keys(tmp_path: Pa
     assert "taxonomies" in str(excinfo.value)
 
 
+_BLOG = "content_types:\n  blog:\n    path: blog\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "key_path", "hint"),
+    [
+        (_BASE_CONFIG + "  bogus: 1\n", "site.bogus", "valid keys under site are"),
+        (_BASE_CONFIG + "dev_server: {prot: 8001}\n", "dev_server.prot", "dev_server.port"),
+        (
+            _BASE_CONFIG + _BLOG + "    pathh: posts\n",
+            "content_types.blog.pathh",
+            "content_types.blog.path",
+        ),
+        (
+            _BASE_CONFIG + _BLOG + "    pagination: {per_pag: 5}\n",
+            "content_types.blog.pagination.per_pag",
+            "content_types.blog.pagination.per_page",
+        ),
+        (
+            _BASE_CONFIG + _BLOG + "    metadata: {rating: {type: string, requird: true}}\n",
+            "content_types.blog.metadata.rating.requird",
+            "content_types.blog.metadata.rating.required",
+        ),
+        (_BASE_CONFIG + "site.title: T\n", "site.title", "valid keys at the top level are"),
+    ],
+)
+def test_unknown_key_at_any_depth_names_its_path_and_a_fix(
+    tmp_path: Path, body: str, key_path: str, hint: str
+) -> None:
+    """A key the schema lacks is refused wherever it sits, with the closest accepted key."""
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_write_config(tmp_path, body))
+    assert excinfo.value.key_path == key_path
+    assert excinfo.value.message == "unknown key"
+    assert hint in (excinfo.value.hint or "")
+    assert "bartleby.yml" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("body", "key_path"),
+    [
+        ("site:\n  title: {bogus: 1}\n  url: https://example.com\n", "site.title"),
+        ("site:\n  title: [a]\n  url: https://example.com\n", "site.title"),
+        ("site:\n  title: true\n  url: https://example.com\n", "site.title"),
+        (_BASE_CONFIG + "output_dir: [a]\n", "output_dir"),
+        (_BASE_CONFIG + "output_dir: true\n", "output_dir"),
+    ],
+    ids=["mapping", "list", "bool", "output-dir-list", "output-dir-bool"],
+)
+def test_mapping_list_or_bool_under_a_string_key_is_refused(
+    tmp_path: Path, body: str, key_path: str
+) -> None:
+    """A mapping, list, or boolean where text belongs is an error, not the value's repr."""
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_write_config(tmp_path, body))
+    assert excinfo.value.key_path == key_path
+    assert excinfo.value.message == "must be a string"
+    assert "quote the value" in (excinfo.value.hint or "")
+
+
+_NAMED_CONFIG = _BASE_CONFIG + "content_types: {name: {path: blog}}\n"
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        entry
+        for entry in CONFIG_SCHEMA
+        if entry.type_name == "string" and (entry.default or entry.choices)
+    ],
+    ids=lambda entry: entry.path,
+)
+def test_mapping_under_a_string_key_hints_a_command_that_works(
+    tmp_path: Path, entry: ConfigField
+) -> None:
+    """The hinted ``config set`` names the key as written, with a value the key takes."""
+    nested: object = {"nope": 1}
+    for segment in reversed(entry.path.split(".")):
+        nested = {segment.strip("<>"): nested}
+    assert isinstance(nested, dict)
+    site = {"site": {"title": "T", "url": "https://example.com"}, **nested}
+    if entry.path.startswith("site."):
+        site["site"] |= {"title": "T", "url": "https://example.com"}
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_write_config(tmp_path, yaml.safe_dump(site)))
+
+    assert excinfo.value.message == "must be a string"
+    command = re.search(r"`config set (.+?)`", excinfo.value.hint or "")
+    assert command is not None
+    key, value = shlex.split(command[1])
+    assert key == excinfo.value.key_path
+    load_config(_write_config(tmp_path, _NAMED_CONFIG), [f"{key}={value}"])
+
+
+@pytest.mark.parametrize(
+    ("name", "command"),
+    [("my tags", "config set 'taxonomies.my tags.slug_format' '{slug}'"), ("v1.0", None)],
+)
+def test_string_hint_command_suits_the_chosen_name(
+    tmp_path: Path, name: str, command: str | None
+) -> None:
+    """A name with a space is quoted; one with a dot gets no command, since none can reach it."""
+    body = _BASE_CONFIG + f"taxonomies: {{{name}: {{slug_format: {{slug}}}}}}\n"
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_write_config(tmp_path, body))
+    hint = excinfo.value.hint or ""
+    assert '`slug_format: "{slug}"`' in hint
+    assert (command in hint) if command else ("config set" not in hint)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [entry for entry in CONFIG_SCHEMA if entry.type_name in ("list", "mapping")],
+    ids=lambda entry: entry.path,
+)
+def test_wrong_type_hint_shows_only_a_value_the_key_takes(
+    tmp_path: Path, entry: ConfigField
+) -> None:
+    """A list or mapping key given a number hints at the shape, with an example that loads."""
+    key = entry.path.replace("<name>", "name").replace("<field>", "field")
+    with pytest.raises(ConfigError) as excinfo:
+        apply_overrides({}, [f"{key}=3"])
+    example = re.search(r"such as (\[.+?\]|\{.+?\})", excinfo.value.hint or "")
+    assert (example is not None) == (entry.choices is not None)
+    if example is not None:
+        load_config(_write_config(tmp_path, _NAMED_CONFIG), [f"{key}={example[1]}"])
+
+
+def test_undefined_taxonomy_hint_shows_a_declaration_that_loads(tmp_path: Path) -> None:
+    """Writing the hinted line under ``taxonomies:`` fixes the config."""
+    body = _BASE_CONFIG + "content_types: {blog: {path: blog, taxonomies: [tags]}}\n"
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_write_config(tmp_path, body))
+    declaration = re.search(r"for example `(.+?)`", excinfo.value.hint or "")
+    assert declaration is not None
+    fixed = body + f"taxonomies:\n  {declaration[1]}\n"
+    assert list(load_config(_write_config(tmp_path, fixed)).taxonomies) == ["tags"]
+
+
+@pytest.mark.parametrize("value", ["{primary: red}", "[red]", ""])
+def test_token_hint_never_quotes_a_value_that_is_not_scalar(tmp_path: Path, value: str) -> None:
+    """A nested, listed, or null token gets a working example instead of its own repr."""
+    body = _BASE_CONFIG + f"theme:\n  tokens:\n    color: {value}\n"
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_write_config(tmp_path, body))
+    assert '`color.primary: "#336699"`' in (excinfo.value.hint or "")
+
+
+@pytest.mark.parametrize(
+    ("types", "hint"),
+    [
+        ("{blog: {path: blog, feeds: [rss]}, docs: {path: docs}}", "use a type with feeds (blog)"),
+        ("{docs: {path: docs}}", "declare the type with `feeds: [rss]`, or drop it here"),
+    ],
+)
+def test_undefined_feed_type_hint_names_only_types_with_feeds(
+    tmp_path: Path, types: str, hint: str
+) -> None:
+    """A type without feeds would be refused next, so the hint leaves it out."""
+    body = (
+        "site: {title: T, url: https://example.com, feed: {include: [nope]}}\n"
+        f"content_types: {types}\n"
+    )
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_write_config(tmp_path, body))
+    assert excinfo.value.hint == hint
+
+
+def test_mapping_under_a_free_string_key_suggests_no_value(tmp_path: Path) -> None:
+    """``site.url`` refuses plain text, so its hint gives no example to copy."""
+    body = "site:\n  title: T\n  url: {host: example.com}\n"
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_write_config(tmp_path, body))
+    assert excinfo.value.key_path == "site.url"
+    assert excinfo.value.hint == "quote the value so YAML reads it as text"
+
+
+def test_open_mappings_and_chosen_names_accept_any_key(tmp_path: Path) -> None:
+    """Keys under an open mapping and user-chosen names, dots included, are never refused."""
+    body = (
+        _BASE_CONFIG
+        + "markwright: {youtube: {load: click}}\n"
+        + "theme: {tokens: {color.anything: red}, icon_packs: {mypack: true}}\n"
+        + "ai: {robots: {crawl-later: [GPTBot]}}\n"
+        + "taxonomies: {v1.topics: {}}\n"
+        + "content_types:\n  v1.0:\n    path: old\n    metadata: {any.field: {type: string}}\n"
+    )
+    config = load_config(_write_config(tmp_path, body))
+    assert config.markwright == {"youtube": {"load": "click"}}
+    assert config.theme.tokens == {"color.anything": "red"}
+    assert config.theme.icon_packs == {"mypack": True}
+    assert config.ai.robots == {"crawl-later": ["GPTBot"]}
+    assert list(config.taxonomies) == ["v1.topics"]
+    assert list(config.content_types["v1.0"].metadata) == ["any.field"]
+
+
+@pytest.mark.parametrize("flags", [[], ["--full-config"], ["--blog", "--full-config"]])
+def test_generated_configs_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
+) -> None:
+    """Every config ``new site`` writes loads as written."""
+    monkeypatch.chdir(tmp_path)
+    main(["new", "site", "starter", *flags])
+
+    load_config(tmp_path / "starter" / "bartleby.yml")
+
+
+def test_full_config_example_blocks_load(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The full config's commented-out example blocks load once uncommented."""
+    monkeypatch.chdir(tmp_path)
+    main(["new", "site", "starter", "--full-config"])
+    config_path = tmp_path / "starter" / "bartleby.yml"
+    config_path.write_text(
+        uncomment_examples(config_path.read_text(encoding="utf-8")), encoding="utf-8"
+    )
+    load_config(config_path)
+
+
+def test_docs_config_loads() -> None:
+    """The docs site's own config holds no key the schema lacks."""
+    assert load_config(DOCS_CONFIG).site.title == "Bartleby"
+
+
+@pytest.mark.parametrize(
+    ("entry", "native"),
+    [
+        ("toc: {permalink: true}", "`name: toc` with `config: {permalink: true}`"),
+        ("toc:", "`name: toc`"),
+        ("toc: true", "`name: toc`"),
+        ("toc: [permalink]", "`name: toc`"),
+        ("{config: {permalink: true}}", "add a `name:` key"),
+    ],
+)
+def test_markdown_extension_mapping_without_a_name_shows_the_native_shape(
+    tmp_path: Path, entry: str, native: str
+) -> None:
+    """The mkdocs shape is refused, and the hint rewrites the entry in Bartleby's shape."""
+    body = _BASE_CONFIG + f"markdown_extensions:\n  - {entry}\n"
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_write_config(tmp_path, body))
+    assert excinfo.value.key_path == "markdown_extensions"
+    hint = excinfo.value.hint or ""
+    assert native in hint
+    assert "\n" not in hint
+    assert ("config:" in hint) == ("config:" in native)
+
+
+@pytest.mark.parametrize(
+    ("entry", "key_path"),
+    [
+        ("{name: toc, configs: {}}", "markdown_extensions.toc.configs"),
+        ("{name: toc, config: permalink}", "markdown_extensions.toc.config"),
+        ("{name: 5}", "markdown_extensions"),
+        ("5", "markdown_extensions"),
+    ],
+)
+def test_malformed_markdown_extension_entry_is_refused(
+    tmp_path: Path, entry: str, key_path: str
+) -> None:
+    """An entry Bartleby would have to ignore in part or whole is an error with a fix."""
+    body = _BASE_CONFIG + f"markdown_extensions:\n  - {entry}\n"
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_write_config(tmp_path, body))
+    assert excinfo.value.key_path == key_path
+    assert excinfo.value.hint
+
+
+@pytest.mark.parametrize(
+    "name", ["no_such_extension_xyz", "json", "markdown.extensions.toc:NoSuchClass", ".relative"]
+)
+def test_markdown_extension_that_cannot_be_loaded_is_a_config_error(
+    tmp_path: Path, name: str
+) -> None:
+    """A name that is no extension fails at load, whether missing or just another module."""
+    body = _BASE_CONFIG + f"markdown_extensions: ['{name}']\n"
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_write_config(tmp_path, body))
+    assert excinfo.value.key_path == f"markdown_extensions.{name}"
+    assert excinfo.value.hint
+    assert excinfo.value.__cause__ is not None
+
+
+def test_markdown_extension_with_a_syntax_error_is_a_config_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An extension module Python cannot parse is named at load, not raised as a traceback."""
+    (tmp_path / "broken_ext.py").write_text("def x(:\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(tmp_path)
+    body = _BASE_CONFIG + "markdown_extensions: [broken_ext]\n"
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_write_config(tmp_path, body))
+    assert excinfo.value.key_path == "markdown_extensions.broken_ext"
+    assert isinstance(excinfo.value.__cause__, SyntaxError)
+
+
+def test_markdown_extensions_accept_names_and_name_config_mappings(tmp_path: Path) -> None:
+    """Bundled, short, dotted, and class-qualified names load, bare or with options."""
+    body = (
+        _BASE_CONFIG
+        + "markdown_extensions:\n"
+        + "  - toc\n  - pymdownx.highlight\n  - sane_lists\n"
+        + "  - markdown.extensions.toc:TocExtension\n"
+        + "  - name: pymdownx.snippets\n    config: {base_path: [includes]}\n"
+        + "  - name: tables\n    config:\n"
+    )
+    config = load_config(_write_config(tmp_path, body))
+    assert config.markdown_extensions == [
+        "toc",
+        "pymdownx.highlight",
+        "sane_lists",
+        "markdown.extensions.toc:TocExtension",
+        {"name": "pymdownx.snippets", "config": {"base_path": ["includes"]}},
+        {"name": "tables", "config": None},
+    ]
+
+
+def _url_format_config(tmp_path: Path, url_format: str) -> Path:
+    """A config whose blog type has ``url_format`` written double-quoted."""
+    return _write_config(tmp_path, _BASE_CONFIG + _BLOG + f'    url_format: "{url_format}"\n')
+
+
+@pytest.mark.parametrize(
+    "url_format",
+    [
+        "{year}/{slug}",
+        "{slug.name}",
+        "{}/{slug}",
+        "{date:%Y/{slug}}",
+        "{date:%Y-{year}}/{slug}",
+        "{slug:{year}}",
+    ],
+)
+def test_unknown_url_format_placeholder_lists_the_accepted_ones(
+    tmp_path: Path, url_format: str
+) -> None:
+    """A placeholder the URL builder cannot fill is refused before any page renders."""
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_url_format_config(tmp_path, url_format))
+    assert excinfo.value.key_path == "content_types.blog.url_format"
+    hint = excinfo.value.hint or ""
+    assert all(f"{{{name}}}" in hint for name in ("slug", "title", "date", "categories"))
+
+
+def test_unbalanced_url_format_brace_is_a_config_error(tmp_path: Path) -> None:
+    """A brace that never closes is refused with a fix instead of failing the build."""
+    with pytest.raises(ConfigError) as excinfo:
+        load_config(_url_format_config(tmp_path, "{date:%Y}/{slug"))
+    assert excinfo.value.key_path == "content_types.blog.url_format"
+    assert excinfo.value.hint
+
+
+@pytest.mark.parametrize(
+    "url_format", ["{slug}", "{title}", "{date}", "{date:%Y/%m}", "{categories}"]
+)
+def test_known_url_format_placeholders_load(tmp_path: Path, url_format: str) -> None:
+    """Every documented placeholder loads as written."""
+    config = load_config(_url_format_config(tmp_path, url_format))
+    assert config.content_types["blog"].url_format == url_format
+
+
 def test_missing_required_field_names_the_file_and_a_fix(tmp_path: Path) -> None:
     """A missing ``site.url`` names the config file, the key path, and what to add."""
     config_path = _write_config(tmp_path, "site:\n  title: Site\n")
@@ -664,6 +1032,30 @@ def test_apply_overrides_rejects_a_key_the_schema_lacks_with_a_suggestion() -> N
     message = str(exc_info.value)
     assert message.startswith("--set: site.titel: unknown key")
     assert "did you mean 'site.title'" in message
+
+
+def test_apply_overrides_accepts_both_plugins_forms() -> None:
+    """``plugins`` takes a list whole, or one name at a time; a name keeps its dots."""
+    assert apply_overrides({}, ["plugins=[search]"]) == {"plugins": ["search"]}
+    raw = apply_overrides({}, ["plugins.search=false", "plugins.acme.feed=false"])
+    assert raw == {"plugins": {"search": False, "acme.feed": False}}
+
+
+@pytest.mark.parametrize(
+    "key", ["theme.palette.primary", "theme.font", "ai.skills.analyze_content"]
+)
+def test_apply_overrides_explains_a_removed_key_as_the_file_does(tmp_path: Path, key: str) -> None:
+    """A removed key gives the same message and hint from ``--set`` as from the file."""
+    with pytest.raises(ConfigError) as override_error:
+        apply_overrides({}, [f"{key}=x"])
+    nested = "".join(
+        f"{'  ' * depth}{segment}:" + "\n" for depth, segment in enumerate(key.split("."))
+    ).rstrip("\n")
+    with pytest.raises(ConfigError) as file_error:
+        load_config(_write_config(tmp_path, _BASE_CONFIG + nested + " x\n"))
+    assert override_error.value.key_path == file_error.value.key_path
+    assert override_error.value.message == file_error.value.message
+    assert override_error.value.hint == file_error.value.hint
 
 
 def test_apply_overrides_keeps_a_string_value_as_typed() -> None:

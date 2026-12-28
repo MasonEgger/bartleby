@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from bartleby.errors import format_error
+from bartleby.errors import VALUE_ERRORS, describe_value_error, format_error
 from bartleby.theme_loader import DEFAULT_THEME_NAME
 
 if TYPE_CHECKING:
@@ -34,8 +34,8 @@ FEED_FORMATS: tuple[str, ...] = ("rss", "atom")
 COLOR_MODES: tuple[str, ...] = ("light", "dark")
 """The values ``theme.color_mode.default`` accepts."""
 
-DOTTED_KEY_SECTIONS: tuple[str, ...] = ("theme.tokens",)
-"""Mappings whose keys contain dots (``color.primary``), so a path under one is not split."""
+DOTTED_KEY_SECTIONS: tuple[str, ...] = ("theme.tokens", "plugins")
+"""Mappings whose keys may contain dots (``color.primary``), so a path under one is not split."""
 
 MARKWRIGHT_KEY = "markwright"
 """The top-level key that carries markwright's own config table."""
@@ -94,7 +94,8 @@ class FeedConfig:
     The aggregate is the homepage firehose: one feed merging items across
     content types. See spec.md "Feed Generation > Site-wide aggregate feed".
 
-    :ivar enabled: Whether the aggregate feed is generated at all.
+    :ivar enabled: Whether the aggregate feed is generated. It also needs at least
+        one enabled content type with ``feeds``.
     :ivar formats: Which feed formats to emit at the site root (``rss``, ``atom``).
     :ivar include: Content types to aggregate. Empty means every content type
         that has its own ``feeds`` enabled; a non-empty list restricts to exactly
@@ -393,14 +394,19 @@ def parse_override_value(dotted_path: str, text: str) -> Any:
     :param dotted_path: The key the value is for; named in the error.
     :param text: The value as the user typed it.
     :returns: The parsed value.
-    :raises ConfigError: If ``text`` is not valid YAML.
+    :raises ConfigError: If ``text`` is not valid YAML, or holds a value it cannot convert.
     """
+    # The inner quotes reach YAML once the shell has taken the outer ones.
+    hint = "wrap the value in quotes, such as '\"Hello: World\"'"
     try:
         value = yaml.load(text, Loader=_StrictLoader)
     except yaml.YAMLError as exc:
         raise ConfigError(
             f"value {text!r} is not valid YAML{yaml_location(exc)}",
             key_path=dotted_path,
-            hint="wrap the value in quotes, such as '\"Hello: World\"'",
+            hint=hint,
         ) from exc
+    except VALUE_ERRORS as exc:
+        problem, _file_hint = describe_value_error(exc)
+        raise ConfigError(problem, key_path=dotted_path, hint=hint) from exc
     return value.isoformat() if isinstance(value, datetime.date) else value

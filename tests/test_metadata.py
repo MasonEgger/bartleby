@@ -6,9 +6,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
+
 from bartleby.authors import Author
-from bartleby.config import ContentTypeConfig, MetadataFieldSchema, PaginationConfig
-from bartleby.content import Page
+from bartleby.config import (
+    ContentTypeConfig,
+    MetadataFieldSchema,
+    PaginationConfig,
+    load_config,
+)
+from bartleby.content import Page, discover_content, parse_front_matter
 from bartleby.metadata import (
     ValidationError,
     validate_all_metadata,
@@ -201,7 +208,10 @@ def test_standard_fields_validated() -> None:
     """``title`` is required for every page, including static ones."""
     page = _make_page(title="", content_type_name=None)
     errors = validate_page_metadata(page, None, _authors())
-    assert any(error.field == "title" for error in errors)
+    assert [error.message for error in errors if error.field == "title"] == [
+        "required field 'title' is missing "
+        "(fix: set a non-empty `title` in the front matter, such as `title: My Page`)"
+    ]
 
 
 def test_validate_all_metadata_dispatches_per_content_type() -> None:
@@ -292,3 +302,110 @@ def test_unknown_author_error_lists_known_ids_and_a_fix() -> None:
     assert "nobody" in message
     assert "mason" in message
     assert "fix:" in message
+
+
+def test_required_field_holding_a_float_is_not_missing() -> None:
+    """A float is a value, so a required field that holds one is never called missing."""
+    schema = {"version": MetadataFieldSchema(field_type="string", required=True)}
+    page = _make_page(custom={"version": 1.2})
+    errors = validate_page_metadata(page, _make_content_type(metadata=schema), _authors())
+    assert len(errors) == 1
+    assert "missing" not in errors[0].message
+    assert "expected string for 'version', got float" in errors[0].message
+
+
+@pytest.mark.parametrize("value", [4.5, float("nan")])
+def test_float_in_an_integer_field_names_the_value(value: float) -> None:
+    """The message quotes the float and the hint asks for a whole number."""
+    schema = {"rating": MetadataFieldSchema(field_type="integer")}
+    page = _make_page(custom={"rating": value})
+    errors = validate_page_metadata(page, _make_content_type(metadata=schema), _authors())
+    assert len(errors) == 1
+    assert f"expected integer for 'rating', got {value}" in errors[0].message
+    assert "whole number" in errors[0].message.split("(fix:")[1]
+
+
+def test_required_field_set_to_null_is_missing(tmp_path: Path) -> None:
+    """``rating:`` with no value reads as an absent key, so ``required`` reports it."""
+    (tmp_path / "bartleby.yml").write_text(
+        "site:\n  title: T\n  url: https://example.com\n"
+        "content_types:\n  blog:\n    path: blog\n    metadata:\n"
+        "      rating:\n        type: integer\n        required: true\n",
+        encoding="utf-8",
+    )
+    config = load_config(tmp_path / "bartleby.yml")
+    post = tmp_path / "content" / "blog" / "post.md"
+    post.parent.mkdir(parents=True)
+    post.write_text("---\ntitle: P\nrating: null\n---\n", encoding="utf-8")
+    pages, _assets = discover_content(config, tmp_path / "content")
+    errors = validate_all_metadata(pages, config, {})
+    assert len(errors) == 1
+    assert "required field 'rating' is missing" in errors[0].message
+
+
+def _front_matter_errors(tmp_path: Path, *front_matters: str) -> list[ValidationError]:
+    """Discover one static page per front matter block and validate them all."""
+    (tmp_path / "bartleby.yml").write_text(
+        "site:\n  title: T\n  url: https://example.com\n", encoding="utf-8"
+    )
+    content = tmp_path / "content"
+    content.mkdir()
+    for number, front_matter in enumerate(front_matters, start=1):
+        (content / f"page-{number}.md").write_text(
+            f"---\n{front_matter}\n---\n\nBody.\n", encoding="utf-8"
+        )
+    config = load_config(tmp_path / "bartleby.yml")
+    pages, _assets = discover_content(config, content)
+    return validate_all_metadata(pages, config, {})
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["12/24/2026", '"2026-13-01"', '""', "2026-02-30", "20261224", "[2026-01-01]", "true"],
+    ids=["us-order", "bad-month", "empty", "no-such-day", "integer", "list", "boolean"],
+)
+def test_unusable_date_is_one_metadata_error(tmp_path: Path, value: str) -> None:
+    """A ``date`` that is not a calendar date is one error on its page, not a raise."""
+    errors = _front_matter_errors(tmp_path, f"date: {value}")
+    assert [(error.file_path, error.field) for error in errors] == [("page-1.md", "date")]
+    assert errors[0].message.startswith("date: ")
+    assert errors[0].message.endswith("(fix: use YYYY-MM-DD)")
+
+
+def test_date_error_quotes_the_value(tmp_path: Path) -> None:
+    """The message shows the value the author wrote."""
+    errors = _front_matter_errors(tmp_path, "date: 12/24/2026")
+    assert "'12/24/2026' is not a calendar date" in errors[0].message
+
+
+def test_bad_dates_on_two_pages_are_both_reported(tmp_path: Path) -> None:
+    """One report holds an error for each page."""
+    errors = _front_matter_errors(tmp_path, "date: 12/24/2026", "date: tomorrow")
+    assert [error.file_path for error in errors] == ["page-1.md", "page-2.md"]
+
+
+@pytest.mark.parametrize("value", ['"false"', '"true"', "1", "maybe"])
+def test_draft_that_is_not_a_boolean_is_a_metadata_error(tmp_path: Path, value: str) -> None:
+    """A quoted or non-boolean ``draft`` is an error with the way to write it."""
+    errors = _front_matter_errors(tmp_path, f"draft: {value}")
+    assert [error.field for error in errors] == ["draft"]
+    assert errors[0].message.endswith("(fix: use true or false without quotes)")
+
+
+@pytest.mark.parametrize(
+    "front_matter",
+    ["draft: true", "draft: false", "draft: yes", "title: P", "draft:", "date:"],
+)
+def test_boolean_absent_and_null_values_are_accepted(tmp_path: Path, front_matter: str) -> None:
+    """A YAML boolean is accepted, and a null reads as an absent key."""
+    assert _front_matter_errors(tmp_path, front_matter) == []
+
+
+def test_impossible_date_in_a_custom_field_is_a_metadata_error() -> None:
+    """A date YAML cannot build stays text, so the schema's own check reports it."""
+    metadata, _body = parse_front_matter("---\nverified: 2026-02-30\n---\n")
+    schema = {"verified": MetadataFieldSchema(field_type="date")}
+    errors = validate_page_metadata(
+        _make_page(custom=metadata), _make_content_type(metadata=schema), {}
+    )
+    assert [error.field for error in errors] == ["verified"]

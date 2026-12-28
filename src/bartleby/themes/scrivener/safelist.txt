@@ -212,6 +212,12 @@ image-left
 image-right
 control
 control-arrow
+# Sortable data-table header, marked by tables.js
+sortable
+# Tooltip shown by tooltips.js for an abbreviation, a titled link, or a footnote
+tooltip
+# Selected code line, toggled by code_lines.js (no template references it)
+is-selected
 # Utilities toggled at runtime or by Markdown attributes
 hidden
 block
@@ -224,3 +230,36 @@ prose
 prose-invert
 dark:prose-invert
 active
+# Icon shortcodes (markwright.icons) and their size and alignment modifiers
+mw-icon
+lg
+xl
+xxl
+middle
+# markwright buttons, grids, cards, and [tab NAME] sets
+mw-button
+mw-button-primary
+mw-grid
+mw-grid-cards
+mw-grid-cols-1
+mw-grid-cols-2
+mw-grid-cols-3
+mw-grid-cols-4
+mw-grid-cols-5
+mw-grid-cols-6
+mw-card
+mw-tabs
+# markwright annotations and the popover annotations.js shows
+mw-annotated
+mw-annotation
+mw-annotations
+annotation-popover
+# markwright mermaid diagrams and the lightbox link and dialog
+mermaid
+mw-lightbox
+lightbox
+lightbox-frame
+lightbox-image
+lightbox-close
+js-annotations
+is-open

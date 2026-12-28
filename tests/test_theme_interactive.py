@@ -82,10 +82,31 @@ def test_search_modal_renders_exactly_once(theme_name: str) -> None:
 
 @pytest.mark.parametrize("theme_name", THEMES)
 def test_header_renders_the_search_trigger(theme_name: str) -> None:
-    """The header carries the trigger, which opens the modal through the window event."""
+    """The header trigger is a search text field that opens the modal through the window event."""
     rendered = _render(theme_name, "base.html")
-    assert 'class="search-trigger"' in rendered
-    assert "bartleby:search-open" in rendered
+    field = re.search(r'<input\b[^>]*\bclass="search-trigger"[^>]*>', rendered)
+    assert field is not None
+    assert 'type="search"' in field.group(0)
+    assert "aria-label=" in field.group(0)
+    assert 'x-data="bartlebySearchTrigger()"' in field.group(0)
+    assert "x-on:" not in field.group(0)
+    assert re.search(r'<button\b[^>]*class="search-trigger"', rendered) is None
+
+
+def test_trigger_component_lives_in_the_base_engine() -> None:
+    """The field is markup only: bartlebySearchTrigger and its dispatch live in search.js."""
+    source = ENGINE_SOURCE.read_text()
+    assert 'Alpine.data("bartlebySearchTrigger"' in source
+    assert 'new CustomEvent("bartleby:search-open"' in source
+    assert "isComposing" in source
+
+
+def test_show_guards_against_a_repeat_open_event() -> None:
+    """A second open event while open returns early so returnFocus stays the field."""
+    source = ENGINE_SOURCE.read_text()
+    show = source[source.index("show: function") : source.index("trap: function")]
+    assert "if (this.open) { return; }" in show
+    assert show.index("if (this.open) { return; }") < show.index("this.returnFocus")
 
 
 def test_scrivener_keeps_the_modal_when_an_override_drops_the_trigger(tmp_path: Path) -> None:

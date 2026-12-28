@@ -25,6 +25,7 @@ The numbered steps below group into five stages.
 4. **Load authors.** Parse `.authors.yml`.
 5. **Resolve the theme.** Select the theme by `name`, `path`, or `package`, follow `extends` to build the chain, and warn about any enabled feature that no manifest in the chain declares.
 6. **Discover content.** Walk `content/`, parse front matter, and classify pages by content type.
+   A listing's intro file, `content/<type>/index.md`, is not a page.
 
 ### Prepare Pages
 
@@ -38,6 +39,7 @@ The numbered steps below group into five stages.
 12. **Generate taxonomy pages.** Create a virtual page for each taxonomy index and term at both scopes.
 13. **Create the Markdown renderer.** Load the default extensions and your overrides.
 14. **Generate listing pages.** Create one listing per content type, with its pagination pages, and add the intro content.
+    Two pages with one output URL, generated pages included, fail the build here.
 15. **Build navigation.** Use the explicit `nav` or generate one, link previous and next pages, then dispatch `on_nav`.
 16. **Create the Jinja2 environment.** Put `overrides/`, `templates/`, the project root, and the theme chain on the search path, then dispatch `on_env`.
 17. **Load data files.** Read every YAML and TOML file under `data/`.
@@ -68,7 +70,7 @@ The numbered steps below group into five stages.
 25. **Copy co-located assets.** Each asset follows its page's output URL.
 26. **Tree-shake icons.** Scan the rendered HTML and templates, and copy only the SVGs they reference.
 27. **Write the search index** to `search/search_index.json`.
-28. **Generate feeds.** Write RSS and Atom files for content types that enable them, plus the site-wide feed.
+28. **Generate feeds.** Write RSS and Atom files for content types that enable them, plus the site-wide feed when at least one does.
 29. **Write Markdown variants** to `<url>/index.md` for every published content page (not listing, taxonomy, or 404 pages), if `ai.markdown_variants` is on.
 30. **Write `llms.txt`,** if `ai.llms_txt` is on.
 31. **Write `llms-full.txt`,** if `ai.llms_full_txt` is on.
@@ -124,10 +126,10 @@ The sixteenth, `on_serve`, fires when the dev server starts.
 | `on_post_page` | 20 (per page) |
 | `on_post_build` | 36 |
 | `on_shutdown` | 36 |
-| `on_build_error` | 18 or 20, when a build or export raises a `BuildError` after `on_startup` |
+| `on_build_error` | The step that failed, when a run fails after the hooks load |
 
-`bartleby export --include-html` runs steps 1 through 19 only, so the events through `on_page_content` fire, followed by `on_shutdown`.
+`bartleby export --include-html`, `lint`, `render`, and `validate` run steps 1 through 19 only, so the events through `on_page_content` fire, followed by `on_shutdown`.
 The template and output events, and `on_post_build`, do not fire.
-The [plugin hook reference](plugin-hooks.md#hooks-during-export) lists the exact set.
+The [plugin hook reference](plugin-hooks.md#hooks-outside-a-build) lists the exact set.
 
 The [plugin hook reference](plugin-hooks.md) gives the signature of each event.

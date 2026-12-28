@@ -27,24 +27,33 @@ It sets the page title and the description that search engines and agents read.
 
 ## Add a Page
 
-Create `content/getting-started.md` with a title and a line of text:
+Add a page with one command, run from the project directory:
+
+```bash
+bartleby new page "Getting Started"
+```
+
+The command writes `content/getting-started.md` with the title in its front matter:
 
 ```markdown
 ---
-title: Getting Started
-description: How to get started.
+title: "Getting Started"
 ---
 
-Your first paragraph goes here.
+Write something here.
 ```
 
-Then list the page in the `nav` section of `bartleby.yml`:
+It also adds an entry for the page to the end of the `nav` list in `bartleby.yml`, so the page shows up in the navigation:
 
 ```yaml
 nav:
-  - Home: index.md
+  # The entries already in the list stay as they are.
   - Getting Started: getting-started.md
 ```
+
+Open the new file, add a `description` line to the front matter, and replace the placeholder text.
+Pass `--dir guides` to put the page in `content/guides/` instead.
+Running the same command again changes nothing, so a page you have edited is safe.
 
 ## Set Your Title and URL
 

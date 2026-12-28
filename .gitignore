@@ -229,3 +229,5 @@ goal.md
 # executor's scratch files stay local.
 .ai-sessions/implementation-notes.md
 .ai-sessions/handoffs/
+.ai-sessions/decisions-pending.md
+.ai-sessions/retro/

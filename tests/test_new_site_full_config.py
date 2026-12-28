@@ -180,7 +180,7 @@ def test_full_config_site_builds_the_same_pages_as_the_minimal_scaffold(
     full = _built_files(tmp_path / "full" / "demo" / "site")
     assert sorted(full) == sorted(minimal)
     assert full["index.html"] == minimal["index.html"]
-    assert "bartleby:search-open" in full["index.html"]
+    assert "bartlebySearchTrigger()" in full["index.html"]
     assert "bartleby-color-mode" in full["index.html"]
     schema = json.loads(full["schema.json"])
     assert [entry["name"] for entry in schema["content_types"]] == []

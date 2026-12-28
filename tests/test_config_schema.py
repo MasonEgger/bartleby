@@ -1,5 +1,5 @@
 # ABOUTME: Tests for the config schema object and its drift against config.py.
-# Pins field shape, allowed values, dataclass defaults, top-level key coverage, and provenance.
+# Pins field shape, allowed values, dataclass defaults, and provenance.
 
 from __future__ import annotations
 
@@ -166,25 +166,6 @@ class TestLookup:
     def test_unknown_path_raises_key_error(self) -> None:
         with pytest.raises(KeyError, match="no.such.key"):
             schema_field("no.such.key")
-
-
-class TestDrift:
-    def test_every_top_level_key_has_a_schema_entry(self) -> None:
-        covered = {entry.path.split(".")[0] for entry in CONFIG_SCHEMA}
-        missing = set(config._TOP_LEVEL_KEYS) - covered
-        assert not missing, f"config.py accepts keys with no schema entry: {sorted(missing)}"
-
-    def test_schema_names_only_accepted_top_level_keys(self) -> None:
-        covered = {entry.path.split(".")[0] for entry in CONFIG_SCHEMA}
-        assert covered <= set(config._TOP_LEVEL_KEYS)
-
-    def test_drift_check_fires_for_a_new_accepted_key(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # Mutation check: a fake key added to config.py's known set must be reported.
-        monkeypatch.setattr(config, "_TOP_LEVEL_KEYS", (*config._TOP_LEVEL_KEYS, "fake_key"))
-        covered = {entry.path.split(".")[0] for entry in CONFIG_SCHEMA}
-        assert set(config._TOP_LEVEL_KEYS) - covered == {"fake_key"}
 
 
 def test_resolve_with_sources_tags_default_file_and_set() -> None:

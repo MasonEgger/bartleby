@@ -114,6 +114,14 @@ def test_llms_txt_links_are_absolute_urls() -> None:
     assert "- [A](https://example.com/blog/posts/a/index.md): " in text
 
 
+def test_llms_txt_links_to_html_pages_without_variants() -> None:
+    """With ``ai.markdown_variants`` off, an entry links to the page that exists."""
+    pages = [_page(source="blog/posts/a.md", title="A")]
+    text = generate_llms_txt(pages, _config(ai=AIConfig(markdown_variants=False)))
+    assert "- [A](https://example.com/blog/posts/a/): " in text
+    assert "index.md" not in text
+
+
 def test_llms_txt_lists_sections_with_titles_and_skips_drafts() -> None:
     """Sections follow the config order, static pages land under Pages, drafts are absent."""
     draft = _page(source="blog/posts/d.md", title="Draft Post")

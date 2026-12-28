@@ -167,6 +167,7 @@ A math block (`div.arithmatex`) is centered on its own line and scrolls sideways
 
 `nav.tabs` is the header-tabs flag, and there is no second flag for that layout.
 A header nav item for a section with no URL of its own links to the section's first page, with or without `nav.tabs`.
+A section that holds only external links opens the first of them.
 
 The layout changes with the width of the window:
 
@@ -185,7 +186,7 @@ markwright emits class hooks and ships no CSS, so `scrivener` and `material` eac
 That covers code block labels, the five fence environments, command and line-number prefixes, highlight marks, the four embeds, the slideshow, and the image compare, in light and dark mode.
 `base` provides the click-to-load script and styles that the `load: click` embed option needs, and the two themes inherit them.
 See [Configure markwright and Click-to-Load Embeds](../../guides/posts/configure-markwright.md).
-The feature tour that `bartleby new site` writes shows every one of these in a rendered page.
+The feature tour that `bartleby new site` writes shows each of these in a rendered page, with two of the five environments (`local` and `third`); [Code Blocks](code-blocks.md) lists all five.
 
 ## Tokens
 
@@ -293,7 +294,7 @@ Eject copies each file from the layer that wins it into one directory.
 It writes a `theme.yml` with the leaf theme's `name`, `version`, and `description`, the union of features from the whole chain, and no `extends`.
 
 ```
-Ejected theme 'scrivener' (69 files) to themes/scrivener
+Ejected theme 'scrivener' (3414 files) to themes/scrivener
 Add this to bartleby.yml:
 theme:
   path: themes/scrivener

@@ -89,12 +89,12 @@ exclude_patterns:
   - ".git/**"
 
 markdown_extensions:
-  - pymdownx.superfences:
+  - sane_lists
+  - name: pymdownx.superfences
+    config:
       custom_fences:
         - name: mermaid
           class: mermaid
-  - do_markdown.fence:
-      allowed_environments: []
 
 plugins:
   - search

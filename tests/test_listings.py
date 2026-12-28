@@ -4,11 +4,15 @@
 from __future__ import annotations
 
 import datetime
+import json
+import logging
+import re
 from pathlib import Path
 
 import jinja2
 import pytest
 
+from bartleby.build import BuildError, build, render_content
 from bartleby.config import (
     AIConfig,
     BartlebyConfig,
@@ -20,7 +24,9 @@ from bartleby.config import (
     ThemeConfig,
 )
 from bartleby.content import Page
-from bartleby.listings import generate_listing_pages
+from bartleby.linting import lint_site
+from bartleby.listings import generate_listing_pages, read_listing_intros
+from bartleby.markdown_pipeline import create_markdown_renderer
 from tests.theme_helpers import material_theme
 
 
@@ -89,6 +95,12 @@ def _config(*, paginated: bool = False, per_page: int = 10) -> BartlebyConfig:
     )
 
 
+def _listings(pages: list[Page], config: BartlebyConfig, content_dir: Path) -> list[Page]:
+    """Generate the listings as the build does, with the intros under ``content_dir``."""
+    intros = read_listing_intros(config, content_dir, create_markdown_renderer(config))
+    return generate_listing_pages(pages, config, intros)
+
+
 @pytest.fixture
 def content_dir(tmp_path: Path) -> Path:
     """A bare ``content/`` directory the tests can populate per-case."""
@@ -100,7 +112,7 @@ def content_dir(tmp_path: Path) -> Path:
 def test_listing_page_generated(content_dir: Path) -> None:
     """Each content type gets at least one listing page at its base URL."""
     posts = [_post(source="blog/posts/a.md", title="A", date=datetime.date(2026, 3, 1))]
-    listings = generate_listing_pages(posts, _config(), content_dir)
+    listings = _listings(posts, _config(), content_dir)
     urls = {page.output_url for page in listings}
     assert "/blog/" in urls
 
@@ -109,7 +121,7 @@ def test_listing_posts_reverse_chronological(content_dir: Path) -> None:
     """``intro_content`` aside, the listed posts are newest first."""
     older = _post(source="blog/posts/o.md", title="Older", date=datetime.date(2026, 1, 1))
     newer = _post(source="blog/posts/n.md", title="Newer", date=datetime.date(2026, 4, 1))
-    listings = generate_listing_pages([older, newer], _config(), content_dir)
+    listings = _listings([older, newer], _config(), content_dir)
     listing = next(page for page in listings if page.output_url == "/blog/")
     posts_in_context = listing.custom_metadata["posts"]
     assert isinstance(posts_in_context, list)
@@ -124,7 +136,7 @@ def test_listing_includes_index_md_content(content_dir: Path) -> None:
         "---\ntitle: Blog\n---\n## Welcome\n\nThis is **bold** text.\n"
     )
     posts = [_post(source="blog/posts/a.md", title="A", date=datetime.date(2026, 3, 1))]
-    listings = generate_listing_pages(posts, _config(), content_dir)
+    listings = _listings(posts, _config(), content_dir)
     listing = next(page for page in listings if page.output_url == "/blog/")
     intro_content = str(listing.custom_metadata.get("intro_content", ""))
     # The toc extension adds an id attribute to headings, so check the tag and
@@ -139,7 +151,7 @@ def test_listing_includes_index_md_content(content_dir: Path) -> None:
 def test_listing_without_index_md(content_dir: Path) -> None:
     """Without a content/{type}/index.md the intro content is empty."""
     posts = [_post(source="blog/posts/a.md", title="A", date=datetime.date(2026, 3, 1))]
-    listings = generate_listing_pages(posts, _config(), content_dir)
+    listings = _listings(posts, _config(), content_dir)
     listing = next(page for page in listings if page.output_url == "/blog/")
     assert listing.custom_metadata.get("intro_content", "") == ""
 
@@ -152,7 +164,7 @@ def test_listing_with_pagination(content_dir: Path) -> None:
         )
         for i in range(25)
     ]
-    listings = generate_listing_pages(posts, _config(paginated=True, per_page=10), content_dir)
+    listings = _listings(posts, _config(paginated=True, per_page=10), content_dir)
     urls = {page.output_url for page in listings}
     assert "/blog/" in urls
     assert "/blog/page/2/" in urls
@@ -167,7 +179,7 @@ def test_listing_pagination_disabled(content_dir: Path) -> None:
         )
         for i in range(25)
     ]
-    listings = generate_listing_pages(posts, _config(paginated=False), content_dir)
+    listings = _listings(posts, _config(paginated=False), content_dir)
     blog_listings = [page for page in listings if page.output_url == "/blog/"]
     assert len(blog_listings) == 1
     posts_in_context = blog_listings[0].custom_metadata["posts"]
@@ -186,7 +198,7 @@ def test_listing_excludes_drafts(content_dir: Path) -> None:
             draft=True,
         ),
     ]
-    listings = generate_listing_pages(posts, _config(), content_dir)
+    listings = _listings(posts, _config(), content_dir)
     listing = next(page for page in listings if page.output_url == "/blog/")
     posts_value = listing.custom_metadata["posts"]
     assert isinstance(posts_value, list)
@@ -206,7 +218,7 @@ def test_rendered_listing_html_links_each_post(content_dir: Path) -> None:
     newer = _post(source="blog/posts/n.md", title="Newer Post", date=datetime.date(2026, 4, 1))
     older.output_url = "/blog/posts/o/"
     newer.output_url = "/blog/posts/n/"
-    listings = generate_listing_pages([older, newer], _config(), content_dir)
+    listings = _listings([older, newer], _config(), content_dir)
     listing = next(page for page in listings if page.output_url == "/blog/")
 
     html = _render(listing, "defaults/list.html")
@@ -231,9 +243,157 @@ def test_rendered_listing_html_omits_drafts(content_dir: Path) -> None:
         draft=True,
     )
     draft.output_url = "/blog/posts/draft/"
-    listings = generate_listing_pages([published, draft], _config(), content_dir)
+    listings = _listings([published, draft], _config(), content_dir)
     listing = next(page for page in listings if page.output_url == "/blog/")
 
     html = _render(listing, "defaults/list.html")
     assert "Published Post" in html
     assert "Draft Post" not in html
+
+
+_INTRO_SITE = (
+    "site: {title: T, url: https://example.com}\n"
+    "content_types: {blog: {path: blog/posts, taxonomies: [tags]}}\n"
+    "taxonomies: {tags: {}}\n"
+)
+_INTRO = "---\ntitle: The Blog\n---\nWelcome to **my blog**. See [about](../about.md).\n"
+
+
+def _site(root: Path, files: dict[str, str]) -> Path:
+    """Write a site with a listing intro and one post, plus ``files``; return its config path."""
+    defaults = {
+        "bartleby.yml": _INTRO_SITE,
+        "content/index.md": "---\ntitle: Home\n---\n[The blog](blog/index.md#posts)\n",
+        "content/about.md": "---\ntitle: About\n---\nAbout.\n",
+        "content/blog/index.md": _INTRO,
+        "content/blog/posts/first.md": "---\ntitle: First\ntags: [a]\n---\nFirst.\n",
+    }
+    for name, text in {**defaults, **files}.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root / "bartleby.yml"
+
+
+def test_intro_file_is_the_listing_and_never_a_static_page(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``/blog/`` is the listing with the intro on it, once on every surface."""
+    config_path = _site(tmp_path, {})
+    build(config_path)
+    site = tmp_path / "site"
+
+    listing = (site / "blog" / "index.html").read_text(encoding="utf-8")
+    assert "<strong>my blog</strong>" in listing
+    assert 'href="/about/"' in listing
+    assert ">First<" in listing
+    sitemap = (site / "sitemap.xml").read_text(encoding="utf-8")
+    assert re.findall(r"<loc>https://example\.com/blog/</loc>", sitemap) == [
+        "<loc>https://example.com/blog/</loc>"
+    ]
+    search = json.loads((site / "search" / "search_index.json").read_text(encoding="utf-8"))
+    assert "/blog/" not in {document["location"].split("#")[0] for document in search["docs"]}
+    assert "(https://example.com/blog/index.md)" not in (site / "llms.txt").read_text("utf-8")
+    assert not (site / "blog" / "index.md").exists()
+    assert caplog.messages == []
+
+
+def test_link_to_the_intro_file_reaches_the_listing(tmp_path: Path) -> None:
+    """A Markdown link to ``blog/index.md`` is a link to ``/blog/``, anchor kept."""
+    config_path = _site(tmp_path, {})
+    build(config_path, strict=True)
+    home = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+    assert 'href="/blog/#posts"' in home
+    rendered = render_content(config_path)
+    assert [page.source_path.as_posix() for page in rendered.pages] == [
+        "about.md",
+        "blog/posts/first.md",
+        "index.md",
+    ]
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        _INTRO_SITE.replace("path: blog/posts", "path: blog/posts, enabled: false"),
+        _INTRO_SITE.replace("blog:", "news:"),
+    ],
+    ids=["disabled-type", "no-type-of-that-name"],
+)
+def test_index_file_without_a_listing_is_a_static_page(tmp_path: Path, config: str) -> None:
+    """With no enabled type named ``blog``, ``content/blog/index.md`` is an ordinary page."""
+    build(_site(tmp_path, {"bartleby.yml": config}))
+    page = (tmp_path / "site" / "blog" / "index.html").read_text(encoding="utf-8")
+    assert "<strong>my blog</strong>" in page
+    assert "The Blog" in page
+    assert (tmp_path / "site" / "blog" / "index.md").is_file()
+
+
+@pytest.mark.parametrize("path", ["blog/posts", "blog"])
+def test_file_beside_the_intro_lands_beside_the_listing(tmp_path: Path, path: str) -> None:
+    """An image the intro uses is copied to ``/blog/``, also when the only post is a draft."""
+    post = "content/blog/first.md" if path == "blog" else "content/blog/posts/first.md"
+    config_path = _site(
+        tmp_path,
+        {
+            "bartleby.yml": _INTRO_SITE.replace("blog/posts", path),
+            "content/blog/hero.svg": "<svg/>",
+            post: "---\ndraft: true\n---\nFirst.\n",
+        },
+    )
+    build(config_path)
+    assert (tmp_path / "site" / "blog" / "hero.svg").is_file()
+
+
+def test_file_shared_by_the_intro_and_a_post_is_an_error(tmp_path: Path) -> None:
+    """One directory cannot give its image to both the listing and a post."""
+    config_path = _site(
+        tmp_path,
+        {
+            "bartleby.yml": _INTRO_SITE.replace("blog/posts", "blog"),
+            "content/blog/hero.svg": "<svg/>",
+            "content/blog/first.md": "First.\n",
+        },
+    )
+    with pytest.raises(BuildError) as exc:
+        build(config_path)
+    assert [error.file_path for error in exc.value.errors] == ["blog/index.md", "blog/first.md"]
+
+
+def test_intro_problems_are_still_reported(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A render problem or a finding in the intro names the intro file and its line."""
+    intro = "---\ntitle: Blog\n---\n<img src='hero.svg'>\n\n[x](gone.md)\n\n[tab A]\n\nText.\n"
+    config_path = _site(
+        tmp_path, {"content/blog/index.md": intro, "content/blog/hero.svg": "<svg/>"}
+    )
+    with caplog.at_level(logging.WARNING):
+        rendered = render_content(config_path)
+    assert [(item.file_path, item.line) for item in rendered.diagnostics] == [("blog/index.md", 8)]
+    assert any(message.startswith("blog/index.md:8: ") for message in caplog.messages)
+    findings = lint_site(
+        rendered.pages,
+        rendered.config,
+        tmp_path / "content",
+        nav=rendered.nav,
+        intros=rendered.intros,
+    )
+    assert [
+        (finding.rule, finding.line) for finding in findings if finding.file == "blog/index.md"
+    ] == [("broken-crossref", 0), ("image-missing-alt", 4)]
+
+
+def test_page_linked_only_from_an_intro_is_not_an_orphan(tmp_path: Path) -> None:
+    """A link in the intro is a link on ``/blog/``, so it reaches the page it names."""
+    config = _INTRO_SITE + "nav: [{Home: index.md}, {Blog: blog/}]\n"
+    rendered = render_content(_site(tmp_path, {"bartleby.yml": config}))
+    findings = lint_site(
+        rendered.pages,
+        rendered.config,
+        tmp_path / "content",
+        nav=rendered.nav,
+        intros=rendered.intros,
+        rules=["orphaned-page"],
+    )
+    assert findings == []

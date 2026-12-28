@@ -23,14 +23,15 @@ import bartleby.config as config_module
 import bartleby.themes as themes_package
 from bartleby.agent_surface import build_content_index
 from bartleby.authors import Author, load_authors
-from bartleby.build import build
+from bartleby.build import asset_usage_flags, build
 from bartleby.cli import _build_parser, _global_flags
 from bartleby.config import AIConfig, BartlebyConfig, load_config
 from bartleby.config_schema import CONFIG_SCHEMA, ConfigField
 from bartleby.content import Page, TermLink, discover_content
 from bartleby.linting import RULES
-from bartleby.listings import generate_listing_pages
+from bartleby.listings import generate_listing_pages, read_listing_intros
 from bartleby.llm import generate_jsonld
+from bartleby.markdown_pipeline import create_markdown_renderer
 from bartleby.navigation import NavItem
 from bartleby.output import BuildOutput, ServeStartOutput
 from bartleby.pagination import PaginatorPage
@@ -53,6 +54,7 @@ from bartleby.theme_loader import (
     flatten_chain,
     load_manifest,
 )
+from tests.acceptance_helpers import FEATURE_HOOKS, parse_page
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -235,7 +237,7 @@ def _config_code_keys() -> dict[str, object]:
     """Every ``bartleby.yml`` key path the loader accepts, with its dataclass default."""
     top_level = {field.name: field for field in dataclasses.fields(BartlebyConfig)}
     keys: dict[str, object] = {}
-    for key in config_module._TOP_LEVEL_KEYS:
+    for key in top_level.keys() - _INTERNAL_FIELDS:
         annotation = str(top_level[key].type)
         nested = _dataclass_named(annotation)
         item = _dict_item_dataclass(annotation)
@@ -334,9 +336,9 @@ def test_configuration_reference_is_the_schema() -> None:
 
 
 def test_top_level_keys_are_the_dataclass_fields() -> None:
-    """``_TOP_LEVEL_KEYS`` and the public BartlebyConfig fields are the same set."""
+    """``CONFIG_SCHEMA`` and the public BartlebyConfig fields name the same top-level keys."""
     fields = {field.name for field in dataclasses.fields(BartlebyConfig)} - _INTERNAL_FIELDS
-    assert fields == set(config_module._TOP_LEVEL_KEYS)
+    assert fields == {entry.path.split(".")[0] for entry in CONFIG_SCHEMA}
 
 
 def _format_default(value: object) -> str | None:
@@ -642,6 +644,15 @@ def _page_attributes() -> Surface:
     return code, _first_column_ticks(_table_with_header(body, "Attribute"))
 
 
+def _asset_usage_flags() -> Surface:
+    """Each ``page.asset_usage`` flag has a table row, and the page names no other flag."""
+    body = _read("template-context.md")
+    rows = _first_column_ticks(_table_with_header(_sections(body)["`page`"], "Flag"))
+    docs = set(re.findall(r"\buses_\w+", body))
+    assert rows == docs, "a flag is named on the page but has no row in the flag table"
+    return set(asset_usage_flags("")), docs
+
+
 def _global_functions() -> Surface:
     env = create_jinja_env(_sample_config(), SAMPLE_SITE, default_theme())
     code = set(env.globals) - set(jinja2.Environment().globals)
@@ -684,7 +695,8 @@ def _generated_page_keys() -> Surface:
     """The ``custom_metadata`` keys on generated listing and taxonomy pages."""
     config = load_config(SAMPLE_SITE / "bartleby.yml")
     pages, _assets = discover_content(config, SAMPLE_SITE / "content")
-    generated = generate_listing_pages(pages, config, SAMPLE_SITE / "content")
+    intros = read_listing_intros(config, SAMPLE_SITE / "content", create_markdown_renderer(config))
+    generated = generate_listing_pages(pages, config, intros)
     generated += generate_taxonomy_pages(build_taxonomies(pages, config), config)
     code = {key for page in generated for key in page.custom_metadata}
     code.add("paginator")
@@ -830,6 +842,7 @@ SURFACES: dict[str, Callable[[], Surface]] = {
     "theme token names": _theme_token_names,
     "context keys": _context_keys,
     "page attributes": _page_attributes,
+    "asset usage flags": _asset_usage_flags,
     "global functions": _global_functions,
     "nested object fields": _nested_object_fields,
     "generated page keys": _generated_page_keys,
@@ -899,3 +912,72 @@ def test_docs_quote_the_real_eject_file_count(page: Path, tmp_path: Path) -> Non
     quoted = {int(count) for count in _EJECT_COUNT_RE.findall(page.read_text(encoding="utf-8"))}
     assert quoted, f"{page.name} no longer quotes the eject line"
     assert quoted == {len(ejected.files)}
+
+
+# ---------------------------------------------------------------------------
+# One reference page per mkdocs-material reference feature
+# ---------------------------------------------------------------------------
+
+REFERENCE_FEATURES = (
+    "admonitions",
+    "annotations",
+    "buttons",
+    "code-blocks",
+    "content-tabs",
+    "data-tables",
+    "diagrams",
+    "footnotes",
+    "formatting",
+    "grids",
+    "icons-and-emoji",
+    "images",
+    "lists",
+    "math",
+    "tooltips",
+)
+
+
+def _nav_targets(entries: object) -> set[str]:
+    """Every link target a ``nav`` list reaches, nested sections included."""
+    targets: set[str] = set()
+    if isinstance(entries, list):
+        for entry in entries:
+            targets |= _nav_targets(entry)
+    elif isinstance(entries, dict):
+        for value in entries.values():
+            targets |= _nav_targets(value)
+    elif isinstance(entries, str):
+        targets.add(entries)
+    return targets
+
+
+@pytest.mark.parametrize("feature", REFERENCE_FEATURES)
+def test_each_reference_feature_has_a_page_the_nav_reaches(feature: str) -> None:
+    """A reference feature with no docs page, or a page the nav never links, fails."""
+    page = PAGES_DIR / f"{feature}.md"
+    assert page.is_file(), f"no reference page for {feature}"
+    nav = load_config(ROOT / "docs" / "bartleby.yml").nav
+    assert f"reference/pages/{feature}.md" in _nav_targets(nav)
+
+
+def test_every_reference_feature_has_acceptance_hooks() -> None:
+    """The acceptance hooks name the same fifteen features the docs pages cover."""
+    slugs = {feature.lower().replace(" ", "-") for feature in FEATURE_HOOKS}
+    assert slugs == set(REFERENCE_FEATURES)
+
+
+@pytest.fixture(scope="module")
+def built_docs(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The docs site built once into a scratch copy."""
+    project = tmp_path_factory.mktemp("docs") / "docs"
+    shutil.copytree(ROOT / "docs", project, ignore=shutil.ignore_patterns("site"))
+    build(project / "bartleby.yml")
+    return project / "site"
+
+
+@pytest.mark.parametrize("feature", FEATURE_HOOKS)
+def test_each_reference_page_renders_its_feature(built_docs: Path, feature: str) -> None:
+    """A feature's docs page shows the feature itself, not only a description of it."""
+    slug = feature.lower().replace(" ", "-")
+    page = parse_page(built_docs / "reference" / "pages" / slug / "index.html")
+    assert all(page.body_has(hook) for hook in FEATURE_HOOKS[feature]), feature

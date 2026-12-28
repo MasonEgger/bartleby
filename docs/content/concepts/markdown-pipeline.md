@@ -38,6 +38,11 @@ markdown_extensions:
       pygments_style: monokai
 ```
 
+An entry is a bare name, or a mapping with `name` and an optional `config`.
+The mkdocs shape, `- toc: {permalink: true}`, is a config error, and its hint shows the same entry in the native shape: `name: toc` with `config: {permalink: true}`.
+A name can be a short Python-Markdown name (`toc`), a dotted module path (`pymdownx.snippets`), or a class (`package.module:ClassName`).
+A name that cannot be loaded is a config error when the config loads, so `bartleby validate` reports it before a build.
+
 A string entry replaces the default extension with the same name, or adds a new extension if none matches.
 A `{name, config}` mapping passes the `config` dict to Python-Markdown as `extension_configs`.
 For an extension Bartleby configures itself (`pymdownx.tabbed`, `pymdownx.arithmatex`, `pymdownx.emoji`), the `config` dict merges over the bundled options, so one key you set does not drop the others.

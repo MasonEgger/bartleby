@@ -3,11 +3,17 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
+import pytest
+import yaml
+
+from bartleby.build import render_content
 from bartleby.config import (
     AIConfig,
     BartlebyConfig,
+    ConfigError,
     ContentTypeConfig,
     DevServerConfig,
     SiteConfig,
@@ -36,6 +42,7 @@ def _config(
     *,
     nav: list[dict[str, object]] | None = None,
     content_type_paths: tuple[str, ...] = (),
+    config_dir: Path = Path("/tmp"),
 ) -> BartlebyConfig:
     return BartlebyConfig(
         site=SiteConfig(title="t", url="u"),
@@ -54,7 +61,7 @@ def _config(
         extra_js=[],
         ai=AIConfig(),
         dev_server=DevServerConfig(),
-        config_dir=Path("/tmp"),
+        config_dir=config_dir,
     )
 
 
@@ -315,3 +322,205 @@ def test_auto_nav_sections_carry_children() -> None:
     assert concepts.index_url == "/concepts/"
     assert [child.title for child in concepts.children][0] == "Overview"
     assert "Advanced" in [child.title for child in concepts.children]
+
+
+def _write_content(root: Path, *sources: str) -> None:
+    """Create an empty Markdown file under ``root/content`` for each source path."""
+    for source in sources:
+        path = root / "content" / source
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
+
+@pytest.mark.parametrize(
+    "nav",
+    [
+        [{"Guide": "guide/instal.md"}],
+        [{"Docs": [{"Guide": "guide/instal.md"}]}],
+        [{"Docs": [{"Deep": [{"Guide": "guide/instal.md"}]}]}],
+    ],
+    ids=["top", "section", "nested-section"],
+)
+def test_missing_markdown_target_is_a_config_error(
+    tmp_path: Path, nav: list[dict[str, object]]
+) -> None:
+    """A ``.md`` target with no file names its entry and the closest file, at any depth."""
+    _write_content(tmp_path, "guide/install.md", "about.md")
+    pages = [_page("guide/install.md", "Install", "/guide/install/")]
+    with pytest.raises(ConfigError) as excinfo:
+        build_navigation(_config(nav=nav, config_dir=tmp_path), pages)
+    error = excinfo.value
+    assert error.key_path == "nav"
+    assert "'Guide'" in error.message
+    assert "'guide/instal.md'" in error.message
+    assert error.hint == "did you mean 'guide/install.md'?"
+
+
+@pytest.mark.parametrize("target", ["./about.md", "/about.md", "guide/../about.md", "About.md"])
+def test_target_spelled_unlike_its_content_path_suggests_the_path(
+    tmp_path: Path, target: str
+) -> None:
+    """Only the path under ``content/`` names a page; another spelling gets that path as a fix."""
+    _write_content(tmp_path, "about.md", "guide/install.md")
+    pages = [_page("about.md", "About", "/about/")]
+    with pytest.raises(ConfigError) as excinfo:
+        build_navigation(_config(nav=[{"About": target}], config_dir=tmp_path), pages)
+    assert excinfo.value.hint == "did you mean 'about.md'?"
+
+
+def test_missing_target_unlike_any_file_says_what_a_target_is(tmp_path: Path) -> None:
+    """With no close file, the hint says what to point the entry at."""
+    _write_content(tmp_path, "about.md")
+    with pytest.raises(ConfigError) as excinfo:
+        build_navigation(_config(nav=[{"X": "zzzzzzzzzz/qqqq.md"}], config_dir=tmp_path), [])
+    assert "content/" in str(excinfo.value.hint)
+
+
+def test_target_not_in_the_build_is_dropped_with_one_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A file with no page in the build (a draft, an excluded file) leaves its entry out."""
+    _write_content(tmp_path, "index.md", "secret.md", "guide/wip.md")
+    nav: list[dict[str, object]] = [
+        {"Home": "index.md"},
+        {"Secret": "secret.md"},
+        {"Guide": [{"Start": "index.md"}, {"WIP": "guide/wip.md"}]},
+    ]
+    with caplog.at_level(logging.WARNING, logger="bartleby"):
+        built = build_navigation(
+            _config(nav=nav, config_dir=tmp_path), [_page("index.md", "Home", "/")]
+        )
+    assert [item.title for item in built.items] == ["Home", "Guide"]
+    assert [child.title for child in built.items[1].children] == ["Start"]
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == 2
+    assert "'Secret'" in messages[0]
+    assert "secret.md" in messages[0]
+    assert "'WIP'" in messages[1]
+
+
+def test_entry_that_is_not_a_mapping_is_skipped_with_a_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A bare ``- index.md`` has no title; the warning shows the shape to write."""
+    nav = yaml.safe_load("[index.md, {Section: [index.md, {Home: index.md}]}, {Home: index.md}]")
+    with caplog.at_level(logging.WARNING, logger="bartleby"):
+        built = build_navigation(_config(nav=nav), [_page("index.md", "Home", "/")])
+    assert [item.title for item in built.items] == ["Section", "Home"]
+    assert [child.title for child in built.items[0].children] == ["Home"]
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == 2
+    assert all("'index.md'" in message for message in messages)
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["https://example.org/x", "https://example.org/docs/", "mailto:me@example.org"],
+)
+def test_target_with_a_url_scheme_is_an_external_link(target: str) -> None:
+    """A URL passes through exactly as written, and the item says it is external."""
+    item = build_navigation(_config(nav=[{"Source": target}]), []).items[0]
+    assert item.url == target
+    assert item.external is True
+    assert item.children == []
+
+
+def test_url_ending_in_md_is_external_and_never_a_missing_file(tmp_path: Path) -> None:
+    """The scheme decides, so a remote README is a link and not a content file."""
+    url = "https://example.org/README.md"
+    config = _config(nav=[{"Readme": url}], config_dir=tmp_path)
+    assert build_navigation(config, []).items[0].url == url
+
+
+def test_malformed_url_target_is_a_config_error() -> None:
+    """A URL that cannot be parsed names its entry instead of raising ``ValueError``."""
+    with pytest.raises(ConfigError) as excinfo:
+        build_navigation(_config(nav=[{"Source": "https://[example.org"}]), [])
+    assert excinfo.value.key_path == "nav"
+    assert "'Source'" in excinfo.value.message
+    assert excinfo.value.hint is not None
+
+
+def test_internal_targets_are_not_external() -> None:
+    """Pages, listings, directories, and sections all report ``external`` as false."""
+    config = _config(
+        nav=[
+            {"About": "about.md"},
+            {"Concepts": "concepts/"},
+            {"Posts": "posts/"},
+            {"More": [{"About": "about.md"}]},
+        ],
+        content_type_paths=("posts",),
+    )
+    nav = build_navigation(config, _concepts_pages())
+    assert [item.external for item in nav.items] == [False] * 4
+
+
+def test_external_item_is_outside_the_previous_and_next_chain() -> None:
+    """Pages on either side of an external link are each other's neighbors."""
+    pages = [_page("a.md", "A", "/a/"), _page("b.md", "B", "/b/")]
+    nav = build_navigation(
+        _config(nav=[{"A": "a.md"}, {"Source": "https://example.org/x"}, {"B": "b.md"}]), pages
+    )
+    link_pages(nav)
+    assert nav.pages_flat == pages
+    assert pages[0].next is pages[1]
+    assert pages[1].previous is pages[0]
+
+
+def _intro_site(root: Path, *, nav: str = "", path: str = "blog/posts", post: bool = True) -> Path:
+    """Write a site whose ``blog`` listing has an intro file; return its config path."""
+    config = (
+        "site: {title: T, url: https://example.com}\n"
+        f"content_types: {{blog: {{path: {path}}}}}\n{nav}"
+    )
+    (root / "bartleby.yml").write_text(config, encoding="utf-8")
+    sources = ["index.md", "blog/index.md"] + ([f"{path}/a.md"] if post else [])
+    _write_content(root, *sources)
+    return root / "bartleby.yml"
+
+
+@pytest.mark.parametrize("path", ["blog/posts", "articles"])
+def test_directory_target_with_an_intro_file_links_the_listing(tmp_path: Path, path: str) -> None:
+    """``blog/`` opens ``/blog/`` wherever the type keeps its pages."""
+    config_path = _intro_site(tmp_path, nav="nav: [{Blog: blog/}]\n", path=path)
+    (item,) = render_content(config_path).nav.items
+    assert (item.title, item.url) == ("Blog", "/blog/")
+
+
+def test_intro_file_target_is_dropped_with_a_warning_naming_the_directory(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``blog/index.md`` is not a page, and the warning says to write ``blog/``."""
+    config_path = _intro_site(tmp_path, nav="nav: [{Home: index.md}, {Blog: blog/index.md}]\n")
+    assert [item.title for item in render_content(config_path).nav.items] == ["Home"]
+    assert caplog.messages == [
+        "nav entry 'Blog' is left out: content/blog/index.md is the intro of the /blog/ "
+        "listing, not a page; write the target as 'blog/'"
+    ]
+
+
+@pytest.mark.parametrize("path", ["blog/posts", "articles"])
+def test_auto_nav_keeps_a_listing_that_has_only_an_intro(tmp_path: Path, path: str) -> None:
+    """A listing with an intro is in the automatic nav before its first post is published."""
+    nav = render_content(_intro_site(tmp_path, path=path, post=False)).nav
+    assert "/blog/" in [item.url for item in nav.items]
+
+
+@pytest.mark.parametrize("nav", ["nav: [{Docs: docs/}]\n", ""], ids=["directory", "automatic"])
+def test_listing_of_a_type_named_with_a_slash_stays_in_its_section(
+    tmp_path: Path, nav: str
+) -> None:
+    """A ``docs/blog`` listing with an intro is the Blog entry inside the Docs section."""
+    (tmp_path / "bartleby.yml").write_text(
+        "site: {title: T, url: https://example.com}\n"
+        f"content_types: {{docs/blog: {{path: articles}}}}\n{nav}",
+        encoding="utf-8",
+    )
+    _write_content(tmp_path, "docs/blog/index.md", "docs/setup.md", "articles/a.md")
+    items = render_content(tmp_path / "bartleby.yml").nav.items
+    (docs,) = [item for item in items if item.title.startswith("Docs")]
+    assert [(child.title, child.url) for child in docs.children] == [
+        ("Blog", "/docs/blog/"),
+        ("setup", "/docs/setup/"),
+    ]

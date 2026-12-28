@@ -3,7 +3,12 @@
 {% macro holds(item, url) -%}
 {%- if item.url and item.url == url %}1{% else %}{% for child in item.children %}{{ holds(child, url) }}{% endfor %}{% endif -%}
 {%- endmacro %}
-{# first_url: the item's own url, or the first url found walking down its first children. #}
+{# url_below: the item's own url, or the first url found walking its children depth first.
+   An external url counts only when take_external is true. #}
+{% macro url_below(item, take_external) -%}
+{%- if item.url %}{% if take_external or not item.external %}{{ item.url }}{% endif %}{% else %}{% set found = namespace(url="") %}{% for child in item.children if not found.url %}{% set found.url = url_below(child, take_external) | trim %}{% endfor %}{{ found.url }}{% endif -%}
+{%- endmacro %}
+{# first_url: the first page or listing url at any depth, or the first external url when there is none. #}
 {% macro first_url(item) -%}
-{%- if item.url %}{{ item.url }}{% else %}{% for child in item.children %}{% if loop.first %}{{ first_url(child) }}{% endif %}{% endfor %}{% endif -%}
+{{ (url_below(item, false) | trim) or (url_below(item, true) | trim) }}
 {%- endmacro %}

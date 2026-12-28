@@ -22,6 +22,7 @@ theme reads ``markdown_url``.
   order, then ``## Pages`` for pages with no content type.
   Entries inside a section keep discovery order (sorted by source path).
 * Each entry is one line: ``- [<title>](<absolute .md variant URL>): <summary>``.
+  With ``ai.markdown_variants`` off, the link is the page's absolute HTML URL.
   The summary is the page description, else its excerpt, else its title, with runs of
   whitespace collapsed so an entry never spans lines.
 
@@ -50,7 +51,10 @@ if TYPE_CHECKING:
 
 
 def generate_llms_txt(pages: list[Page], config: BartlebyConfig) -> str:
-    """Render the structured ``llms.txt`` overview pointing at .md variants.
+    """Render the structured ``llms.txt`` overview with one link per page.
+
+    An entry links to the page's Markdown variant, or to its HTML when the site writes no
+    variants.
 
     :param pages: All published pages (drafts already filtered upstream).
     :param config: The parsed config (used for site title, description, and
@@ -78,9 +82,11 @@ def generate_llms_txt(pages: list[Page], config: BartlebyConfig) -> str:
         lines.append(f"## {type_name.title()}")
         lines.append("")
         for page in group:
-            md_url = absolute_url(config.site.url, markdown_variant_url(page.output_url))
+            page_url = absolute_variant_url(page, config) or absolute_url(
+                config.site.url, page.output_url
+            )
             summary = " ".join((page.description or page.excerpt or page.title).split())
-            lines.append(f"- [{page.title}]({md_url}): {summary}")
+            lines.append(f"- [{page.title}]({page_url}): {summary}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -103,6 +109,18 @@ def generate_llms_full_txt(pages: list[Page], config: BartlebyConfig) -> str:
 def markdown_variant_url(output_url: str) -> str:
     """Return the root-relative URL of the Markdown variant for a page at ``output_url``."""
     return output_url.rstrip("/") + "/index.md"
+
+
+def absolute_variant_url(page: Page, config: BartlebyConfig) -> str | None:
+    """Return the absolute URL of the page's Markdown variant.
+
+    :param page: A published page with its ``output_url`` set.
+    :param config: The loaded site configuration.
+    :returns: The URL, or ``None`` when ``ai.markdown_variants`` is off and no variant exists.
+    """
+    if not config.ai.markdown_variants:
+        return None
+    return absolute_url(config.site.url, markdown_variant_url(page.output_url))
 
 
 def write_markdown_variant(page: Page, output_dir: Path) -> None:

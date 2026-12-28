@@ -45,12 +45,18 @@ At equal priority, installed plugins run first, in alphabetical order by entry p
 Bartleby dispatches 16 events across the build, from `on_startup` to `on_shutdown`.
 The [plugin hook reference](../reference/pages/plugin-hooks.md) lists each event with its signature, its return value, and its place in the build.
 The [build pipeline reference](../reference/pages/build-pipeline.md) shows the same events in sequence.
-`bartleby export --include-html` fires the first ten of them, through `on_page_content`, then `on_shutdown`, with `"export"` as the `on_startup` argument.
+`bartleby export --include-html`, `lint`, `render`, and `validate` fire the first ten of them, through `on_page_content`, then `on_shutdown`, with the command's name as the `on_startup` argument.
 
 Most events pass a value through the handlers.
 A handler that returns `None` leaves the value unchanged.
 Any other return value replaces it for the handlers that run next.
 That rule makes a hook safe to write as "change this page if it matches, otherwise do nothing."
+
+## When a Hook Fails
+
+A hook that raises an exception stops the build with a `plugin_error` that names the hook file, the event, and the exception, and prints the full traceback.
+`on_build_error` and `on_shutdown` still fire, so a plugin that opened a resource in `on_startup` can release it.
+The [hook reference](../reference/pages/plugin-hooks.md#when-a-hook-fails) lists the exceptions to that rule.
 
 ## Ordering
 

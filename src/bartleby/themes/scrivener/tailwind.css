@@ -17,12 +17,16 @@
   :root {
     --sc-paper: var(--bb-color-bg, #fafaf9);
     --sc-ink: var(--bb-color-text, #1f2328);
-    --sc-margin: var(--bb-color-accent, #1f5fbf);
-    --sc-link: var(--bb-color-primary, #1f5fbf);
+    --sc-margin: var(--bb-color-accent, #1a6b1a);
+    --sc-link: var(--bb-color-primary, #1a6b1a);
     --sc-surface: color-mix(in srgb, var(--sc-ink) 4%, var(--sc-paper));
     --sc-muted: color-mix(in srgb, var(--sc-ink) 72%, var(--sc-paper));
     --sc-ruling: color-mix(in srgb, var(--sc-ink) 14%, var(--sc-paper));
+    --sc-search-border: color-mix(in srgb, var(--sc-ink) 55%, var(--sc-paper));
     --sc-wash: color-mix(in srgb, var(--sc-ink) 5%, var(--sc-paper));
+    /* The selected code line: a pale margin-accent wash over paper, kept light enough that
+       every syntax token still clears AA on it (see tests/test_theme_contrast.py). */
+    --sc-code-sel: color-mix(in srgb, var(--sc-margin) 10%, var(--sc-paper));
     --sc-radius: var(--bb-radius, 2px);
     --sc-mark: #f4e7a6;
     --sc-env-local: #6b7280;
@@ -58,12 +62,14 @@
   [data-theme="dark"] {
     --sc-paper: var(--bb-color-bg-dark, #16181d);
     --sc-ink: var(--bb-color-text-dark, #e6e6e3);
-    --sc-margin: color-mix(in srgb, var(--bb-color-accent, #1f5fbf) 40%, #c2d6ff);
-    --sc-link: color-mix(in srgb, var(--bb-color-primary, #1f5fbf) 40%, #c2d6ff);
+    --sc-margin: color-mix(in srgb, var(--bb-color-accent, #1a6b1a) 40%, #cfeccf);
+    --sc-link: color-mix(in srgb, var(--bb-color-primary, #1a6b1a) 40%, #cfeccf);
     --sc-surface: color-mix(in srgb, var(--sc-ink) 5%, var(--sc-paper));
     --sc-muted: color-mix(in srgb, var(--sc-ink) 68%, var(--sc-paper));
     --sc-ruling: color-mix(in srgb, var(--sc-ink) 16%, var(--sc-paper));
+    --sc-search-border: color-mix(in srgb, var(--sc-ink) 55%, var(--sc-paper));
     --sc-wash: color-mix(in srgb, var(--sc-ink) 6%, var(--sc-paper));
+    --sc-code-sel: color-mix(in srgb, var(--sc-margin) 14%, var(--sc-paper));
     --sc-mark: color-mix(in srgb, #e3c34a 30%, transparent);
     --sc-env-local: #9aa1ad;
     --sc-env-second: #7aa5d8;
@@ -236,19 +242,31 @@
     }
   }
 
+  /* Header search field (partials/search_trigger.html). It sits on the paper header and opens
+     the modal; the placeholder is muted text at AA and the border clears 3:1 on paper. */
   .search-trigger {
-    padding: 0.25rem 0.75rem;
-    border: 1px solid var(--sc-ruling);
+    flex: 0 1 12rem;
+    min-width: 7rem;
+    padding: 0.3rem 0.65rem;
+    border: 1px solid var(--sc-search-border);
     border-radius: var(--sc-radius);
-    background: transparent;
+    background: var(--sc-paper);
     color: var(--sc-ink);
     font-family: var(--sc-font-ui);
     font-size: 0.875rem;
     line-height: 1.25rem;
-    cursor: pointer;
+  }
+  .search-trigger::placeholder {
+    color: var(--sc-muted);
+    opacity: 1;
   }
   .search-trigger:hover {
     border-color: var(--sc-ink);
+  }
+  .search-trigger:focus-visible {
+    outline: 2px solid var(--sc-margin);
+    outline-offset: 1px;
+    border-color: var(--sc-margin);
   }
 
   /* Color-mode switch (partials/color_mode_toggle.html from base): the thumb sits under the active icon. */
@@ -877,6 +895,227 @@
     border-top: 1px solid var(--sc-ink);
   }
 
+  /* markwright buttons. A plain button is an ink-bordered ink link, as md-button is; a
+     primary button is filled with the forest-green accent. Both keep the global focus ring
+     and drop the link underline. The text pairs are pinned in tests/test_theme_contrast.py. */
+  a.mw-button {
+    display: inline-block;
+    padding: 0.125rem var(--sc-ruling-unit);
+    border: 1px solid var(--sc-ink);
+    border-radius: var(--sc-radius);
+    color: var(--sc-ink);
+    font-family: var(--sc-font-ui);
+    text-decoration: none;
+    transition: background 125ms, color 125ms;
+  }
+  a.mw-button:hover {
+    background: var(--sc-ink);
+    color: var(--sc-paper);
+  }
+  a.mw-button.mw-button-primary {
+    border-color: var(--sc-margin);
+    background: var(--sc-margin);
+    color: var(--sc-paper);
+  }
+  a.mw-button.mw-button-primary:hover {
+    border-color: var(--sc-ink);
+    background: var(--sc-ink);
+  }
+
+  /* markwright mermaid diagrams: mermaid_init.js draws each pre.mermaid as an svg, so the
+     block is a plain centered figure with none of the code block's surface, border, or
+     scroll box. With no script the diagram source stays readable as wrapped text. */
+  .prose pre.mermaid {
+    margin: 0 0 var(--sc-ruling-unit);
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--sc-ink);
+    text-align: center;
+    white-space: pre-wrap;
+  }
+  /* A diagram is not a fence, so it never wears an environment's name tab. */
+  .prose pre.mermaid::before {
+    content: none;
+  }
+  .prose pre.mermaid > svg {
+    display: inline-block;
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* markwright lightbox: the thumbnail links to the full image, with a zoom-in cursor and the
+     focus ring drawn on the image; lightbox.js opens it in the dialog from
+     partials/lightbox.html, which fits the image to the viewport over a dimmed page. */
+  .prose a.mw-lightbox {
+    display: inline-block;
+    cursor: zoom-in;
+  }
+  .prose a.mw-lightbox img {
+    margin: 0;
+    border-radius: var(--sc-radius);
+  }
+  .prose a.mw-lightbox:focus-visible {
+    outline: none;
+  }
+  .prose a.mw-lightbox:focus-visible img {
+    outline: 2px solid var(--sc-margin);
+    outline-offset: 2px;
+  }
+  dialog.lightbox {
+    max-width: calc(100vw - 2rem);
+    max-height: calc(100vh - 2rem);
+    padding: 0;
+    border: 1px solid var(--sc-search-border);
+    border-radius: var(--sc-radius);
+    background: var(--sc-paper);
+    color: var(--sc-ink);
+  }
+  dialog.lightbox::backdrop {
+    background: rgb(0 0 0 / 0.75);
+  }
+  .lightbox-frame {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--sc-quarter);
+    padding: var(--sc-quarter);
+  }
+  .lightbox-image {
+    display: block;
+    max-width: calc(100vw - 3rem);
+    max-height: calc(100vh - 6.5rem);
+    width: auto;
+    height: auto;
+    object-fit: contain;
+  }
+  .lightbox-close {
+    padding: 0.125rem var(--sc-half);
+    border: 1px solid var(--sc-ink);
+    border-radius: var(--sc-radius);
+    background: var(--sc-paper);
+    color: var(--sc-ink);
+    font-family: var(--sc-font-ui);
+    font-size: 0.875rem;
+    cursor: pointer;
+    transition: background 125ms, color 125ms;
+  }
+  .lightbox-close:hover {
+    background: var(--sc-ink);
+    color: var(--sc-paper);
+  }
+
+  /* markwright grids and cards. A grid flows its items into as many columns as fit;
+     mw-grid-cols-N pins the count at desktop width, and every grid is one column at phone
+     width. A list grid drops its bullets and indent. A card is a ruled surface box with no
+     colored rule on any edge. */
+  .prose .mw-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+    gap: var(--sc-half);
+    margin: var(--sc-ruling-unit) 0;
+    padding: 0;
+    list-style: none;
+  }
+  .prose .mw-grid > li {
+    margin: 0;
+    padding: 0;
+  }
+  .prose .mw-grid > li::marker {
+    content: none;
+  }
+  .prose .mw-grid-cols-1 { grid-template-columns: minmax(0, 1fr); }
+  .prose .mw-grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prose .mw-grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .prose .mw-grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .prose .mw-grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .prose .mw-grid-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  @media (max-width: 40rem) {
+    .prose .mw-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .prose :is(.mw-card, .mw-grid-cards > li) {
+    min-width: 0;
+    padding: var(--sc-half);
+    border: 1px solid var(--sc-ruling);
+    border-radius: var(--sc-radius);
+    background: var(--sc-surface);
+  }
+  .prose :is(.mw-card, .mw-grid-cards > li) > :first-child {
+    margin-top: 0;
+  }
+  .prose :is(.mw-card, .mw-grid-cards > li) > :last-child {
+    margin-bottom: 0;
+  }
+
+  /* markwright annotations. The marker is a round numbered badge with a 24 by 24 pixel
+     target, paper on the accent (the pinned primary-button pair); its negative block margin
+     keeps a code line from growing around it. The open marker turns ink, and aria-expanded
+     says the same to assistive technology. */
+  .prose a.mw-annotation {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    height: 1.5rem;
+    margin-block: -0.25rem;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    background: var(--sc-margin);
+    color: var(--sc-paper);
+    font-family: var(--sc-font-ui);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
+    text-decoration: none;
+    vertical-align: middle;
+  }
+  .prose a.mw-annotation.is-open {
+    background: var(--sc-ink);
+  }
+  /* With annotations.js running, the note lists hide on screen and the notes open in the
+     popover; print and a page without JavaScript keep the numbered lists. */
+  @media screen {
+    .js-annotations ol.mw-annotations {
+      display: none;
+    }
+  }
+  /* The popover annotations.js shows beside a marker: a card in the tooltip's colors, with
+     ink on the surface at AA and a search-border edge at 3:1, pinned in
+     tests/test_theme_contrast.py. */
+  .annotation-popover {
+    position: fixed;
+    z-index: 55;
+    max-width: min(24rem, calc(100vw - 1rem));
+    padding: var(--sc-quarter) var(--sc-half);
+    border: 1px solid var(--sc-search-border);
+    border-radius: var(--sc-radius);
+    background: var(--sc-surface);
+    color: var(--sc-ink);
+    font-family: var(--sc-font-ui);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    box-shadow: 0 0.25rem 0.75rem rgb(0 0 0 / 0.18);
+  }
+  .annotation-popover > :first-child {
+    margin-top: 0;
+  }
+  .annotation-popover > :last-child {
+    margin-bottom: 0;
+  }
+  .annotation-popover a {
+    color: var(--sc-link);
+    text-decoration: underline;
+  }
+  @media print {
+    .annotation-popover {
+      display: none;
+    }
+  }
+
   /* Admonitions: a faint wash of one hue, a bold run-in title, no icon, no rule.
      A colored edge is the generic callout look; the wash alone is the
      do-markdownit convention markwright's syntax comes from. */
@@ -937,6 +1176,42 @@
     margin-right: 0.4em;
     vertical-align: -0.125em;
     fill: currentColor;
+  }
+
+  /* Icon shortcodes (markwright.icons): an inline box sized in em on the text baseline.
+     Octicons carry no fill and Lucide sets fill="none", so only an unfilled svg takes the text color. */
+  .mw-icon {
+    display: inline-block;
+    width: 1.125em;
+    height: 1.125em;
+    vertical-align: -0.2em;
+    line-height: 1;
+  }
+  .mw-icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .mw-icon svg:not([fill]) {
+    fill: currentColor;
+  }
+  .mw-icon.lg {
+    width: 1.5em;
+    height: 1.5em;
+    vertical-align: -0.35em;
+  }
+  .mw-icon.xl {
+    width: 2.25em;
+    height: 2.25em;
+    vertical-align: -0.6em;
+  }
+  .mw-icon.xxl {
+    width: 3em;
+    height: 3em;
+    vertical-align: -0.85em;
+  }
+  .mw-icon.middle {
+    vertical-align: middle;
   }
 
   /* Content tabs (pymdownx.tabbed, alternate style). The chosen label is underlined in the accent. */
@@ -1239,6 +1514,52 @@
     background: var(--sc-mark);
   }
 
+  /* Inline line numbers (pymdownx-inline): the number is drawn from data-linenos in the
+     muted gutter, never selectable, so a copy carries only the code. pymdownx pads every
+     line in a block to one width, so the number box is sized to its own content and never
+     clips, whether the block has nine lines or a thousand. A fixed marker slot sits before
+     the number on every numbered line, so selecting a line shows its glyph in that slot
+     without moving the code. The link has no underline and takes the margin-accent ring. */
+  .highlight [data-linenos]::before {
+    content: attr(data-linenos);
+    margin-right: 0.5ch;
+    color: var(--sc-muted);
+    white-space: pre;
+    user-select: none;
+  }
+  .highlight a[href^="#__codelineno-"] {
+    color: inherit;
+    text-decoration: none;
+  }
+  .highlight a[href^="#__codelineno-"]::before {
+    content: "";
+    display: inline-block;
+    width: 1.25ch;
+    user-select: none;
+  }
+  .highlight a[href^="#__codelineno-"]:focus-visible {
+    outline: 2px solid var(--sc-margin);
+    outline-offset: -2px;
+    border-radius: var(--sc-radius);
+  }
+  /* A selected line (code_lines.js) takes a token-safe wash that keeps every syntax token
+     at AA, plus two non-color cues outside copied text: the number turns bold margin-accent
+     and the reserved gutter slot shows a marker glyph. The code font is monospace, so a bold
+     number keeps its width and the code does not shift. No rule on the edge. The scroll
+     offset is the html scroll-padding-top, which scrollIntoView honors, so no scroll-margin
+     is set here (a second offset would double the clearance below the sticky header). */
+  .highlight [id^="__span-"].is-selected {
+    background: var(--sc-code-sel);
+  }
+  .highlight [id^="__span-"].is-selected a[href^="#__codelineno-"]::before {
+    content: "\25b8";
+    color: var(--sc-margin);
+  }
+  .highlight [id^="__span-"].is-selected [data-linenos]::before {
+    color: var(--sc-margin);
+    font-weight: 700;
+  }
+
   /* markwright class hooks. markwright ships no CSS; these rules skin its output in
      scrivener's terms: hairlines, the half ruling for padding, 2px radius, no shadows. */
 
@@ -1296,7 +1617,7 @@
     border-bottom: 0;
     border-radius: var(--sc-radius) var(--sc-radius) 0 0;
     background: color-mix(in srgb, var(--sc-ink) 8%, var(--sc-paper));
-    color: var(--sc-ink);
+    color: var(--sc-margin);
     font-family: var(--sc-font-ui);
     font-size: 0.8125rem;
     font-weight: 600;
@@ -1331,9 +1652,12 @@
   pre.environment-fourth,
   pre.environment-fifth {
     position: relative;
+    /* Reserve a band at the top so the name tab sits clear of the first code line. */
+    padding-top: calc(var(--sc-ruling-unit) + var(--sc-quarter));
     background: color-mix(in srgb, var(--sc-env) 10%, var(--sc-paper));
   }
-  /* The environment's name as a tag in the top-right corner, left of the Copy button when there is one. */
+  /* The environment's name as a tab welded to the block's top-right edge, lifted
+     onto a paper ground so it reads as a label outside the code, not over it. */
   pre.environment-local::before { content: "local"; }
   pre.environment-second::before { content: "second"; }
   pre.environment-third::before { content: "third"; }
@@ -1341,8 +1665,14 @@
   pre.environment-fifth::before { content: "fifth"; }
   pre[class*="environment-"]::before {
     position: absolute;
-    top: var(--sc-quarter);
-    right: var(--sc-quarter);
+    top: 0;
+    right: 0;
+    padding: 0.125rem var(--sc-half);
+    border: 1px solid var(--sc-ruling);
+    border-top: 0;
+    border-right: 0;
+    border-bottom-left-radius: var(--sc-radius);
+    background: var(--sc-paper);
     color: var(--sc-muted);
     font-family: var(--sc-font-ui);
     font-size: 0.75rem;
@@ -1351,8 +1681,9 @@
     text-transform: uppercase;
     pointer-events: none;
   }
-  pre[class*="environment-"]:has(> .code-copy-button)::before {
-    right: 4rem;
+  /* The tab owns the corner, so the Copy button shifts left to clear it. */
+  pre[class*="environment-"] > .code-copy-button {
+    right: 5rem;
   }
 
   /* Line prefixes: each line is an <li data-prefix>; the prefix is drawn in a gutter. */
@@ -1579,5 +1910,110 @@
   .image-compare:focus-within {
     outline: 2px solid var(--sc-margin);
     outline-offset: 2px;
+  }
+
+  /* Sortable data-table headers. tables.js marks each sortable header and makes
+     it keyboard-operable; tablesort toggles aria-sort. The glyph shows state by
+     shape, so the direction never rests on color. The idle glyph is muted ink,
+     which holds the 3:1 non-text floor on the paper and a surface (pinned in
+     tests/test_theme_contrast.py); the active glyph is full-strength ink. The
+     global focus-visible ring (var(--sc-margin)) covers the keyboard affordance. */
+  th.sortable {
+    position: relative;
+    padding-right: 1.4em;
+    cursor: pointer;
+  }
+  th.sortable::after {
+    content: "\2195";
+    position: absolute;
+    right: 0.45em;
+    color: var(--sc-muted);
+    font-size: 0.85em;
+  }
+  th.sortable[aria-sort="ascending"]::after {
+    content: "\2191";
+    color: var(--sc-ink);
+  }
+  th.sortable[aria-sort="descending"]::after {
+    content: "\2193";
+    color: var(--sc-ink);
+  }
+
+  /* An abbreviation marks itself with a dotted underline and a help cursor; the underline
+     is muted ink, which clears the 3:1 non-text floor on paper and a surface (pinned in
+     tests/test_theme_contrast.py). The second selector keeps the mark while tooltips.js has
+     parked the title in its own data-bartleby-title attribute. */
+  abbr[title],
+  abbr[data-bartleby-title] {
+    text-decoration: underline dotted;
+    text-decoration-color: var(--sc-muted);
+    text-underline-offset: 0.2em;
+    cursor: help;
+  }
+
+  /* The shared tooltip tooltips.js shows for an abbreviation, a titled link, or a footnote.
+     Its ink-on-surface text clears AA and its search-border edge clears 3:1 on paper, both
+     pinned in tests/test_theme_contrast.py. The global prefers-reduced-motion rule covers it. */
+  .tooltip {
+    position: fixed;
+    z-index: 60;
+    max-width: 20rem;
+    padding: var(--sc-quarter) var(--sc-half);
+    border: 1px solid var(--sc-search-border);
+    border-radius: var(--sc-radius);
+    background: var(--sc-surface);
+    color: var(--sc-ink);
+    font-family: var(--sc-font-ui);
+    font-size: 0.85rem;
+    line-height: 1.45;
+    box-shadow: 0 0.15rem 0.5rem rgb(0 0 0 / 0.18);
+  }
+  .tooltip p {
+    margin: 0;
+  }
+  /* A link inside a footnote tooltip is underlined, so it is told from the body text by more
+     than color (WCAG 1.4.1), matching the prose links the footnote list already underlines. */
+  .tooltip a {
+    color: var(--sc-link);
+    text-decoration: underline;
+  }
+
+  /* Image alignment and figures. attr_list writes align="left" or align="right" onto an img;
+     the image floats with a margin on the text side, and the next heading clears the float.
+     At phone width the float drops and the image is a centered block. A captioned figure
+     (pymdownx.blocks.caption) centers its image by margin and its caption text, never the
+     figure, whose alignment a captioned code block or table would inherit. The figcaption is
+     muted text, which clears AA on the page (pinned in tests/test_theme_contrast.py). */
+  .prose img[align="left"] {
+    float: left;
+    max-width: 50%;
+    margin: 0.25em var(--sc-half) var(--sc-half) 0;
+  }
+  .prose img[align="right"] {
+    float: right;
+    max-width: 50%;
+    margin: 0.25em 0 var(--sc-half) var(--sc-half);
+  }
+  .prose :is(h1, h2, h3, h4, h5, h6) {
+    clear: both;
+  }
+  @media (max-width: 40rem) {
+    .prose img:is([align="left"], [align="right"]) {
+      float: none;
+      display: block;
+      max-width: 100%;
+      margin: var(--sc-half) auto;
+    }
+  }
+  .prose figure img {
+    display: block;
+    margin-inline: auto;
+  }
+  .prose figcaption {
+    text-align: center;
+    color: var(--sc-muted);
+    font-family: var(--sc-font-ui);
+    font-size: 0.875em;
+    line-height: 1.5;
   }
 }

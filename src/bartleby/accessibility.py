@@ -18,6 +18,12 @@ and color-blind readers need are added here rather than per theme:
   placeholder names.
 - Each table takes ``tabindex="0"`` so it can be scrolled from the keyboard when the
   theme lets a wide table scroll inside its box.
+- Each ``abbr`` that carries a ``title`` takes ``tabindex="0"``, so a keyboard user can
+  focus it and the tooltip script can show its definition on focus as well as on hover.
+- Each numbered code line's link takes ``aria-label="Line N"``, since the number itself is
+  drawn by CSS and the link would otherwise read as empty; ``N`` is the line number in the
+  link's ``#__codelineno-B-N`` target. An unnumbered block shows no number, so its line
+  anchors lose their self-href and stay inert targets rather than empty focusable links.
 - markwright's embeds get the attributes they ship without: a title on the YouTube
   iframe, a label on the image-compare slider, and keyboard focus on the slideshow's
   scroll container. These are a stopgap until markwright emits them.
@@ -40,6 +46,7 @@ from markdown.treeprocessors import Treeprocessor
 from markdown.util import HTML_PLACEHOLDER_RE
 
 from bartleby.icons import DEFAULT_ICON_PACKS, get_icon_path
+from bartleby.theme_loader import ThemeError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -70,6 +77,20 @@ FALLBACK_ICON = "info"
 _BLOCK_TAGS = frozenset({"ul", "ol", "p", "pre", "div", "blockquote", "table", "details"})
 
 _ENVIRONMENT_PRE_RE = re.compile(r'(<pre class="[^"]*\benvironment-([a-z0-9_-]+)\b[^"]*"[^>]*>)')
+
+# A numbered line's clickable number: pymdownx.highlight with anchor_linenums wraps the
+# CSS-drawn number in <a href="#__codelineno-B-N"><span class="linenos" ...>. The number is
+# generated content, so the link has no text; aria-label="Line N" names it, reading N from
+# the target id so a stepped linenums (which leaves some data-linenos blank) still names
+# every link. The second anchor (the id/name target) has no href and is left alone.
+_CODE_LINE_LINK_RE = re.compile(r'<a (href="#__codelineno-\d+-(\d+)")(><span class="linenos")')
+# An unnumbered block shows no number, yet anchor_linenums still gives each line a single
+# <a id name href> self-anchor. With no number to click it is an empty focusable link, so
+# the self-href is dropped and the element stays a plain in-page target.
+_CODE_LINE_TARGET_RE = re.compile(
+    r'(<a id="__codelineno-\d+-\d+" name="__codelineno-\d+-\d+")'
+    r' href="#__codelineno-\d+-\d+"(></a>)'
+)
 
 # markwright embed tags, matched on the exact strings its templates print.
 _EMBED_REPAIRS: tuple[tuple[str, str], ...] = (
@@ -105,6 +126,7 @@ class AccessibilityMarkup(Extension):
         # environment span and the embed attributes go in once the HTML is in the document.
         md.postprocessors.register(EnvironmentMarker(md), "environment-marker", 15)
         md.postprocessors.register(EmbedRepairs(md), "embed-repairs", 15)
+        md.postprocessors.register(CodeLineLabels(md), "code-line-labels", 15)
 
 
 class AdmonitionMarker(Treeprocessor):
@@ -160,7 +182,7 @@ class AdmonitionMarker(Treeprocessor):
 
 
 class ControlLabels(Treeprocessor):
-    """Name each task-list checkbox after its item and make each table focusable."""
+    """Name each task-list checkbox, and make each table and titled abbr focusable."""
 
     def run(self, root: etree.Element) -> None:
         for item in root.iter("li"):
@@ -169,6 +191,12 @@ class ControlLabels(Treeprocessor):
         for table in root.iter("table"):
             if table.get("tabindex") is None:
                 table.set("tabindex", "0")
+        # An abbr is not focusable on its own, so a keyboard user cannot reach the
+        # definition in its title. Giving each titled abbr tabindex="0" lets the tooltip
+        # script show that definition on focus the same way it does on hover.
+        for abbr in root.iter("abbr"):
+            if abbr.get("title") is not None and abbr.get("tabindex") is None:
+                abbr.set("tabindex", "0")
 
     def _label_checkbox(self, item: etree.Element) -> None:
         # In a loose list the checkbox and text sit in the item's first paragraph.
@@ -205,6 +233,18 @@ class EnvironmentMarker(Postprocessor):
         )
 
 
+class CodeLineLabels(Postprocessor):
+    """Name each numbered code line's link and strip the self-href from unnumbered anchors.
+
+    pymdownx.highlight stashes the block as a string, placed after the tree is serialized,
+    so the labels go in by substitution on the anchors it prints, like the environment span.
+    """
+
+    def run(self, text: str) -> str:
+        labelled = _CODE_LINE_LINK_RE.sub(r'<a aria-label="Line \2" \1\3', text)
+        return _CODE_LINE_TARGET_RE.sub(r"\1\2", labelled)
+
+
 class EmbedRepairs(Postprocessor):
     """Add the attributes markwright's embed markup leaves out.
 
@@ -219,7 +259,7 @@ class EmbedRepairs(Postprocessor):
 
 
 def _classes(element: etree.Element) -> list[str]:
-    return element.get("class", "").split()
+    return (element.get("class") or "").split()
 
 
 def _item_label(holder: etree.Element, start: int) -> str:
@@ -234,7 +274,10 @@ def _item_label(holder: etree.Element, start: int) -> str:
 
 
 def _load_icon(name: str, icons_dirs: list[Path] | None) -> etree.Element | None:
-    """The Octicon ``name`` as an inline element, or ``None`` when no chain ships it."""
+    """The Octicon ``name`` as an inline element, or ``None`` when no chain ships it.
+
+    :raises ThemeError: When the theme's SVG file is not UTF-8 or not well-formed XML.
+    """
     icon_name = f"octicons-{name}-16"
     path = get_icon_path(icon_name, DEFAULT_ICON_PACKS, icons_dirs)
     if path is None and icons_dirs is not None:
@@ -242,7 +285,14 @@ def _load_icon(name: str, icons_dirs: list[Path] | None) -> etree.Element | None
         path = get_icon_path(icon_name, DEFAULT_ICON_PACKS, None)
     if path is None:
         return None
-    svg = _without_namespace(etree.fromstring(path.read_text(encoding="utf-8")))
+    try:
+        svg = _without_namespace(etree.fromstring(path.read_text(encoding="utf-8")))
+    except (UnicodeDecodeError, etree.ParseError) as exc:
+        raise ThemeError(
+            f"the icon file cannot be read: {exc}",
+            source=path,
+            hint="save the icon as a well-formed SVG file in UTF-8",
+        ) from exc
     for sized in ("width", "height"):
         svg.attrib.pop(sized, None)
     svg.set("class", ICON_CLASS)

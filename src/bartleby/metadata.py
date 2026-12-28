@@ -26,6 +26,13 @@ if TYPE_CHECKING:
     from bartleby.content import Page
 
 
+#: What is wrong with a value in ``Page.rejected_fields``, and the fix, for each such field.
+_REJECTED_FIELD_TEXT = {
+    "date": ("is not a calendar date", "use YYYY-MM-DD"),
+    "draft": ("is not a boolean", "use true or false without quotes"),
+}
+
+
 @dataclass(slots=True)
 class ValidationError:
     """A single metadata validation problem found on a page.
@@ -39,6 +46,20 @@ class ValidationError:
     file_path: str
     field: str
     message: str
+
+
+def validate_standard_fields(page: Page) -> list[ValidationError]:
+    """Report each standard field whose front matter value discovery could not use.
+
+    :param page: A page read by :func:`bartleby.content.discover_content`.
+    :returns: One :class:`ValidationError` per entry in ``page.rejected_fields``.
+    """
+    errors: list[ValidationError] = []
+    for field_name, value in page.rejected_fields.items():
+        problem, hint = _REJECTED_FIELD_TEXT[field_name]
+        message = format_error(f"{value!r} {problem}", key_path=field_name, hint=hint)
+        errors.append(ValidationError(str(page.source_path), field_name, message))
+    return errors
 
 
 def validate_page_metadata(
@@ -62,9 +83,14 @@ def validate_page_metadata(
             ValidationError(
                 file_path=file_path,
                 field="title",
-                message="required field 'title' is missing",
+                message=format_error(
+                    "required field 'title' is missing",
+                    hint="set a non-empty `title` in the front matter, such as `title: My Page`",
+                ),
             )
         )
+
+    errors.extend(validate_standard_fields(page))
 
     for key in page.author_keys:
         if key not in authors:
@@ -134,9 +160,10 @@ def _validate_custom_metadata(
             message = format_error(
                 type_error["message"],
                 key_path=schema_key,
-                hint=(
+                hint=type_error.get(
+                    "hint",
                     f"write a {schema.field_type} value in the front matter, "
-                    "or change the field's `type:` in the schema"
+                    "or change the field's `type:` in the schema",
                 ),
             )
             errors.append(ValidationError(file_path, field_name, message))
@@ -153,7 +180,11 @@ def _validate_custom_metadata(
 
 
 def _check_type(field_name: str, value: Any, schema: MetadataFieldSchema) -> dict[str, str] | None:
-    """Return an error payload (field, message) when ``value`` violates ``schema.field_type``."""
+    """Return an error payload when ``value`` violates ``schema.field_type``.
+
+    The payload holds ``field`` and ``message``, plus a ``hint`` when the general advice to
+    write a value of the declared type does not say enough.
+    """
     expected = schema.field_type
     if expected == "string":
         if isinstance(value, str):
@@ -163,6 +194,12 @@ def _check_type(field_name: str, value: Any, schema: MetadataFieldSchema) -> dic
             "message": f"expected string for {field_name!r}, got {type(value).__name__}",
         }
     if expected == "integer":
+        if isinstance(value, float):
+            return {
+                "field": field_name,
+                "message": f"expected integer for {field_name!r}, got {value}",
+                "hint": f"use a whole number, such as `{field_name}: 4`",
+            }
         if isinstance(value, bool) or not isinstance(value, int):
             return {
                 "field": field_name,

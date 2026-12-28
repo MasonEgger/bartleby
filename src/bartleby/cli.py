@@ -905,7 +905,12 @@ def _cmd_new_site(args: argparse.Namespace) -> NewSiteOutput:
             )
         )
 
-    target.mkdir(parents=True)
+    try:
+        target.mkdir(parents=True)
+    except OSError as exc:
+        raise _unwritable_path_error(
+            target, exc, "choose a shorter name, or run it in a directory you can write to"
+        ) from exc
     # The quoted title carries any name to site.title intact. A failure past this point
     # removes the directory, so a retry does not stop at "already exists".
     values = {
@@ -968,7 +973,6 @@ def _cmd_new_post(args: argparse.Namespace) -> NewPostOutput:
             )
         )
     posts_dir = project_dir / "content" / content_type.path
-    posts_dir.mkdir(parents=True, exist_ok=True)
     slug = slugify(args.title)
     destination = posts_dir / f"{slug}.md"
     if destination.exists():
@@ -982,8 +986,19 @@ def _cmd_new_post(args: argparse.Namespace) -> NewPostOutput:
     front_matter = (
         f"---\ntitle: {title}\ndate: {today}\ndraft: true\n---\n\nWrite something here.\n"
     )
-    destination.write_text(front_matter, encoding="utf-8")
+    try:
+        posts_dir.mkdir(parents=True, exist_ok=True)
+        destination.write_text(front_matter, encoding="utf-8")
+    except OSError as exc:
+        raise _unwritable_path_error(
+            destination, exc, f"choose a shorter title, and check that {posts_dir} is writable"
+        ) from exc
     return NewPostOutput(path=str(destination))
+
+
+def _unwritable_path_error(path: Path, exc: OSError, hint: str) -> UsageError:
+    """Build the usage error for a path the user named that cannot be created or written."""
+    return UsageError(format_error(f"cannot write {path}: {exc.strerror or exc}", hint=hint))
 
 
 def _unreadable_page_error(relative_path: str, reason: str) -> UsageError:
@@ -1489,12 +1504,21 @@ def _write_skills(config_path: Path, config: BartlebyConfig) -> GenerateSkillOut
     )
 
     output_dir = project_dir / config.ai.skills.output_dir
-    output_dir.mkdir(parents=True, exist_ok=True)
     generated: list[dict[str, object]] = []
-    for skill in skills:
-        destination = output_dir / skill.filename
-        destination.write_text(skill.content, encoding="utf-8")
-        generated.append({"type": skill.name.removeprefix("bartleby-"), "path": str(destination)})
+    try:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        for skill in skills:
+            destination = output_dir / skill.filename
+            destination.write_text(skill.content, encoding="utf-8")
+            generated.append(
+                {"type": skill.name.removeprefix("bartleby-"), "path": str(destination)}
+            )
+    except OSError as exc:
+        raise _unwritable_path_error(
+            output_dir,
+            exc,
+            "set ai.skills.output_dir in bartleby.yml to a directory you can write to",
+        ) from exc
     return GenerateSkillOutput(skills_generated=generated, output_dir=config.ai.skills.output_dir)
 
 
@@ -1578,7 +1602,12 @@ def _cmd_theme_eject(args: argparse.Namespace) -> EjectResult:
             destination = project_dir / destination
     else:
         destination = project_dir / "themes" / theme.chain[0].name
-    return flatten_chain(theme, destination, project_dir=project_dir, force=args.force)
+    try:
+        return flatten_chain(theme, destination, project_dir=project_dir, force=args.force)
+    except OSError as exc:
+        raise _unwritable_path_error(
+            destination, exc, "pass --to a shorter path in a directory you can write to"
+        ) from exc
 
 
 def _cmd_theme_inspect(args: argparse.Namespace) -> InspectResult:

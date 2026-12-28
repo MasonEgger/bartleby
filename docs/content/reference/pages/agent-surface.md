@@ -38,6 +38,8 @@ Their HTML omits the `text/markdown` alternate link, which the theme emits only 
 
 A published page may not use `schema.json` or `content-index.json` as its output path.
 The build stops with an `AgentSurfaceError` that names the page.
+A page below either path, such as `url: /schema.json/x/`, is a `build_error`, and `validate` reports it as `E002`.
+A draft at either path, built with `--include-drafts` (which `serve` always passes), is the same `build_error`.
 
 ### `llms.txt` and `llms-full.txt`
 

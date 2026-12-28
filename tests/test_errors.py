@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ast
 import logging
+import os
 import re
 from pathlib import Path
 
@@ -269,6 +270,31 @@ _FAILURES: dict[str, tuple[str, dict[str, str], tuple[str, ...]]] = {
         {"content/a.md": "---\nurl: /sitemap.xml\n---\n"},
         ("build",),
     ),
+    "url-in-schema-json": (
+        "build_error",
+        {"content/a.md": "---\nurl: /schema.json/x/\n---\n"},
+        ("build",),
+    ),
+    "url-in-content-index": (
+        "build_error",
+        {"content/a.md": "---\nurl: /content-index.json/x/\n---\n"},
+        ("build",),
+    ),
+    "url-deep-in-content-index": (
+        "build_error",
+        {"content/a.md": "---\nurl: /content-index.json/a/b/\n---\n"},
+        ("build",),
+    ),
+    "draft-at-schema-json": (
+        "build_error",
+        {"content/a.md": "---\ndraft: true\nurl: /schema.json/\n---\n"},
+        ("build", "--include-drafts"),
+    ),
+    "draft-at-content-index": (
+        "build_error",
+        {"content/a.md": "---\ndraft: true\nurl: /content-index.json/\n---\n"},
+        ("build", "--include-drafts"),
+    ),
     "export-missing-dir": ("usage_error", {}, ("export", "--file", "nope/out.jsonl")),
     "export-directory": ("usage_error", {}, ("export", "--file", "content")),
     "usage-type": (
@@ -323,6 +349,61 @@ def test_every_labeled_error_prints_a_fix_hint(
     for line in lines:
         assert line.startswith(f"error [{code}] ")
         assert re.search(r"\(fix: .+\)$", line), line
+
+
+_LONG_NAME = "a" * 300
+
+#: Each command that writes to a path the user names: the site's files, the command, and the
+#: directory made read-only before it runs, or ``None`` when the 300-byte name is the fault.
+_WRITE_SITES: dict[str, tuple[dict[str, str], tuple[str, ...], str | None]] = {
+    "new-site-long": ({}, ("new", "site", _LONG_NAME), None),
+    "new-site-read-only": ({"ro/.keep": ""}, ("new", "site", "ro/x"), "ro"),
+    "new-post-long": ({"bartleby.yml": _BLOG}, ("new", "post", _LONG_NAME), None),
+    "new-post-read-only": (
+        {"bartleby.yml": _BLOG, "content/blog/a.md": "A.\n"},
+        ("new", "post", "Title"),
+        "content/blog",
+    ),
+    "generate-skill-long": (
+        {"bartleby.yml": f"{_SITE}ai: {{skills: {{output_dir: {_LONG_NAME}}}}}\n"},
+        ("generate-skill",),
+        None,
+    ),
+    "generate-skill-read-only": ({}, ("generate-skill",), "."),
+    "theme-eject-long": ({}, ("theme", "eject", "--to", _LONG_NAME), None),
+    "theme-eject-read-only": ({"ro/.keep": ""}, ("theme", "eject", "--to", "ro/t"), "ro"),
+}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes through a read-only directory")
+@pytest.mark.parametrize(("files", "argv", "read_only"), _WRITE_SITES.values(), ids=_WRITE_SITES)
+def test_write_to_a_path_the_user_names_is_a_labeled_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    files: dict[str, str],
+    argv: tuple[str, ...],
+    read_only: str | None,
+) -> None:
+    """A path that is too long or not writable is the user's to fix, so it prints no traceback."""
+    for name, text in {"bartleby.yml": _SITE, _PAGE: "Home.\n", **files}.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    locked = None if read_only is None else tmp_path / read_only
+    if locked is not None:
+        locked.chmod(0o555)
+    try:
+        with pytest.raises(SystemExit) as exc:
+            main(list(argv))
+    finally:
+        if locked is not None:
+            locked.chmod(0o755)
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "Traceback" not in err
+    assert re.fullmatch(r"error \[usage_error\] .+ \(fix: .+\)\n", err), err
 
 
 #: Each place the package parses YAML: the code, the site's files, and the command, with

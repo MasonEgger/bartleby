@@ -21,7 +21,12 @@ from jinja2 import TemplateError, TemplateNotFound
 from markwright import ConfigWarning
 
 import bartleby
-from bartleby.agent_surface import AgentSurfaceError, write_agent_surface
+from bartleby.agent_surface import (
+    CONTENT_INDEX_PATH,
+    SCHEMA_JSON_PATH,
+    AgentSurfaceError,
+    write_agent_surface,
+)
 from bartleby.assets import (
     AssetCollisionError,
     copy_colocated_assets,
@@ -677,8 +682,8 @@ def find_url_collisions(
     return errors + _pages_inside_written_files(pages, set(pages_by_file), config, config_name)
 
 
-#: Files the build writes beside the pages, other than the two agent files
-#: :mod:`bartleby.agent_surface` guards on its own.
+#: Files the build writes beside the pages, other than the two agent files in
+#: ``_AGENT_FILES``.
 _GENERATED_FILES = tuple(
     Path(name)
     for name in (
@@ -693,6 +698,11 @@ _GENERATED_FILES = tuple(
         "sitemap.xml.gz",
     )
 )
+
+#: The agent files. A published page at one of their URLs is the :class:`AgentSurfaceError`
+#: :mod:`bartleby.agent_surface` raises, so here only a draft at one, or a page below one, is
+#: reported.
+_AGENT_FILES = frozenset({Path(SCHEMA_JSON_PATH), Path(CONTENT_INDEX_PATH)})
 
 
 def _pages_inside_written_files(
@@ -714,6 +724,11 @@ def _pages_inside_written_files(
     for page in pages:
         page_file = _page_file(page.output_url)
         inside = next((parent for parent in page_file.parents if parent in written), None)
+        if inside is None and config.ai.agent_surface:
+            # A published page at the agent file itself is the AgentSurfaceError; that
+            # guard skips a draft, so a draft at the file is reported here.
+            below = page_file.parents if page.draft else page_file.parents[1:]
+            inside = next((parent for parent in below if parent in _AGENT_FILES), None)
         if inside is None:
             continue
         hint = _collision_hint([page], [], config)

@@ -58,7 +58,7 @@ Two codes always print that traceback on stderr after the message, with `--outpu
 | `build_error` | `is not a boolean` | Write the page's `draft` as `true` or `false`, without quotes. |
 | `build_error` | `but this page has no date` | Add a `date` to the page, or remove `{date}` from the content type's `url_format`. `content list`, `content get`, and `export` without `--include-html` report it as a `content_error`. |
 | `build_error` | `have the same output URL` | Set a different `url`, or the `slug` when the hint offers it, on one of the pages the message names. When it names only generated pages, make the config or term change in the hint. |
-| `build_error` | `a file the build writes` | Set a `url` on the page that does not name a file such as `index.html`, `llms.txt`, or `sitemap.xml`. |
+| `build_error` | `a file the build writes` | Set a `url` on the page that does not name a file such as `index.html`, `llms.txt`, or `sitemap.xml`, and is not under `schema.json` or `content-index.json`. |
 | `build_error` | `content directory does not exist` | Run from the directory that holds `bartleby.yml`, or create `content/`. |
 | `build_error` | `cannot read a snippet` | Fix the path, section, or URL in the page's `--8<--` line, save the file as UTF-8, or correct the `auto_append`, `base_path`, `encoding`, or `url_*` options of `pymdownx.snippets`. In a listing intro it is a `content_error`. |
 | `build_error` | `unknown shortcode` | Create `shortcodes/<name>.html` under `templates/`, or fix the name. |
@@ -68,6 +68,7 @@ Two codes always print that traceback on stderr after the message, with `--outpu
 | `build_error` | `co-located asset in shared directory` | Move each page and its files into a directory of its own. |
 | `plugin_error` | `hooks/<file>: <event>:` | Correct the hook at the line the traceback shows. |
 | `plugin_error` | `import:` | Correct the hook file, or reinstall the plugin. `<name>: false` under `plugins` turns an installed plugin off. |
+| `usage_error` | `cannot write` | Choose a shorter name or path, or one in a directory you can write to. `new site`, `new post`, `new page`, `generate-skill`, `theme eject`, and `export --file` report it. |
 | `internal_error` | `<Type>: <message>` | Check the file the message names, if it names one. Otherwise report the bug with its traceback. |
 | `theme_error` | `missing theme.yml` | A theme directory needs a `theme.yml` with a `name`. `bartleby theme eject` copies a working one. |
 | `theme_error` | `theme path does not exist` | Point `theme.path` at an existing directory, relative to the project. |

@@ -3803,6 +3803,22 @@ def test_validate_reports_pages_that_share_a_url(
     ]
 
 
+@pytest.mark.parametrize("artifact", ["schema.json", "content-index.json"])
+@pytest.mark.parametrize("front", ["url: /{artifact}/x/", "draft: true\nurl: /{artifact}/"])
+def test_validate_reports_a_page_inside_an_agent_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    artifact: str,
+    front: str,
+) -> None:
+    """A page under an agent file's path, or a draft at it, is an ``E002``, as the build says."""
+    matter = front.format(artifact=artifact)
+    _enter_site(tmp_path, monkeypatch, {"content/a.md": f"---\n{matter}\n---\nA.\n"})
+    out, _err = _run_failing(capsys, "validate")
+    assert f"a.md [E002] url: a.md would be written inside {artifact}" in out
+
+
 def test_draft_that_shares_a_url_fails_validate_and_leaves_render_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -479,7 +479,8 @@ def _split_metadata(
         else:
             coerced = _coerce_custom_metadata(value)
             if coerced is not None:
-                custom[key] = coerced
+                # YAML reads a key like ``2026`` as an int; every key is text from here on.
+                custom[str(key)] = coerced
     return taxonomy_values, custom
 
 

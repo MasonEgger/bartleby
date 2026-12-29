@@ -77,6 +77,7 @@ A hidden page keeps its Markdown variant and JSON-LD, and links to it resolve, b
 A hidden page is left out of the automatic navigation and of previous and next links, an explicit `nav` entry that names one is left out with a warning, and the `orphaned-page` lint rule never reports one.
 
 A file from `static/` or a co-located file that lands on the same output path as a page or a generated file logs one warning that names both and says which one won; the winner is unchanged, and `static/robots.txt` still replaces the generated `robots.txt` with no warning.
+When a static file and a co-located file both land on a page's path, both warnings name the co-located file, which is copied last and wins.
 
 Bundled assets load per page: the build reads each page's rendered HTML and ships a script or stylesheet only where the page uses it.
 Math pages get the vendored KaTeX, and a page with a data table gets the vendored tablesort (both MIT, no CDN); a page with neither fetches neither.
@@ -391,6 +392,7 @@ Before, neither type-checked the tests, and the release build could start before
 
 `bartleby render` reports every front matter key in `metadata`: the standard fields the page sets, `title`, `draft`, and `hidden` always, the taxonomy terms, and the custom keys.
 Before, it held `title`, plus `date`, `description`, and `authors` when set.
+A custom key YAML reads as a number (`2026: roadmap`) is the text `"2026"` in `render` and `content-index.json`, and `build` no longer fails on such a page.
 In text mode, `--format metadata` prints the path and then one `key: value` line per key, where it printed `<title> (<path>)`.
 `content list` and `content get` carry `hidden` beside `draft`, and `content list` includes hidden pages.
 

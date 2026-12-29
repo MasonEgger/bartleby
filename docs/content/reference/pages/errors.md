@@ -93,7 +93,8 @@ A file from `static/` or a co-located file that lands on a path the build also w
 WARNING: static/sitemap.xml and the generated sitemap.xml are both written to sitemap.xml; the generated sitemap.xml wins (fix: move static/sitemap.xml to a path the build does not write, or delete it)
 ```
 
-The copied file wins over a page and `404.html`, and a generated file (the sitemap, a feed, the search index, a Markdown variant, `llms.txt`, `llms-full.txt`, or an agent file) wins over the copied file.
+The copied file wins over a page and `404.html`, and a generated file (the sitemap, a feed, the search index, a Markdown variant, `llms.txt`, `llms-full.txt`, or an agent file) wins over the copied file, `robots.txt` included when there is no `static/robots.txt`.
+When a static file and a co-located file both land on a page's path, the co-located file is copied last and wins, and both warnings name it.
 Move the file to a free path, or delete the one you do not want.
 `static/robots.txt` replaces the generated `robots.txt` and logs nothing.
 The warning never fails a build, `--strict` included.

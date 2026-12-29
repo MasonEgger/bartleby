@@ -1928,6 +1928,58 @@ def test_static_file_nothing_else_writes_is_quiet(
     assert (tmp_path / "site" / name).read_text(encoding="utf-8") == "mine"
 
 
+def test_static_and_colocated_file_on_one_page_path_name_the_colocated_winner(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The co-located file is copied after the static one, so both warnings name it."""
+    warnings = _shared_path_warnings(
+        tmp_path,
+        caplog,
+        {
+            "content/guide/index.md": "Guide.\n",
+            "content/guide/index.html": "<p>bundle</p>",
+            "static/guide/index.html": "<p>static</p>",
+        },
+    )
+    assert warnings == [
+        "static/guide/index.html and content/guide/index.html are both written to "
+        "guide/index.html; content/guide/index.html wins (fix: move static/guide/index.html "
+        "to a path the build does not write, or delete it)",
+        _static_wins("content/guide/index.html", "guide/index.md", "guide/index.html"),
+    ]
+    written = (tmp_path / "site" / "guide" / "index.html").read_text(encoding="utf-8")
+    assert written == "<p>bundle</p>"
+
+
+def _root_bundle_site(tmp_path: Path, files: dict[str, str]) -> Path:
+    """Write a site whose one root page is ``content/index.md``, plus ``files``."""
+    return _colliding_site(
+        tmp_path, {"bartleby.yml": _FEED_SITE, "content/index.md": "Home.\n", **files}
+    )
+
+
+def test_colocated_robots_txt_warns_that_the_generated_one_wins(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    config_path = _root_bundle_site(tmp_path, {"content/robots.txt": "mine"})
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(config_path)
+    assert _generated_wins("content/robots.txt", "robots.txt") in caplog.messages
+    assert (tmp_path / "site" / "robots.txt").read_text(encoding="utf-8") != "mine"
+
+
+def test_colocated_robots_txt_beside_a_static_one_is_quiet(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """With ``static/robots.txt`` the build writes no robots.txt, so nothing is replaced."""
+    config_path = _root_bundle_site(
+        tmp_path, {"content/robots.txt": "bundle", "static/robots.txt": "static"}
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(config_path)
+    assert "are both written" not in caplog.text
+
+
 def test_shared_path_warning_does_not_fail_a_strict_build(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

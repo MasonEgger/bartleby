@@ -41,7 +41,12 @@ from bartleby.content import ContentError, discover_content, front_matter_lines
 from bartleby.content_query import drop_hidden, select_listed, select_published
 from bartleby.crossrefs import resolve_all_crossrefs
 from bartleby.errors import format_error
-from bartleby.feeds import generate_feeds, writes_aggregate_feed
+from bartleby.feeds import (
+    aggregate_feed_path,
+    feed_path,
+    generate_feeds,
+    writes_aggregate_feed,
+)
 from bartleby.icons import enabled_packs, tree_shake_icons
 from bartleby.listings import (
     LISTING_KIND_KEY,
@@ -744,9 +749,6 @@ def find_url_collisions(
     return errors + _pages_inside_written_files(pages, set(pages_by_file), config, config_name)
 
 
-#: The file each feed format is written to, at the root or under a content type's name.
-_FEED_FILES = {"rss": Path("feed.xml"), "atom": Path("atom.xml")}
-
 _NOT_FOUND_FILE = Path("404.html")
 _ROBOTS_FILE = Path("robots.txt")
 
@@ -775,9 +777,13 @@ def _generated_files(config: BartlebyConfig, variant_pages: list[Page]) -> set[P
         Path("sitemap.xml.gz"),
     }
     for content_type_name, content_type in config.enabled_content_types().items():
-        generated |= {Path(content_type_name) / _FEED_FILES[name] for name in content_type.feeds}
+        generated |= {
+            Path(feed_path(content_type_name, name).lstrip("/")) for name in content_type.feeds
+        }
     if writes_aggregate_feed(config):
-        generated |= {_FEED_FILES[name] for name in config.site.feed.formats}
+        generated |= {
+            Path(aggregate_feed_path(name).lstrip("/")) for name in config.site.feed.formats
+        }
     if config.ai.markdown_variants:
         generated |= {
             Path(markdown_variant_url(page.output_url).lstrip("/")) for page in variant_pages
@@ -1372,8 +1378,10 @@ def _warn_on_shared_output_paths(
     """Log one warning for each copied file that lands on a path the build also writes.
 
     A file from ``static/`` or a co-located file is copied over the pages and ``404.html``,
-    so it wins there, and the generated files are written after the copies, so they win over
-    it. ``static/robots.txt`` is the documented override and is never reported.
+    so the last copy at a path wins there (co-located files are copied after ``static/``),
+    and the generated files are written after the copies, so they win over it.
+    ``static/robots.txt`` is the documented override: the build then writes no
+    ``robots.txt``, so it is never reported.
 
     :param state: The build state, with every page and its URL.
     :param colocated: Each co-located asset with the path it is copied to.
@@ -1385,13 +1393,22 @@ def _warn_on_shared_output_paths(
         if source.is_file()
     ]
     copies += [(f"content/{asset.source_path.as_posix()}", target) for asset, target in colocated]
+    last_copy = {target: label for label, target in copies}
     pages_by_file = {_page_file(page.output_url): page for page in state.all_pages}
-    generated = _generated_files(state.config, state.published) - {_ROBOTS_FILE, _NOT_FOUND_FILE}
+    generated = _generated_files(state.config, state.published) - {_NOT_FOUND_FILE}
+    if (static_dir / _ROBOTS_FILE).exists():
+        generated.discard(_ROBOTS_FILE)
     for label, target in copies:
         if target in pages_by_file or target == _NOT_FOUND_FILE:
+            winner = last_copy[target]
             page = pages_by_file.get(target)
-            other = _page_label(page) if page is not None else "the 404 page"
-            message = f"{label} and {other} are both written to {target.as_posix()}; {label} wins"
+            if winner != label:
+                other = winner
+            elif page is not None:
+                other = _page_label(page)
+            else:
+                other = "the 404 page"
+            message = f"{label} and {other} are both written to {target.as_posix()}; {winner} wins"
         elif target in generated:
             message = (
                 f"{label} and the generated {target.as_posix()} are both written to "

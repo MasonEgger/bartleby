@@ -3169,6 +3169,38 @@ def test_render_metadata_keys_are_sorted_in_json(
     assert list(metadata) == sorted(metadata)
 
 
+_NUMBER_KEY_PAGE = "---\ntitle: Number Key\n2026: roadmap\n---\nBody.\n"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [["render", "plans.md", "--format", "metadata"], ["content", "get", "plans.md"]],
+    ids=["render", "get"],
+)
+def test_a_front_matter_key_that_is_a_number_reads_as_text(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    """A YAML key like ``2026`` is the text ``"2026"``, so the sorted metadata holds it."""
+    _enter_site(tmp_path, monkeypatch, {"content/plans.md": _NUMBER_KEY_PAGE})
+    payload = _json_result(capsys, *command)
+    assert payload["metadata"]["title"] == "Number Key"
+    if command[0] == "render":
+        assert payload["metadata"]["2026"] == "roadmap"
+
+
+def test_build_writes_a_number_front_matter_key_into_the_content_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _enter_site(tmp_path, monkeypatch, {"content/plans.md": _NUMBER_KEY_PAGE})
+    _json_result(capsys, "build")
+    index = json.loads((tmp_path / "site" / "content-index.json").read_text(encoding="utf-8"))
+    (entry,) = [page for page in index["content"] if page["title"] == "Number Key"]
+    assert entry["2026"] == "roadmap"
+
+
 @pytest.mark.parametrize("command", [["render"], ["content", "get"]], ids=["render", "get"])
 @pytest.mark.parametrize(
     ("path", "hint"),

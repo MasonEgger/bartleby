@@ -1630,6 +1630,23 @@ def test_slug_moves_a_page_on_the_path_based_default(tmp_path: Path) -> None:
     assert not (tmp_path / "site" / "docs" / "setup").exists()
 
 
+@pytest.mark.parametrize(
+    "site_url", ["http://127.0.0.1:8000/", "https://example.com/", "https://example.com/sub/"]
+)
+def test_slugged_path_does_not_depend_on_the_site_address(tmp_path: Path, site_url: str) -> None:
+    """``serve`` builds the same paths as ``build``: the site's address never moves a page."""
+    config_path = _colliding_site(
+        tmp_path,
+        {
+            "content/docs/setup.md": "---\nslug: install\n---\nSetup.\n",
+            "content/blog/posts/first.md": "---\ntitle: First\nslug: hello\n---\nFirst.\n",
+        },
+    )
+    build(config_path, overrides=[f"site.url={site_url}"])
+    assert (tmp_path / "site" / "docs" / "install" / "index.html").is_file()
+    assert (tmp_path / "site" / "blog" / "hello" / "index.html").is_file()
+
+
 def test_two_pages_with_one_slug_in_a_directory_collide(tmp_path: Path) -> None:
     """The collision hint offers ``slug``, since a slug moves a page on the path-based default."""
     slugged = "---\nslug: install\n---\nText.\n"

@@ -59,6 +59,15 @@
 - Impact: a thread a hook starts prints on stderr too, and while any hook runs another thread's print does as well; the server's own stdout lines go through `_print_line` to the stream it held at construction, so they stay on stdout.
   `test_overlapping_hooks_on_two_threads_route_each_print` and `test_print_from_a_thread_a_hook_starts_goes_to_stderr` cover both.
 
+### Section 4, Step 1
+
+- Plan said: name the test that holds each of the 15 `Planned (decided fixes):` sentences, write one where none does, and record where the code differs from a sentence.
+- Deviated: two sentences had no test of their claim, so `test_no_module_outside_content_query_reads_the_hidden_flag` (spec.md line 182, the one place) and `test_slugged_path_does_not_depend_on_the_site_address` (line 377, the same path under `serve` and `build`) were added; every other sentence already had one.
+  The hook sentence (line 899) says what a hook writes goes to stderr; the code also sends every other thread's writes to stderr while any hook block is open, and the dev server keeps its own lines on stdout through `_print_line`.
+  The `render` sentence (line 783) names no text layout; text-mode `render --format metadata` prints the path and then one sorted `key: value` line per key.
+  build.py still reads `page.draft` twice outside content_query.py, for `draft_sources` (the drafts a published page may not link to) and for a draft placed at an agent file; neither chooses what is built or listed, and both predate this plan.
+- Impact: the archive fold-in should word line 899 as "while any hook runs, a write to `sys.stdout` from any thread goes to stderr" and may add the text layout to line 783; no code changed for either.
+
 ## Owner Items
 
 - src/bartleby/plugins.py (simplify-dropped, decision): While a hook runs, a print from a thread outside any hook goes to stderr too, where the per-thread version left it on stdout. The last validator pass upheld the drop: the dev server writes its own lines to the stdout it holds from construction, so they stay on stdout.

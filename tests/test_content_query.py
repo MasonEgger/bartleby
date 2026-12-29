@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+import bartleby
 from bartleby.config import (
     AIConfig,
     BartlebyConfig,
@@ -188,6 +190,18 @@ def test_select_published_keeps_a_hidden_page() -> None:
 def test_drop_hidden_keeps_drafts() -> None:
     """``drop_hidden`` removes only hidden pages, so an include-drafts build keeps its drafts."""
     assert _titles(drop_hidden(_flagged_pages())) == ["Live", "D"]
+
+
+def test_no_module_outside_content_query_reads_the_hidden_flag() -> None:
+    """Every module asks content_query which pages are listed; none tests ``page.hidden``."""
+    package = Path(bartleby.__file__).parent
+    reading = re.compile(r"\.hidden\b(?!\s*=[^=])")
+    readers = sorted(
+        path.name
+        for path in package.glob("*.py")
+        if path.name != "content_query.py" and reading.search(path.read_text(encoding="utf-8"))
+    )
+    assert readers == []
 
 
 def test_list_content_returns_curated_fields() -> None:

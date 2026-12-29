@@ -363,6 +363,7 @@ A `PATH` that names no page is a usage error whose hint names the closest path, 
 ## `bartleby export`
 
 Export published content for other tools.
+A hidden page is published but left out, as in `content-index.json`.
 
 ```
 bartleby export [--format {jsonl,json,csv}] [--type TYPE]

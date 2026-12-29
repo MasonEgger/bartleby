@@ -396,6 +396,7 @@ In text mode, `--format metadata` prints the path and then one `key: value` line
 
 What a hook prints goes to stderr in every output mode, in a handler and in a hook file's top level, so stdout holds only the command's result and `--output json` prints one JSON object.
 Before, a hook's `print` landed in the JSON on stdout.
+While any hook runs, a `print` from any thread goes to stderr, a thread the hook starts included.
 A child process the hook starts still writes to Bartleby's own stdout.
 
 ### Fixed

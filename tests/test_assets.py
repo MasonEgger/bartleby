@@ -240,3 +240,66 @@ def test_bundle_asset_lands_beside_the_page_at_its_directory_url(tmp_path: Path)
     page_dir = tmp_path / "site" / "blog" / "my-trip"
     assert (page_dir / "index.html").is_file()
     assert (page_dir / "map.png").read_bytes() == b"png"
+
+
+def _listing_dir_with(tmp_path: Path, post_names: list[str]) -> tuple[Path, list[Page], Path]:
+    """Write ``content/blog/pic.png`` and the named posts; return content dir, posts, output."""
+    content_dir = tmp_path / "content"
+    (content_dir / "blog").mkdir(parents=True)
+    (content_dir / "blog" / "pic.png").write_bytes(b"png")
+    posts = []
+    for name in post_names:
+        post = Page(
+            source_path=Path(f"blog/{name}.md"),
+            abs_source_path=content_dir / f"blog/{name}.md",
+            title=name,
+        )
+        post.output_url = f"/blog/{name}/"
+        posts.append(post)
+    output = tmp_path / "site"
+    output.mkdir()
+    return content_dir, posts, output
+
+
+@pytest.mark.parametrize("post_names", [["welcome"], ["welcome", "second"]])
+def test_file_beside_a_listing_intro_belongs_to_the_listing(
+    tmp_path: Path, post_names: list[str]
+) -> None:
+    """The posts beside the intro do not share the file: it is served at the listing's URL."""
+    content_dir, posts, output = _listing_dir_with(tmp_path, post_names)
+    asset = ColocatedAsset(
+        source_path=Path("blog/pic.png"),
+        abs_source_path=content_dir / "blog" / "pic.png",
+        associated_page_source=Path("blog/index.md"),
+    )
+    copy_colocated_assets([asset], posts, content_dir, output)
+    assert (output / "blog" / "pic.png").read_bytes() == b"png"
+
+
+def test_file_beside_two_posts_and_no_intro_still_collides(tmp_path: Path) -> None:
+    content_dir, posts, output = _listing_dir_with(tmp_path, ["welcome", "second"])
+    asset = ColocatedAsset(
+        source_path=Path("blog/pic.png"), abs_source_path=content_dir / "blog" / "pic.png"
+    )
+    with pytest.raises(AssetCollisionError) as excinfo:
+        copy_colocated_assets([asset], posts, content_dir, output)
+    assert set(excinfo.value.page_paths) == {"blog/welcome.md", "blog/second.md"}
+
+
+def test_bundle_below_a_listing_directory_follows_its_post(tmp_path: Path) -> None:
+    """A file in a post's own directory under the listing directory goes with that post."""
+    content_dir, _posts, output = _listing_dir_with(tmp_path, [])
+    (content_dir / "blog" / "trip").mkdir()
+    (content_dir / "blog" / "trip" / "map.png").write_bytes(b"map")
+    post = Page(
+        source_path=Path("blog/trip/index.md"),
+        abs_source_path=content_dir / "blog/trip/index.md",
+        title="Trip",
+    )
+    post.output_url = "/blog/2026/trip/"
+    asset = ColocatedAsset(
+        source_path=Path("blog/trip/map.png"),
+        abs_source_path=content_dir / "blog" / "trip" / "map.png",
+    )
+    copy_colocated_assets([asset], [post], content_dir, output)
+    assert (output / "blog" / "2026" / "trip" / "map.png").read_bytes() == b"map"

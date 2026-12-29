@@ -22,7 +22,7 @@ See [Front matter](../../concepts/front-matter.md) for how the three groups work
 | `template` | string or null | `None` | Template to use for this page |
 | `url` | string or null | `None` | Replace the generated URL with a custom path |
 | `url_base` | string or null | `None` | Replace only the URL base prefix. `url_format` still applies. |
-| `slug` | string or null | `None` | Override the slug that `{slug}` placeholders use |
+| `slug` | string or null | `None` | Replace the last segment of the page's URL (the directory name for an `index.md`), and fill `{slug}` in `url_format`. |
 | `authors` | list of strings | `[]` | Author keys from `.authors.yml` |
 
 A `date` or `draft` key with no value reads as an absent key.

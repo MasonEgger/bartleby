@@ -4,11 +4,10 @@
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from bartleby.content import ColocatedAsset, Page
 
 
@@ -95,17 +94,33 @@ def copy_colocated_assets(
         one page (see :class:`AssetCollisionError`).
     """
     del content_dir  # currently unused, kept to match spec signature
-    pages_by_dir: dict[str, list[Page]] = {}
-    for page in pages:
-        pages_by_dir.setdefault(page.source_path.parent.as_posix(), []).append(page)
     copied = 0
-    for asset in assets:
-        associated_page = _find_associated_page(asset, pages_by_dir)
-        destination = _destination_for(asset, associated_page, output_dir)
+    for asset, relative in colocated_destinations(assets, pages):
+        destination = output_dir / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(asset.abs_source_path, destination)
         copied += 1
     return copied
+
+
+def colocated_destinations(
+    assets: list[ColocatedAsset], pages: list[Page]
+) -> list[tuple[ColocatedAsset, Path]]:
+    """Pair each co-located asset with the path it is copied to, relative to the output.
+
+    :param assets: Assets discovered alongside content.
+    :param pages: All published pages (used to map assets to URL prefixes).
+    :returns: Each asset with its output path, in the order of ``assets``.
+    :raises AssetCollisionError: When an asset's directory holds more than
+        one page (see :class:`AssetCollisionError`).
+    """
+    pages_by_dir: dict[str, list[Page]] = {}
+    for page in pages:
+        pages_by_dir.setdefault(page.source_path.parent.as_posix(), []).append(page)
+    return [
+        (asset, _destination_for(asset, _find_associated_page(asset, pages_by_dir)))
+        for asset in assets
+    ]
 
 
 def drop_draft_only_assets(
@@ -147,30 +162,27 @@ def _find_associated_page(
     happen to share: a shared directory with no assets is legal, so nothing
     should be checked until an asset needs an association.
 
-    A listing intro counts as one more user of the directory but is not a page: an
-    asset that only the intro can use has no page, and its source path is already
-    beside the listing.
+    The listing owns a file beside its intro, whatever posts share the directory: the
+    asset has no page, and its source path is already at the listing's URL.
 
     :raises AssetCollisionError: When ``asset``'s directory holds more than
-        one page, or a page and a listing intro.
+        one page and no listing intro.
     """
+    if asset.associated_page_source is not None:
+        return None
     asset_dir = asset.source_path.parent.as_posix()
     directory_pages = pages_by_dir.get(asset_dir, [])
     users = [str(page.source_path) for page in directory_pages]
-    if asset.associated_page_source is not None:
-        users.insert(0, str(asset.associated_page_source))
     if len(users) > 1:
         raise AssetCollisionError(asset_dir, users)
     return directory_pages[0] if directory_pages else None
 
 
-def _destination_for(
-    asset: ColocatedAsset, associated_page: Page | None, output_dir: Path
-) -> Path:
+def _destination_for(asset: ColocatedAsset, associated_page: Page | None) -> Path:
     """Compute the asset's output path, following the page URL when available."""
     if associated_page is None:
-        return output_dir / asset.source_path
+        return asset.source_path
     url = associated_page.output_url.strip("/")
     if url:
-        return output_dir / url / asset.source_path.name
-    return output_dir / asset.source_path.name
+        return Path(url) / asset.source_path.name
+    return Path(asset.source_path.name)

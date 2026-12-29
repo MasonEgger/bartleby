@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -153,6 +154,16 @@ def test_list_content_returns_curated_fields() -> None:
     assert new["type"] == "blog"
     assert new["url"] == "/blog/2026/05/01/new/"
     assert new["draft"] is False
+
+
+def test_list_content_reports_the_slugged_url_on_the_path_based_default() -> None:
+    """A ``slug`` on a page with no content type moves the URL ``content list`` reports."""
+    page = replace(
+        _page(rel="docs/setup.md", title="Setup", date=None, content_type=None),
+        slug_override="install",
+    )
+    result = list_content([page], _config())
+    assert result.content[0]["url"] == "/docs/install/"
 
 
 def test_list_content_excludes_drafts_by_default() -> None:

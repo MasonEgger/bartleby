@@ -1600,13 +1600,55 @@ def test_collision_hint_offers_slug_only_where_a_slug_moves_the_page(tmp_path: P
     assert (tmp_path / "site" / "blog" / "rome" / "index.html").is_file()
 
 
+def test_file_beside_a_listing_intro_and_a_post_is_served_at_the_listing(
+    tmp_path: Path,
+) -> None:
+    """The intro's directory holds a post too, and the build still copies the file."""
+    files = {
+        "bartleby.yml": "site: {title: T, url: https://example.com}\n"
+        "content_types: {blog: {path: blog}}\n",
+        "content/blog/index.md": "Welcome to the blog.\n",
+        "content/blog/welcome.md": "---\ntitle: Welcome\n---\nHello.\n",
+    }
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    (tmp_path / "content" / "blog" / "pic.png").write_bytes(b"png")
+    build(tmp_path / "bartleby.yml")
+    assert (tmp_path / "site" / "blog" / "pic.png").read_bytes() == b"png"
+
+
+def test_slug_moves_a_page_on_the_path_based_default(tmp_path: Path) -> None:
+    """A page outside every content type is written at its slugged URL and not at its file's."""
+    config_path = _colliding_site(
+        tmp_path, {"content/docs/setup.md": "---\nslug: install\n---\nSetup.\n"}
+    )
+    build(config_path)
+    assert (tmp_path / "site" / "docs" / "install" / "index.html").is_file()
+    assert not (tmp_path / "site" / "docs" / "setup").exists()
+
+
+def test_two_pages_with_one_slug_in_a_directory_collide(tmp_path: Path) -> None:
+    """The collision hint offers ``slug``, since a slug moves a page on the path-based default."""
+    slugged = "---\nslug: install\n---\nText.\n"
+    config_path = _colliding_site(
+        tmp_path, {"content/docs/a.md": slugged, "content/docs/b.md": slugged}
+    )
+    assert _collision_lines(config_path) == [
+        "docs/a.md: docs/a.md and docs/b.md have the same output URL, /docs/install/ "
+        "(fix: set a different `slug` or `url` in the front matter of one of them)"
+    ]
+
+
 @pytest.mark.parametrize(
     ("files", "expected"),
     [
         (
             {"content/tags/index.md": "My tags.\n"},
             "tags/index.md: tags/index.md and the generated taxonomy page 'Tags' have the same "
-            "output URL, /tags/ (fix: set a different `url` in the front matter of tags/index.md)",
+            "output URL, /tags/ (fix: set a different `slug` or `url` in the front matter of "
+            "tags/index.md)",
         ),
         (
             {"content/a.md": "---\nurl: /blog/\n---\n"},
@@ -1756,3 +1798,122 @@ def test_slug_format_that_climbs_out_of_its_taxonomy_is_a_collision(tmp_path: Pa
     (line,) = _collision_lines(_colliding_site(project, files))
     assert line.endswith("(fix: remove the `..` from `taxonomies.tags.slug_format`)")
     assert not list(tmp_path.rglob("escaped"))
+
+
+_FEED_SITE = _COLLISION_SITE.replace("taxonomies: [tags]}", "taxonomies: [tags], feeds: [rss]}")
+
+
+def _shared_path_warnings(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    files: dict[str, str],
+    *,
+    strict: bool = False,
+) -> list[str]:
+    """Build a site with an about page plus ``files``; return the shared path warnings."""
+    config_path = _colliding_site(
+        tmp_path, {"bartleby.yml": _FEED_SITE, "content/about.md": "About.\n", **files}
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(config_path, strict=strict)
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if "are both written" in record.getMessage()
+    ]
+
+
+def _static_wins(label: str, other: str, target: str) -> str:
+    return (
+        f"{label} and {other} are both written to {target}; {label} wins "
+        f"(fix: move {label} to a path the build does not write, or delete it)"
+    )
+
+
+def _generated_wins(label: str, target: str) -> str:
+    return (
+        f"{label} and the generated {target} are both written to {target}; the generated "
+        f"{target} wins (fix: move {label} to a path the build does not write, or delete it)"
+    )
+
+
+def test_static_file_on_a_page_path_warns_and_wins(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    warnings = _shared_path_warnings(
+        tmp_path, caplog, {"static/about/index.html": "<p>static about</p>"}
+    )
+    assert warnings == [_static_wins("static/about/index.html", "about.md", "about/index.html")]
+    written = (tmp_path / "site" / "about" / "index.html").read_text(encoding="utf-8")
+    assert written == "<p>static about</p>"
+
+
+def test_colocated_file_on_a_page_path_warns_and_wins(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A co-located ``index.html`` lands on its page's own file."""
+    warnings = _shared_path_warnings(
+        tmp_path,
+        caplog,
+        {"content/guide/index.md": "Guide.\n", "content/guide/index.html": "<p>raw</p>"},
+    )
+    assert warnings == [
+        _static_wins("content/guide/index.html", "guide/index.md", "guide/index.html")
+    ]
+    assert (tmp_path / "site" / "guide" / "index.html").read_text(encoding="utf-8") == "<p>raw</p>"
+
+
+def test_static_404_warns_and_wins(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    warnings = _shared_path_warnings(tmp_path, caplog, {"static/404.html": "<p>lost</p>"})
+    assert warnings == [_static_wins("static/404.html", "the 404 page", "404.html")]
+    assert (tmp_path / "site" / "404.html").read_text(encoding="utf-8") == "<p>lost</p>"
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "sitemap.xml",
+        "llms.txt",
+        "feed.xml",
+        "schema.json",
+        "search/search_index.json",
+        "about/index.md",
+    ],
+)
+def test_static_file_on_a_generated_path_warns_and_loses(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, target: str
+) -> None:
+    warnings = _shared_path_warnings(tmp_path, caplog, {f"static/{target}": "static text"})
+    assert warnings == [_generated_wins(f"static/{target}", target)]
+    assert (tmp_path / "site" / target).read_text(encoding="utf-8") != "static text"
+
+
+def test_static_llms_txt_is_quiet_when_the_build_writes_none(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    site = _FEED_SITE + "ai: {llms_txt: false}\n"
+    config_path = _colliding_site(
+        tmp_path, {"bartleby.yml": site, "static/llms.txt": "mine", "content/about.md": "A.\n"}
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(config_path)
+    assert "are both written" not in caplog.text
+    assert (tmp_path / "site" / "llms.txt").read_text(encoding="utf-8") == "mine"
+
+
+@pytest.mark.parametrize("name", ["robots.txt", "files/report.pdf"])
+def test_static_file_nothing_else_writes_is_quiet(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, name: str
+) -> None:
+    """``static/robots.txt`` is the documented override, and a free path clashes with nothing."""
+    assert _shared_path_warnings(tmp_path, caplog, {f"static/{name}": "mine"}) == []
+    assert (tmp_path / "site" / name).read_text(encoding="utf-8") == "mine"
+
+
+def test_shared_path_warning_does_not_fail_a_strict_build(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    warnings = _shared_path_warnings(
+        tmp_path, caplog, {"static/sitemap.xml": "static"}, strict=True
+    )
+    assert len(warnings) == 1

@@ -611,6 +611,23 @@ def test_build_output_json_is_valid_and_parseable(
     assert isinstance(payload["warnings"], list)
 
 
+def test_build_json_carries_the_shared_path_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A static file on the sitemap's path is a warning in the ``build`` JSON."""
+    _scaffold_and_enter(tmp_path, monkeypatch)
+    (tmp_path / "mysite" / "static").mkdir(exist_ok=True)
+    (tmp_path / "mysite" / "static" / "sitemap.xml").write_text("mine", encoding="utf-8")
+    main(["--output", "json", "build"])
+    payload = _last_json(capsys.readouterr().out)
+    assert payload["status"] == "success"
+    assert {
+        "message": "static/sitemap.xml and the generated sitemap.xml are both written to "
+        "sitemap.xml; the generated sitemap.xml wins (fix: move static/sitemap.xml to a path "
+        "the build does not write, or delete it)"
+    } in payload["warnings"]
+
+
 def test_validate_output_json_is_valid_and_parseable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -68,6 +68,7 @@ Relative `.md` links in that intro resolve against the `content/{type}/` directo
 The file is only the intro and never a page of its own.
 A Markdown link to it, such as `[Blog](blog/index.md)`, opens the listing, and in `nav` the listing's target is `blog/`.
 The listing is in the sitemap once, and the intro is not in search, `llms.txt`, or the Markdown variants.
+A file beside the intro, such as `content/blog/cover.png`, belongs to the listing and is served at the listing's URL, `/blog/cover.png`, even when posts share the directory.
 When the content type is disabled, or no content type has that name, `content/{type}/index.md` is an ordinary static page.
 
 Each row in the list shows the page's title, its date when it has one, and its excerpt when the content type sets `excerpt_separator`.
@@ -101,6 +102,15 @@ The diagram lands in the same directory as the page, so `![](diagram.png)` keeps
 A page with files of its own is a page bundle: a directory that holds `index.md` and the files it uses.
 The bundle's slug is its directory name, so `content/blog/posts/my-trip/index.md` with `url_base: blog` lands at `/blog/my-trip/`, next to its images.
 See [URL generation](urls.md) for the relocation details.
+
+## Static Files
+
+Files under `static/` are copied to the output as they are, so `static/files/report.pdf` is served at `/files/report.pdf`.
+When a static file or a co-located file shares a path with a page or a file the build generates, the build logs one warning that names both and says which one won.
+The copied file wins over a page and over `404.html`.
+A generated file, such as `sitemap.xml`, `llms.txt`, a feed, or a Markdown variant, wins over the copied file.
+`static/robots.txt` is the documented way to replace the generated `robots.txt`, and it logs no warning.
+[Error messages](../reference/pages/errors.md#build-warnings) holds the warning's text.
 
 ## File Exclusion
 

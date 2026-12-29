@@ -4,9 +4,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 1: Pages and URLs
 
-- [ ] Step 1: `slug` replaces the last path segment on the path-based default
-- [ ] Step 2: A listing owns the files beside its intro
-- [ ] Step 3: A static file and a built file on one path log a warning
+- [x] Step 1: `slug` replaces the last path segment on the path-based default
+- [x] Step 2: A listing owns the files beside its intro
+- [x] Step 3: A static file and a built file on one path log a warning
 
 ## Section 2: Hidden and Draft
 

@@ -202,7 +202,7 @@ STANDARD_FRONT_MATTER_FIELDS: dict[str, str] = {
     "url": "replaces the generated URL with a custom path",
     "url_base": "replaces only the URL base prefix; url_format still applies",
     "authors": "author ids from the authors list",
-    "slug": "overrides the slug that {slug} placeholders in url_format use",
+    "slug": "the last segment of the page's URL; also fills {slug} in url_format",
 }
 
 

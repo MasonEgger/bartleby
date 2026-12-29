@@ -72,6 +72,8 @@ Incremental rebuilds are a non-goal, and the flag always ran a full rebuild.
 
 ### Added
 
+A file from `static/` or a co-located file that lands on the same output path as a page or a generated file logs one warning that names both and says which one won; the winner is unchanged, and `static/robots.txt` still replaces the generated `robots.txt` with no warning.
+
 Bundled assets load per page: the build reads each page's rendered HTML and ships a script or stylesheet only where the page uses it.
 Math pages get the vendored KaTeX, and a page with a data table gets the vendored tablesort (both MIT, no CDN); a page with neither fetches neither.
 A data table is now sortable by clicking a column header or pressing Enter or Space on it, with the sort direction shown by a glyph and `aria-sort`; a numbered code block's layout table is left alone.
@@ -229,6 +231,9 @@ URLs and output that move:
 
 - A page bundle's `index.md` takes its directory name as the slug under `url_base` or `url_format`, so `blog/posts/my-trip/index.md` lands at `/blog/my-trip/`.
   Before, its slug was `index`, and every bundle in a content type landed on the same URL.
+- A front matter `slug` moves a page whose type has neither `url_base` nor `url_format`, and a page in no content type: it replaces the last path segment, so `docs/setup.md` with `slug: install` is at `/docs/install/` instead of `/docs/setup/`.
+  On an `index.md` it replaces the directory name.
+  Before, the `slug` was ignored there.
 - `content/<name>/index.md` for an enabled content type `<name>` is only the intro of the listing at `/<name>/`.
   Before, it was also built as a static page there, so the URL was in the sitemap twice and in search, `llms.txt`, and the Markdown variants.
   A Markdown link to the file still opens the listing; a `nav` entry for `<name>/index.md` is left out with a warning that says to write `<name>/`.
@@ -427,6 +432,8 @@ Before, neither type-checked the tests, and the release build could start before
 
 #### Other Fixes
 
+- A file beside a listing intro, such as `content/blog/cover.png` next to `content/blog/index.md`, belongs to the listing and is copied to `/blog/cover.png`.
+  Before, a post in the same directory made the build fail with a shared asset directory error.
 - The back-to-top link renders inside `main`, so it sits in a landmark.
   Before, it sat between `main` and the footer, and an accessibility audit of a scrolled page reported it as content outside every landmark.
 - A global flag given before the subcommand name is honored: `bartleby --output json validate` prints JSON, `bartleby --quiet build` prints nothing, and `bartleby --config PATH build` reads that file.

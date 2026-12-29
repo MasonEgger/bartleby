@@ -85,6 +85,19 @@ The `build` command collects every page error before it stops, so one run lists 
 Text mode prints one line per error.
 With `--output json`, the one object holds the first error under `error` and `file`, and every error under `errors`, a list of objects with `file` and `message`.
 
+## Build Warnings
+
+A file from `static/` or a co-located file that lands on a path the build also writes logs one warning that names both and says which one won:
+
+```text
+WARNING: static/sitemap.xml and the generated sitemap.xml are both written to sitemap.xml; the generated sitemap.xml wins (fix: move static/sitemap.xml to a path the build does not write, or delete it)
+```
+
+The copied file wins over a page and `404.html`, and a generated file (the sitemap, a feed, the search index, a Markdown variant, `llms.txt`, `llms-full.txt`, or an agent file) wins over the copied file.
+Move the file to a free path, or delete the one you do not want.
+`static/robots.txt` replaces the generated `robots.txt` and logs nothing.
+The warning never fails a build, `--strict` included.
+
 ## Render Warnings From markwright
 
 markwright reports a directive it cannot apply, and Bartleby prints each report as one warning in the same shape.

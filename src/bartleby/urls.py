@@ -168,12 +168,18 @@ placeholder's colon, which only ``date`` reads.
 
 
 def _path_to_url(page: Page) -> str:
-    """Convert ``content/foo/bar.md`` into ``/foo/bar/`` (or ``/foo/`` for ``index.md``)."""
+    """Convert ``content/foo/bar.md`` into ``/foo/bar/`` (or ``/foo/`` for ``index.md``).
+
+    A front matter ``slug`` replaces the last segment: the file's name, the directory name for
+    an ``index.md``, and for the root ``index.md`` it is the whole path.
+    """
     parts = list(page.source_path.parts)
     if parts[-1] == "index.md":
         parts = parts[:-1]
     else:
         parts[-1] = page.source_path.stem
+    if page.slug_override:
+        parts[-1:] = [slugify(page.slug_override)]
     return "/" + "/".join(parts) if parts else "/"
 
 

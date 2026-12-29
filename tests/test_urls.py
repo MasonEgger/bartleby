@@ -211,6 +211,54 @@ def test_slug_from_front_matter() -> None:
     assert generate_url(page, ctype) == "/custom-slug/"
 
 
+def test_slug_replaces_the_last_segment_with_no_content_type() -> None:
+    """On the path-based default, ``slug`` replaces the file's own name."""
+    page = _page(source="docs/setup.md", slug_override="install")
+    assert generate_url(page, None) == "/docs/install/"
+
+
+def test_slug_replaces_the_last_segment_in_a_type_with_no_url_keys() -> None:
+    """A content type with neither ``url_base`` nor ``url_format`` uses the same rule."""
+    page = _page(source="docs/setup.md", slug_override="install", content_type_name="docs")
+    assert generate_url(page, _content_type(name="docs", path="docs")) == "/docs/install/"
+
+
+def test_slug_on_an_index_replaces_the_directory_name() -> None:
+    """An ``index.md`` slug renames its directory; the pages beside it keep their URLs."""
+    index = _page(source="docs/index.md", slug_override="manual")
+    sibling = _page(source="docs/setup.md")
+    assert generate_url(index, None) == "/manual/"
+    assert generate_url(sibling, None) == "/docs/setup/"
+
+
+def test_slug_on_a_nested_index_keeps_the_parent_directories() -> None:
+    page = _page(source="guides/api/index.md", slug_override="reference")
+    assert generate_url(page, None) == "/guides/reference/"
+
+
+def test_slug_on_the_root_index() -> None:
+    page = _page(source="index.md", slug_override="home")
+    assert generate_url(page, None) == "/home/"
+
+
+def test_path_based_slug_passes_through_slugify() -> None:
+    page = _page(source="docs/setup.md", slug_override="Tools & Tips")
+    assert generate_url(page, None) == "/docs/tools-and-tips/"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [("docs/setup.md", "/docs/setup/"), ("docs/index.md", "/docs/"), ("index.md", "/")],
+)
+def test_path_based_url_without_a_slug_is_unchanged(source: str, expected: str) -> None:
+    assert generate_url(_page(source=source), None) == expected
+
+
+def test_url_wins_over_slug_on_the_path_based_default() -> None:
+    page = _page(source="docs/setup.md", slug_override="install", url_override="elsewhere")
+    assert generate_url(page, None) == "/elsewhere/"
+
+
 def test_categories_placeholder() -> None:
     """``{categories}`` substitutes the first category slug from taxonomy_values."""
     page = _page(

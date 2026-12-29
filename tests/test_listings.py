@@ -12,7 +12,7 @@ from pathlib import Path
 import jinja2
 import pytest
 
-from bartleby.build import BuildError, build, render_content
+from bartleby.build import build, render_content
 from bartleby.config import (
     AIConfig,
     BartlebyConfig,
@@ -345,8 +345,8 @@ def test_file_beside_the_intro_lands_beside_the_listing(tmp_path: Path, path: st
     assert (tmp_path / "site" / "blog" / "hero.svg").is_file()
 
 
-def test_file_shared_by_the_intro_and_a_post_is_an_error(tmp_path: Path) -> None:
-    """One directory cannot give its image to both the listing and a post."""
+def test_file_beside_the_intro_and_a_post_belongs_to_the_listing(tmp_path: Path) -> None:
+    """A post beside the intro does not share the image: the listing owns it."""
     config_path = _site(
         tmp_path,
         {
@@ -355,9 +355,8 @@ def test_file_shared_by_the_intro_and_a_post_is_an_error(tmp_path: Path) -> None
             "content/blog/first.md": "First.\n",
         },
     )
-    with pytest.raises(BuildError) as exc:
-        build(config_path)
-    assert [error.file_path for error in exc.value.errors] == ["blog/index.md", "blog/first.md"]
+    build(config_path)
+    assert (tmp_path / "site" / "blog" / "hero.svg").read_text(encoding="utf-8") == "<svg/>"
 
 
 def test_intro_problems_are_still_reported(

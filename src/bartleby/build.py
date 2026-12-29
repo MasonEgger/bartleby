@@ -29,6 +29,7 @@ from bartleby.agent_surface import (
 )
 from bartleby.assets import (
     AssetCollisionError,
+    colocated_destinations,
     copy_colocated_assets,
     copy_static_files,
     copy_theme_static,
@@ -40,7 +41,7 @@ from bartleby.content import ContentError, discover_content, front_matter_lines
 from bartleby.content_query import select_published
 from bartleby.crossrefs import resolve_all_crossrefs
 from bartleby.errors import format_error
-from bartleby.feeds import generate_feeds
+from bartleby.feeds import generate_feeds, writes_aggregate_feed
 from bartleby.icons import enabled_packs, tree_shake_icons
 from bartleby.listings import (
     LISTING_KIND_KEY,
@@ -682,27 +683,51 @@ def find_url_collisions(
     return errors + _pages_inside_written_files(pages, set(pages_by_file), config, config_name)
 
 
-#: Files the build writes beside the pages, other than the two agent files in
-#: ``_AGENT_FILES``.
-_GENERATED_FILES = tuple(
-    Path(name)
-    for name in (
-        "404.html",
-        "atom.xml",
-        "feed.xml",
-        "llms-full.txt",
-        "llms.txt",
-        "robots.txt",
-        "search/search_index.json",
-        "sitemap.xml",
-        "sitemap.xml.gz",
-    )
-)
+#: The file each feed format is written to, at the root or under a content type's name.
+_FEED_FILES = {"rss": Path("feed.xml"), "atom": Path("atom.xml")}
+
+_NOT_FOUND_FILE = Path("404.html")
+_ROBOTS_FILE = Path("robots.txt")
+
 
 #: The agent files. A published page at one of their URLs is the :class:`AgentSurfaceError`
 #: :mod:`bartleby.agent_surface` raises, so here only a draft at one, or a page below one, is
 #: reported.
 _AGENT_FILES = frozenset({Path(SCHEMA_JSON_PATH), Path(CONTENT_INDEX_PATH)})
+
+
+def _generated_files(config: BartlebyConfig, variant_pages: list[Page]) -> set[Path]:
+    """The files the build writes beside the pages, each only when the config turns it on.
+
+    That is ``404.html``, ``robots.txt``, the search index, the sitemap files, the site and
+    per-type feeds, the Markdown variants, ``llms.txt``, ``llms-full.txt``, and the agent files.
+
+    :param config: The parsed Bartleby config.
+    :param variant_pages: The pages whose Markdown variants the build writes.
+    :returns: Each file's path relative to the output directory.
+    """
+    generated = {
+        _NOT_FOUND_FILE,
+        _ROBOTS_FILE,
+        Path("search/search_index.json"),
+        Path("sitemap.xml"),
+        Path("sitemap.xml.gz"),
+    }
+    for content_type_name, content_type in config.enabled_content_types().items():
+        generated |= {Path(content_type_name) / _FEED_FILES[name] for name in content_type.feeds}
+    if writes_aggregate_feed(config):
+        generated |= {_FEED_FILES[name] for name in config.site.feed.formats}
+    if config.ai.markdown_variants:
+        generated |= {
+            Path(markdown_variant_url(page.output_url).lstrip("/")) for page in variant_pages
+        }
+    if config.ai.llms_txt:
+        generated.add(Path("llms.txt"))
+    if config.ai.llms_full_txt:
+        generated.add(Path("llms-full.txt"))
+    if config.ai.agent_surface:
+        generated |= _AGENT_FILES
+    return generated
 
 
 def _pages_inside_written_files(
@@ -715,11 +740,8 @@ def _pages_inside_written_files(
     :param config: The parsed Bartleby config, which names the feed and variant files.
     :param config_name: The config file's name, the file of an error on a generated page.
     """
-    written = page_files | set(_GENERATED_FILES)
-    for content_type_name in config.enabled_content_types():
-        written |= {Path(content_type_name, "feed.xml"), Path(content_type_name, "atom.xml")}
-    if config.ai.markdown_variants:
-        written |= {Path(markdown_variant_url(page.output_url).lstrip("/")) for page in pages}
+    # A page at an agent file is reported below, or by the AgentSurfaceError.
+    written = page_files | (_generated_files(config, pages) - _AGENT_FILES)
     errors: list[PageError] = []
     for page in pages:
         page_file = _page_file(page.output_url)
@@ -1220,13 +1242,8 @@ def _emit_outputs(state: _BuildState, rendered_html: list[str]) -> None:
     output_dir = state.output_dir
     project_dir = state.project_dir
 
-    static_file_count = copy_theme_static(state.theme.static_dirs(), output_dir)
-    static_file_count += copy_static_files(project_dir / "static", output_dir)
-    _apply_compiled_theme_css(project_dir, output_dir, state.theme)
     try:
-        static_file_count += copy_colocated_assets(
-            state.assets, state.pages, state.content_dir, output_dir
-        )
+        colocated = colocated_destinations(state.assets, state.pages)
     except AssetCollisionError as exc:
         raise BuildError(
             [
@@ -1241,6 +1258,13 @@ def _emit_outputs(state: _BuildState, rendered_html: list[str]) -> None:
                 for page_path in exc.page_paths
             ]
         ) from exc
+    _warn_on_shared_output_paths(state, colocated)
+    static_file_count = copy_theme_static(state.theme.static_dirs(), output_dir)
+    static_file_count += copy_static_files(project_dir / "static", output_dir)
+    _apply_compiled_theme_css(project_dir, output_dir, state.theme)
+    static_file_count += copy_colocated_assets(
+        state.assets, state.pages, state.content_dir, output_dir
+    )
     tree_shake_icons(
         rendered_html + _template_sources(project_dir, state.theme),
         enabled_packs(config.theme.icon_packs),
@@ -1269,6 +1293,43 @@ def _emit_outputs(state: _BuildState, rendered_html: list[str]) -> None:
         config.site, config.ai, output_dir, static_override_exists=static_robots_exists
     )
     state.static_file_count = static_file_count
+
+
+def _warn_on_shared_output_paths(
+    state: _BuildState, colocated: list[tuple[ColocatedAsset, Path]]
+) -> None:
+    """Log one warning for each copied file that lands on a path the build also writes.
+
+    A file from ``static/`` or a co-located file is copied over the pages and ``404.html``,
+    so it wins there, and the generated files are written after the copies, so they win over
+    it. ``static/robots.txt`` is the documented override and is never reported.
+
+    :param state: The build state, with every page and its URL.
+    :param colocated: Each co-located asset with the path it is copied to.
+    """
+    static_dir = state.project_dir / "static"
+    copies = [
+        (f"static/{source.relative_to(static_dir).as_posix()}", source.relative_to(static_dir))
+        for source in sorted(static_dir.rglob("*"))
+        if source.is_file()
+    ]
+    copies += [(f"content/{asset.source_path.as_posix()}", target) for asset, target in colocated]
+    pages_by_file = {_page_file(page.output_url): page for page in state.all_pages}
+    generated = _generated_files(state.config, state.published) - {_ROBOTS_FILE, _NOT_FOUND_FILE}
+    for label, target in copies:
+        if target in pages_by_file or target == _NOT_FOUND_FILE:
+            page = pages_by_file.get(target)
+            other = _page_label(page) if page is not None else "the 404 page"
+            message = f"{label} and {other} are both written to {target.as_posix()}; {label} wins"
+        elif target in generated:
+            message = (
+                f"{label} and the generated {target.as_posix()} are both written to "
+                f"{target.as_posix()}; the generated {target.as_posix()} wins"
+            )
+        else:
+            continue
+        hint = f"move {label} to a path the build does not write, or delete it"
+        _LOGGER.warning("%s", format_error(message, hint=hint))
 
 
 def _finish_build(

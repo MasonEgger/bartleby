@@ -61,6 +61,18 @@ With `url_format`, the formatted template follows the base:
 
 Front matter can override URL behavior for a single page.
 The `url`, `url_base`, and `slug` fields each change a different part of the result.
+`url` replaces the whole URL and wins over the other two.
+`url_base` replaces the content type's prefix.
+`slug` works on every page.
+Under `url_base` or `url_format` it is the `{slug}` the URL is built from.
+Without either, it replaces the last path segment, and for an `index.md` the directory name; the other pages in that directory keep their URLs:
+
+| Source | Front matter | Output URL |
+|--------|--------------|------------|
+| `docs/setup.md` | `slug: install` | `/docs/install/` |
+| `docs/index.md` | `slug: manual` | `/manual/` |
+| `index.md` | `slug: home` | `/home/` |
+
 The [front matter fields reference](../reference/pages/front-matter-fields.md) describes them.
 A `.` or `..` in a URL resolves as it does in a browser, so `/x/../about/` is `/about/`, and no page is written outside the output directory.
 

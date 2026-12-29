@@ -38,7 +38,7 @@ from bartleby.assets import (
 from bartleby.authors import AuthorError, load_authors
 from bartleby.config import ConfigError, load_config, markwright_config
 from bartleby.content import ContentError, discover_content, front_matter_lines
-from bartleby.content_query import select_published
+from bartleby.content_query import drop_hidden, select_listed, select_published
 from bartleby.crossrefs import resolve_all_crossrefs
 from bartleby.errors import format_error
 from bartleby.feeds import generate_feeds, writes_aggregate_feed
@@ -856,7 +856,8 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     if page_errors:
         raise BuildError(page_errors)
 
-    state.taxonomy_data = build_taxonomies(pages, config)
+    # A hidden page adds no term, so a term only hidden pages carry gets no page.
+    state.taxonomy_data = build_taxonomies(drop_hidden(pages), config)
     taxonomy_pages = generate_taxonomy_pages(state.taxonomy_data, config)
     # Built before the listing intros are read so they render through the same renderer
     # instance the page render loop uses below.
@@ -895,7 +896,7 @@ def _check_url_collisions(state: _BuildState, listing_pages: list[Page]) -> None
     collisions = find_url_collisions(state.all_pages, config, config_name)
     if collisions and state.draft_sources:
         built = [page for page in state.pages if page.source_path not in state.draft_sources]
-        built_terms = generate_taxonomy_pages(build_taxonomies(built, config), config)
+        built_terms = generate_taxonomy_pages(build_taxonomies(drop_hidden(built), config), config)
         state.draft_collisions = collisions
         collisions = find_url_collisions(built + built_terms + listing_pages, config, config_name)
     if collisions:
@@ -1284,8 +1285,12 @@ def _emit_outputs(state: _BuildState, rendered_html: list[str]) -> None:
         (output_dir / "llms-full.txt").write_text(
             generate_llms_full_txt(state.published, config), encoding="utf-8"
         )
-    # The sitemap lists every rendered page: the published content plus the generated ones.
-    write_sitemap(state.published + state.all_pages[len(state.pages) :], config.site, output_dir)
+    # The sitemap lists the listed content plus the generated pages.
+    write_sitemap(
+        select_listed(state.published) + state.all_pages[len(state.pages) :],
+        config.site,
+        output_dir,
+    )
     if config.ai.agent_surface:
         write_agent_surface(state.published, config, state.authors, state.theme, output_dir)
     static_robots_exists = (project_dir / "static" / "robots.txt").exists()

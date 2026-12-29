@@ -606,3 +606,33 @@ def test_float_and_mapping_custom_fields_keep_their_json_types(
     assert list(links) == ["docs", "repo", "sizes", "when"]
     assert links["when"] == "2026-01-02"
     assert list(links["sizes"].items()) == [("a", 0.5), ("b", "nan")]
+
+
+def test_content_index_and_schema_leave_out_a_hidden_page() -> None:
+    """A hidden page adds no ``content-index.json`` entry and no ``schema.json`` term."""
+    hidden = _page(name="hidden", title="Hidden", output_url="blog/posts/hidden/")
+    hidden.hidden = True
+    hidden.taxonomy_values = {"tags": ["secret"]}
+    pages = [*_pages(), hidden]
+    entries = build_content_index(pages, _config())["content"]
+    assert isinstance(entries, list)
+    assert [entry["title"] for entry in entries] == ["First Post"]
+    schema = build_schema_json(pages, _config(), _authors(), _theme())
+    assert "secret" not in json.dumps(schema)
+
+
+def test_agent_files_are_identical_across_two_builds_with_a_hidden_page(
+    project: Path, tmp_path: Path
+) -> None:
+    """A hidden page leaves the four agent files byte-identical across builds."""
+    (project / "content" / "blog" / "posts" / "secret.md").write_text(
+        "---\ntitle: Secret\nhidden: true\ntags: [secret]\n---\nSecret body.\n", encoding="utf-8"
+    )
+    second = tmp_path / "second"
+    shutil.copytree(project, second)
+    build(project / "bartleby.yml")
+    build(second / "bartleby.yml")
+    for name in _AGENT_FILES:
+        first_bytes = (project / "site" / name).read_bytes()
+        assert first_bytes == (second / "site" / name).read_bytes(), name
+        assert b"Secret" not in first_bytes, name

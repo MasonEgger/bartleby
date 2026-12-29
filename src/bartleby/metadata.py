@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 _REJECTED_FIELD_TEXT = {
     "date": ("is not a calendar date", "use YYYY-MM-DD"),
     "draft": ("is not a boolean", "use true or false without quotes"),
+    "hidden": ("is not a boolean", "use true or false without quotes"),
 }
 
 

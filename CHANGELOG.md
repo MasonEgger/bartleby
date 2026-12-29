@@ -72,6 +72,10 @@ Incremental rebuilds are a non-goal, and the flag always ran a full rebuild.
 
 ### Added
 
+A page with `hidden: true` in its front matter is built at its URL and left off every list; a `hidden` value that is not a boolean fails validation with the same hint `draft` gives.
+A hidden page keeps its Markdown variant and JSON-LD, and links to it resolve, but it is left off the listings, the taxonomy pages, the feeds, the sitemap, the search index, `llms.txt`, `llms-full.txt`, `content-index.json`, `schema.json` term counts, the generated skills, and `bartleby export`.
+A hidden page is left out of the automatic navigation and of previous and next links, an explicit `nav` entry that names one is left out with a warning, and the `orphaned-page` lint rule never reports one.
+
 A file from `static/` or a co-located file that lands on the same output path as a page or a generated file logs one warning that names both and says which one won; the winner is unchanged, and `static/robots.txt` still replaces the generated `robots.txt` with no warning.
 
 Bundled assets load per page: the build reads each page's rendered HTML and ships a script or stylesheet only where the page uses it.

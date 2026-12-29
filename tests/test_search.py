@@ -142,3 +142,14 @@ def test_index_is_valid_json(tmp_path: Path) -> None:
     write_search_index(index, tmp_path)
     parsed = json.loads((tmp_path / "search" / "search_index.json").read_text())
     assert "docs" in parsed
+
+
+def test_hidden_pages_excluded() -> None:
+    """A hidden page is not in the search index; the page beside it is."""
+    hidden = _page(source="h.md", title="Hidden", html="<p>secret</p>")
+    hidden.hidden = True
+    docs = build_search_index([_page(source="a.md", title="Live"), hidden], _config())["docs"]
+    assert isinstance(docs, list)
+    titles = {doc.get("title") for doc in docs if isinstance(doc, dict)}
+    assert "Live" in titles
+    assert "Hidden" not in titles

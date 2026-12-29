@@ -241,3 +241,30 @@ def test_lint_and_export_print_the_build_diagnostic_warning(
     assert build_lines[0].startswith("tabs.md:8: ")
     assert lint_lines == build_lines
     assert export_lines == build_lines
+
+
+def _orphans_beside_a_hub(*pages: Page) -> list[str]:
+    """Lint ``pages`` with a nav that holds only ``guides/hub.md`` and return the orphans."""
+    hub = _page("guides/hub.md", "/guides/hub/", content_type_name=None)
+    findings = lint_site([hub, *pages], _config(nav=[{"Hub": "guides/hub.md"}]), Path("/content"))
+    return [finding.file for finding in findings if finding.rule == "orphaned-page"]
+
+
+def test_hidden_page_nothing_links_to_is_not_an_orphan() -> None:
+    """A hidden page is off the lists on purpose, so the orphan rule skips it."""
+    hidden = _page("guides/secret.md", "/guides/secret/", content_type_name=None)
+    hidden.hidden = True
+    assert _orphans_beside_a_hub(hidden) == []
+
+
+def test_page_linked_only_from_a_hidden_page_is_reachable() -> None:
+    """A link from a hidden page is a real link, so its target is not an orphan."""
+    hidden = _page(
+        "guides/secret.md",
+        "/guides/secret/",
+        rendered_content='<a href="/guides/deep/">deep</a>',
+        content_type_name=None,
+    )
+    hidden.hidden = True
+    deep = _page("guides/deep.md", "/guides/deep/", content_type_name=None)
+    assert _orphans_beside_a_hub(hidden, deep) == []

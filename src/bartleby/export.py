@@ -1,5 +1,5 @@
-# ABOUTME: Content export: serialise published pages as JSONL, JSON, or CSV.
-# Reuses the published-content selection so export and build agree on what ships.
+# ABOUTME: Content export: serialise listed pages as JSONL, JSON, or CSV.
+# Reuses the listed-content selection so export and content-index.json agree on what ships.
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import io
 import json
 from typing import TYPE_CHECKING
 
-from bartleby.content_query import select_published
+from bartleby.content_query import select_listed
 from bartleby.urls import generate_url
 
 if TYPE_CHECKING:
@@ -33,9 +33,9 @@ def export_content(
     include_content: bool = False,
     include_html: bool = False,
 ) -> str:
-    """Serialise published content in a structured export format.
+    """Serialise listed content (published and not hidden) in a structured export format.
 
-    :param pages: Discovered content pages (drafts are filtered here).
+    :param pages: Discovered content pages (drafts and hidden pages are filtered here).
     :param config: The loaded site configuration (for URL generation).
     :param fmt: ``jsonl`` (default), ``json``, or ``csv``.
     :param content_type: When set, restrict the export to this content type.
@@ -44,7 +44,7 @@ def export_content(
     :returns: The serialised export as a single string.
     :raises ValueError: When ``fmt`` is not a recognised export format.
     """
-    selected = select_published(pages)
+    selected = select_listed(pages)
     if content_type is not None:
         selected = [page for page in selected if page.content_type_name == content_type]
     records = [

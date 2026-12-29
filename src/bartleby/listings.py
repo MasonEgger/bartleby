@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from bartleby.content import ContentError, Page, listing_intro_source, read_page_file
+from bartleby.content_query import select_listed
 from bartleby.markdown_pipeline import SnippetError, render_markdown
 from bartleby.pagination import paginate
 
@@ -96,9 +97,7 @@ def generate_listing_pages(
     """
     listings: list[Page] = []
     pages_by_content_type: dict[str, list[Page]] = {}
-    for page in pages:
-        if page.draft:
-            continue
+    for page in select_listed(pages):
         if page.content_type_name is None:
             continue
         pages_by_content_type.setdefault(page.content_type_name, []).append(page)

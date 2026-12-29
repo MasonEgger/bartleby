@@ -7,7 +7,7 @@ import gzip
 from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
-from bartleby.content_query import select_published
+from bartleby.content_query import select_listed
 from bartleby.urls import absolute_url
 
 if TYPE_CHECKING:
@@ -23,12 +23,12 @@ _SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 def generate_sitemap(pages: list[Page], site: SiteConfig) -> str:
     """Render the sitemap XML for ``pages``.
 
-    :param pages: All pages (drafts are filtered out internally).
+    :param pages: All pages (drafts and hidden pages are filtered out internally).
     :param site: The site config (used for absolute URLs).
     :returns: Sitemap XML as a UTF-8 string with declaration.
     """
     root = ET.Element(f"{{{_SITEMAP_NS}}}urlset")
-    for page in select_published(pages):
+    for page in select_listed(pages):
         url_element = ET.SubElement(root, f"{{{_SITEMAP_NS}}}url")
         ET.SubElement(url_element, f"{{{_SITEMAP_NS}}}loc").text = absolute_url(
             site.url, page.output_url

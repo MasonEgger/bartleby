@@ -98,6 +98,32 @@ def select_published(pages: list[Page]) -> list[Page]:
     return [page for page in pages if not page.draft]
 
 
+def select_listed(pages: list[Page]) -> list[Page]:
+    """Return the pages that go on lists: published and not hidden.
+
+    Listings, feeds, the sitemap, the search index, ``llms.txt``, ``llms-full.txt``,
+    ``schema.json``, ``content-index.json``, ``export``, and the generated skills call it, so a
+    hidden page is built at its URL and left off every one of them.
+
+    :param pages: Discovered content pages.
+    :returns: A new list of the pages that are neither drafts nor hidden, order preserved.
+    """
+    return [page for page in select_published(pages) if not page.hidden]
+
+
+def drop_hidden(pages: list[Page]) -> list[Page]:
+    """Return every page that is not hidden, drafts included.
+
+    Taxonomies, navigation, and the orphan lint rule call it, because they see the pages the
+    build is making, drafts too under ``--include-drafts``, and a hidden page adds nothing to
+    any of them.
+
+    :param pages: Pages of the build being made.
+    :returns: A new list without the hidden pages, order preserved.
+    """
+    return [page for page in pages if not page.hidden]
+
+
 def list_content(
     pages: list[Page],
     config: BartlebyConfig,

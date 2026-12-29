@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 from pathlib import Path
@@ -1917,3 +1918,109 @@ def test_shared_path_warning_does_not_fail_a_strict_build(
         tmp_path, caplog, {"static/sitemap.xml": "static"}, strict=True
     )
     assert len(warnings) == 1
+
+
+_HIDDEN_POST = (
+    "---\n"
+    'title: "Secret Post"\n'
+    "date: 2026-03-05\n"
+    "hidden: true\n"
+    "tags:\n  - secret-tag\n  - python\n"
+    "---\n\nThe hidden body.\n"
+)
+
+
+def _add_hidden_post(project: Path, text: str = _HIDDEN_POST) -> Path:
+    """Write ``blog/posts/secret.md`` into the sample project and return its path."""
+    post = project / "content" / "blog" / "posts" / "secret.md"
+    post.write_text(text, encoding="utf-8")
+    return post
+
+
+def test_build_fails_on_a_hidden_value_that_is_not_a_boolean(project: Path) -> None:
+    """``hidden: maybe`` is a metadata error that names the file and the hint."""
+    _add_hidden_post(project, "---\ntitle: S\nhidden: maybe\n---\n")
+    with pytest.raises(BuildError) as exc:
+        build(project / "bartleby.yml")
+    (error,) = exc.value.errors
+    assert error.file_path == "blog/posts/secret.md"
+    assert error.message == (
+        "hidden: 'maybe' is not a boolean (fix: use true or false without quotes)"
+    )
+
+
+def test_hidden_page_is_written_to_its_url(project: Path) -> None:
+    """A hidden page is built like any published page."""
+    _add_hidden_post(project)
+    build(project / "bartleby.yml")
+    page = project / "site" / "blog" / "posts" / "secret" / "index.html"
+    assert "The hidden body." in page.read_text(encoding="utf-8")
+
+
+def test_hidden_page_keeps_its_json_ld_and_markdown_variant(project: Path) -> None:
+    """A hidden page is published: its HTML carries JSON-LD and its ``.md`` variant is written."""
+    _add_hidden_post(project)
+    build(project / "bartleby.yml")
+    page_dir = project / "site" / "blog" / "posts" / "secret"
+    assert '"headline": "Secret Post"' in (page_dir / "index.html").read_text(encoding="utf-8")
+    assert "The hidden body." in (page_dir / "index.md").read_text(encoding="utf-8")
+
+
+def test_link_to_a_hidden_page_resolves(project: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """A ``.md`` link to a hidden page resolves to its URL, even under ``strict``."""
+    _add_hidden_post(project)
+    post = project / "content" / "blog" / "posts" / "first-post.md"
+    post.write_text(
+        post.read_text(encoding="utf-8") + "\nSee [the secret](secret.md).\n", encoding="utf-8"
+    )
+    with caplog.at_level("WARNING", logger="bartleby"):
+        build(project / "bartleby.yml", strict=True)
+    rendered = (project / "site" / "blog" / "posts" / "first-post" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'href="/blog/posts/secret/"' in rendered
+    assert "secret.md" not in caplog.text
+
+
+def test_page_that_is_both_draft_and_hidden_is_not_built(project: Path) -> None:
+    """The draft rule wins: a draft that is also hidden is not written."""
+    _add_hidden_post(
+        project, _HIDDEN_POST.replace("hidden: true\n", "hidden: true\ndraft: true\n")
+    )
+    build(project / "bartleby.yml")
+    assert not (project / "site" / "blog" / "posts" / "secret").exists()
+
+
+@pytest.mark.parametrize("theme", ["material", DEFAULT_THEME_NAME])
+def test_rendered_nav_holds_no_link_to_a_hidden_page(project: Path, theme: str) -> None:
+    """Automatic navigation in either bundled theme leaves the hidden page out."""
+    replace_top_level_keys(project / "bartleby.yml", f"theme:\n  name: {theme}\n")
+    (project / "content" / "secret.md").write_text(
+        "---\ntitle: Secret Page\nhidden: true\n---\n\nHidden.\n", encoding="utf-8"
+    )
+    build(project / "bartleby.yml")
+    site = project / "site"
+    assert (site / "secret" / "index.html").exists()
+    for page in (site / "index.html", site / "about" / "index.html"):
+        assert 'href="/secret/"' not in page.read_text(encoding="utf-8"), page
+    assert 'href="/about/"' in (site / "index.html").read_text(encoding="utf-8")
+
+
+def test_build_json_carries_the_hidden_nav_target_warning(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An explicit nav entry naming a hidden page is a warning in the ``build`` JSON."""
+    (project / "content" / "secret.md").write_text(
+        "---\ntitle: Secret Page\nhidden: true\n---\n\nHidden.\n", encoding="utf-8"
+    )
+    replace_top_level_keys(
+        project / "bartleby.yml", "nav:\n  - Home: index.md\n  - Secret: secret.md\n"
+    )
+    monkeypatch.chdir(project)
+    main(["--output", "json", "build"])
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert payload["status"] == "success"
+    assert {
+        "message": "nav entry 'Secret' is left out: content/secret.md is hidden; "
+        "remove `hidden` from the page or remove the entry"
+    } in payload["warnings"]

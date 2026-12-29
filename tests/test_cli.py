@@ -2404,8 +2404,12 @@ def _run_failing(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[str, s
             'draft: "true"',
             "draft: 'true' is not a boolean (fix: use true or false without quotes)",
         ),
+        (
+            "hidden: maybe",
+            "hidden: 'maybe' is not a boolean (fix: use true or false without quotes)",
+        ),
     ],
-    ids=["date", "draft"],
+    ids=["date", "draft", "hidden"],
 )
 def test_unusable_front_matter_fails_build_and_validate(
     tmp_path: Path,
@@ -2451,6 +2455,17 @@ def test_commands_that_skip_validation_warn_about_unusable_front_matter(
     main(list(command))
     assert [record.getMessage() for record in caplog.records] == [
         "blog/a.md: date: '12/24/2026' is not a calendar date (fix: use YYYY-MM-DD)"
+    ]
+
+
+def test_content_list_warns_once_about_an_unusable_hidden_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``content list`` names a ``hidden`` value it cannot use, once."""
+    _enter_site(tmp_path, monkeypatch, {"content/blog/a.md": '---\nhidden: "yes"\n---\n'})
+    main(["content", "list"])
+    assert [record.getMessage() for record in caplog.records] == [
+        "blog/a.md: hidden: 'yes' is not a boolean (fix: use true or false without quotes)"
     ]
 
 
@@ -3865,3 +3880,39 @@ def test_draft_that_shares_a_url_fails_validate_and_leaves_render_alone(
         ("E004", "blog/c.md"),
     ]
     assert "a.md and blog/c.md have the same output URL, /same/" in errors[0]["message"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("export", "--include-content"),
+        ("schema", "taxonomies", "--output", "json"),
+        ("generate-skill",),
+    ],
+    ids=["export", "schema-taxonomies", "generate-skill"],
+)
+def test_page_with_an_unreadable_hidden_value_is_never_listed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: tuple[str, ...],
+) -> None:
+    """A ``hidden`` that cannot be read counts as hidden wherever nothing validates it."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "bartleby.yml": "site: {title: T, url: https://example.com}\n"
+            "taxonomies: {tags: {}}\n"
+            "content_types: {blog: {path: blog, taxonomies: [tags]}}\n",
+            "content/blog/shown.md": "---\ntags: [visible]\n---\n\nPublic.\n",
+            "content/blog/odd.md": '---\nhidden: "yes"\ntags: [leak]\n---\n\nleak body\n',
+        },
+    )
+    main(list(command))
+    output = capsys.readouterr().out
+    skills = "".join(
+        path.read_text(encoding="utf-8") for path in (tmp_path / ".claude").rglob("*.md")
+    )
+    assert "visible" in output + skills or "shown.md" in output
+    assert "leak" not in output + skills

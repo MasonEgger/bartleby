@@ -8,6 +8,7 @@ from pathlib import Path
 
 import jinja2
 
+from bartleby.build import build
 from bartleby.config import (
     AIConfig,
     BartlebyConfig,
@@ -415,3 +416,37 @@ def test_schema_reports_a_merged_term_once() -> None:
     config = _config(blog_taxonomies=["tags"])
     (tags,) = derive_taxonomies_schema(_two_spellings(), config).taxonomies
     assert tags["terms"] == [{"term": "Python", "count": 2}, {"term": "C++", "count": 2}]
+
+
+def test_hidden_page_adds_no_term_to_the_taxonomy_schema() -> None:
+    """A term only a hidden page carries is not in use, and the shared term is counted once."""
+    hidden = _page(source="blog/posts/h.md", title="H", tags=["python", "secret"])
+    hidden.hidden = True
+    pages = [_page(source="blog/posts/a.md", title="A", tags=["python"]), hidden]
+    (tags, _categories) = derive_taxonomies_schema(pages, _config()).taxonomies
+    assert tags["terms"] == [{"term": "python", "count": 1}]
+
+
+def test_term_only_a_hidden_page_carries_gets_no_term_page(tmp_path: Path) -> None:
+    """The build passes taxonomies no hidden page, so its own term has no page."""
+    (tmp_path / "bartleby.yml").write_text(
+        "site: {title: T, url: https://example.com}\n"
+        "content_types: {blog: {path: blog/posts, taxonomies: [tags]}}\n"
+        "taxonomies: {tags: {slug_format: '{slug}'}}\n",
+        encoding="utf-8",
+    )
+    posts = tmp_path / "content" / "blog" / "posts"
+    posts.mkdir(parents=True)
+    (tmp_path / "content" / "index.md").write_text("Home.\n", encoding="utf-8")
+    (posts / "a.md").write_text("---\ntitle: A\ntags: [python]\n---\nA.\n", encoding="utf-8")
+    (posts / "h.md").write_text(
+        "---\ntitle: H\nhidden: true\ntags: [python, secret]\n---\nH.\n", encoding="utf-8"
+    )
+    build(tmp_path / "bartleby.yml")
+    assert (tmp_path / "site" / "blog" / "tags" / "python" / "index.html").exists()
+    assert not (tmp_path / "site" / "blog" / "tags" / "secret").exists()
+    assert not (tmp_path / "site" / "tags" / "secret").exists()
+    python_page = (tmp_path / "site" / "tags" / "python" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert "/blog/posts/h/" not in python_page

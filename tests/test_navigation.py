@@ -524,3 +524,74 @@ def test_listing_of_a_type_named_with_a_slash_stays_in_its_section(
         ("Blog", "/docs/blog/"),
         ("setup", "/docs/setup/"),
     ]
+
+
+def _hidden(source: str, title: str, output_url: str) -> Page:
+    page = _page(source, title, output_url)
+    page.hidden = True
+    return page
+
+
+def test_automatic_nav_leaves_out_hidden_pages() -> None:
+    """A hidden page gets no entry, and a directory holding only one gets no section."""
+    pages = [
+        _page("index.md", "Home", "/"),
+        _hidden("secret.md", "Secret", "/secret/"),
+        _page("guide/start.md", "Start", "/guide/start/"),
+        _hidden("guide/wip.md", "WIP", "/guide/wip/"),
+        _hidden("vault/only.md", "Only", "/vault/only/"),
+    ]
+    built = build_navigation(_config(), pages)
+    assert [item.title for item in built.items] == ["Guide", "Home"]
+    assert [child.title for child in built.items[0].children] == ["Start"]
+    assert [page.title for page in built.pages_flat] == ["Start", "Home"]
+
+
+def test_explicit_entry_naming_a_hidden_page_is_left_out_with_one_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The warning names the entry, says the page is hidden, and gives the fix."""
+    _write_content(tmp_path, "index.md", "secret.md")
+    nav: list[dict[str, object]] = [{"Home": "index.md"}, {"Secret": "secret.md"}]
+    pages = [_page("index.md", "Home", "/"), _hidden("secret.md", "Secret", "/secret/")]
+    with caplog.at_level(logging.WARNING, logger="bartleby"):
+        built = build_navigation(_config(nav=nav, config_dir=tmp_path), pages)
+    assert [item.title for item in built.items] == ["Home"]
+    assert [record.getMessage() for record in caplog.records] == [
+        "nav entry 'Secret' is left out: content/secret.md is hidden; "
+        "remove `hidden` from the page or remove the entry"
+    ]
+
+
+def test_directory_target_leaves_out_a_hidden_page(tmp_path: Path) -> None:
+    """A ``dir/`` target expands to the directory's pages that are not hidden."""
+    pages = [
+        _page("guide/start.md", "Start", "/guide/start/"),
+        _hidden("guide/wip.md", "WIP", "/guide/wip/"),
+    ]
+    built = build_navigation(_config(nav=[{"Guide": "guide/"}], config_dir=tmp_path), pages)
+    assert [child.title for child in built.items[0].children] == ["Start"]
+
+
+def test_draft_target_warning_text_is_unchanged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A target with no page in the build keeps the draft-or-excluded warning."""
+    _write_content(tmp_path, "wip.md")
+    with caplog.at_level(logging.WARNING, logger="bartleby"):
+        build_navigation(_config(nav=[{"WIP": "wip.md"}], config_dir=tmp_path), [])
+    assert [record.getMessage() for record in caplog.records] == [
+        "nav entry 'WIP' is left out: content/wip.md is not in this build "
+        "(it is a draft or excluded); publish the page or remove the entry"
+    ]
+
+
+def test_no_page_links_to_a_hidden_page_as_previous_or_next() -> None:
+    """Previous and next follow the nav, so a hidden page is neither and has neither."""
+    hidden = _hidden("b.md", "B", "/b/")
+    pages = [_page("a.md", "A", "/a/"), hidden, _page("c.md", "C", "/c/")]
+    link_pages(build_navigation(_config(), pages))
+    assert pages[0].next is pages[2]
+    assert pages[2].previous is pages[0]
+    assert hidden.previous is None
+    assert hidden.next is None

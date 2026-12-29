@@ -186,3 +186,17 @@ def test_export_filters_by_content_type() -> None:
     records = [json.loads(line) for line in lines]
     assert len(records) == 1
     assert records[0]["title"] == "About"
+
+
+def test_export_leaves_out_a_hidden_page() -> None:
+    """A hidden page is in no export record, as in ``content-index.json``."""
+    hidden = Page(
+        source_path=Path("blog/posts/hidden.md"),
+        abs_source_path=Path("/tmp/site/content/blog/posts/hidden.md"),
+        title="Hidden",
+        date=datetime.date(2026, 5, 1),
+        content_type_name="blog",
+        hidden=True,
+    )
+    records = json.loads(export_content([*_pages(), hidden], _config(), fmt="json"))
+    assert {record["title"] for record in records} == {"First", "Second", "About"}

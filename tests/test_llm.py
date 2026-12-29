@@ -371,3 +371,14 @@ def test_markdown_variants_disabled_emits_no_alternate_link(tmp_path: Path) -> N
     assert not list((project / "site").rglob("index.md"))
     for html_file in _output_html_files(project):
         assert "text/markdown" not in html_file.read_text(encoding="utf-8")
+
+
+def test_llms_files_leave_out_a_hidden_page() -> None:
+    """Neither ``llms.txt`` nor ``llms-full.txt`` holds a hidden page."""
+    hidden = _page(source="blog/posts/h.md", title="Hidden Post", raw="Hidden body.\n")
+    hidden.hidden = True
+    pages = [_page(source="blog/posts/a.md", title="A Post"), hidden]
+    for text in (generate_llms_txt(pages, _config()), generate_llms_full_txt(pages, _config())):
+        assert "A Post" in text
+        assert "Hidden Post" not in text
+        assert "Hidden body." not in text

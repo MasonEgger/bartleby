@@ -19,16 +19,17 @@ See [Front matter](../../concepts/front-matter.md) for how the three groups work
 | `description` | string or null | `None` | Meta description, Open Graph description, and Twitter card text |
 | `date` | date | `None` | Publication date. It drives feeds, taxonomy sort order, and JSON-LD `datePublished`. Write it as `YYYY-MM-DD`; any other value fails validation. |
 | `draft` | bool | `false` | When `true`, `bartleby build` skips the page unless you pass `--include-drafts`. A value that is not a boolean, such as the quoted `"true"`, fails validation. |
+| `hidden` | bool | `false` | When `true`, the page is built at its URL and left off every list. A value that is not a boolean fails validation. |
 | `template` | string or null | `None` | Template to use for this page |
 | `url` | string or null | `None` | Replace the generated URL with a custom path |
 | `url_base` | string or null | `None` | Replace only the URL base prefix. `url_format` still applies. |
 | `slug` | string or null | `None` | Replace the last segment of the page's URL (the directory name for an `index.md`), and fill `{slug}` in `url_format`. |
 | `authors` | list of strings | `[]` | Author keys from `.authors.yml` |
 
-A `date` or `draft` key with no value reads as an absent key.
+A `date`, `draft`, or `hidden` key with no value reads as an absent key.
 
-A command that reads pages without validating them (`content`, `export` without `--include-html`, `schema taxonomies`, and `generate-skill`) prints a warning for a `date` or `draft` it cannot use.
-It then treats the page as having no date, or as a draft, so a page with an unreadable `draft` value is never published.
+A command that reads pages without validating them (`content`, `export` without `--include-html`, `schema taxonomies`, and `generate-skill`) prints a warning for a `date`, `draft`, or `hidden` it cannot use.
+It then treats the page as having no date, as a draft, or as hidden, so a page with an unreadable `draft` value is never published and one with an unreadable `hidden` value is left off every list.
 
 ## Taxonomy Values
 

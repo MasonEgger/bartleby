@@ -7,7 +7,7 @@ import datetime
 from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
-from bartleby.content_query import select_published
+from bartleby.content_query import select_listed
 from bartleby.urls import absolute_url
 
 if TYPE_CHECKING:
@@ -145,14 +145,14 @@ def generate_feeds(pages: list[Page], config: BartlebyConfig, output_dir: Path) 
     The site-wide aggregate lands at the output root as ``feed.xml`` and
     ``atom.xml`` per ``site.feed.formats``, when ``writes_aggregate_feed`` says so.
 
-    Only enabled content types publish feeds, and only published (non-draft)
-    pages become entries. An enabled type whose ``feeds`` is empty (the
+    Only enabled content types publish feeds, and only listed pages (neither
+    drafts nor hidden) become entries. An enabled type whose ``feeds`` is empty (the
     opt-out) writes no files. An enabled type with ``feeds`` set but no
     published pages still writes a valid feed with zero entries, so the
     alternate link in page heads never 404s. ``site.feed.enabled: false``
     suppresses only the combined feed; per-type feeds remain.
     """
-    publishable = [page for page in select_published(pages) if page.content_type_name is not None]
+    publishable = [page for page in select_listed(pages) if page.content_type_name is not None]
     by_type: dict[str, list[Page]] = {}
     for page in publishable:
         assert page.content_type_name is not None

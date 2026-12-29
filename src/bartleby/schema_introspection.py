@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from bartleby.content_query import select_published
+from bartleby.content_query import select_listed
 from bartleby.taxonomies import build_taxonomies
 
 if TYPE_CHECKING:
@@ -176,14 +176,14 @@ def derive_taxonomies_schema(pages: list[Page], config: BartlebyConfig) -> Taxon
     Term collection reuses :func:`bartleby.taxonomies.build_taxonomies` so the
     schema's notion of an in-use term matches what the build itself indexes, and a
     taxonomy no enabled content type opts into is left out, as its pages are.
-    Drafts are filtered here so "in use" means in published use, matching the
-    build's own publication boundary; callers do not need to pre-filter.
+    Drafts and hidden pages are filtered here so "in use" means in listed use, matching
+    the build's own term pages; callers do not need to pre-filter.
 
     :param pages: Discovered content pages, drafts included.
     :param config: The loaded site configuration.
     :returns: A :class:`TaxonomiesSchema` listing taxonomies and their terms.
     """
-    collected = build_taxonomies(select_published(pages), config)
+    collected = build_taxonomies(select_listed(pages), config)
     taxonomies: list[dict[str, object]] = []
     for taxonomy_name, taxonomy_config in config.taxonomies.items():
         data = collected.global_taxonomies.get(taxonomy_name)

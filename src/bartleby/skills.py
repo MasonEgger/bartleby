@@ -17,7 +17,7 @@ The determinism and fidelity contract:
   :mod:`bartleby.schema_introspection`, the source of ``schema.json``.
   The active theme and its feature lists come from
   :func:`bartleby.agent_surface.build_theme_block`, the ``theme`` object of ``schema.json``.
-  Published pages only: drafts contribute no terms and no example paths.
+  Listed pages only: drafts and hidden pages contribute no terms and no example paths.
 * Commands are real. Each ``bartleby`` command in a skill parses against the CLI, with flags
   that exist today, and uses values from the site (a real content type, a real page path)
   instead of stand-ins.
@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING
 
 from bartleby.agent_surface import build_theme_block
 from bartleby.content import STANDARD_FRONT_MATTER_FIELDS
-from bartleby.content_query import select_published
+from bartleby.content_query import select_listed
 from bartleby.linting import RULES
 from bartleby.schema_introspection import (
     derive_authors_schema,
@@ -74,7 +74,7 @@ def generate_skills(
 
     See the module docstring for the determinism and fidelity contract.
 
-    :param pages: Discovered content pages (drafts are filtered out).
+    :param pages: Discovered content pages (drafts and hidden pages are filtered out).
     :param config: The loaded site configuration.
     :param authors: The authors mapping.
     :param theme: The resolved theme chain the build renders with.
@@ -82,7 +82,7 @@ def generate_skills(
     :param style_guide_text: Optional style-guide markdown, included verbatim.
     :returns: The write, review, and ops skills (in that order).
     """
-    published = select_published(pages)
+    published = select_listed(pages)
     shortcode_names = sorted(shortcodes or [])
     return [
         GeneratedSkill(

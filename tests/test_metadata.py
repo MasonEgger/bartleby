@@ -392,9 +392,17 @@ def test_draft_that_is_not_a_boolean_is_a_metadata_error(tmp_path: Path, value: 
     assert errors[0].message.endswith("(fix: use true or false without quotes)")
 
 
+def test_hidden_that_is_not_a_boolean_is_a_metadata_error(tmp_path: Path) -> None:
+    """A quoted ``hidden`` is an error with the text and hint ``draft`` uses."""
+    errors = _front_matter_errors(tmp_path, 'hidden: "true"')
+    assert [(error.field, error.message) for error in errors] == [
+        ("hidden", "hidden: 'true' is not a boolean (fix: use true or false without quotes)")
+    ]
+
+
 @pytest.mark.parametrize(
     "front_matter",
-    ["draft: true", "draft: false", "draft: yes", "title: P", "draft:", "date:"],
+    ["draft: true", "draft: false", "draft: yes", "title: P", "draft:", "date:", "hidden: true"],
 )
 def test_boolean_absent_and_null_values_are_accepted(tmp_path: Path, front_matter: str) -> None:
     """A YAML boolean is accepted, and a null reads as an absent key."""

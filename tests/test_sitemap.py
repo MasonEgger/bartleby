@@ -128,3 +128,13 @@ def test_static_robots_overrides(tmp_path: Path) -> None:
     (output / "robots.txt").write_text("static override")
     write_robots_txt(_site(), AIConfig(), output, static_override_exists=True)
     assert (output / "robots.txt").read_text() == "static override"
+
+
+def test_sitemap_leaves_out_a_hidden_page() -> None:
+    """A hidden page is built but not listed in the sitemap."""
+    hidden = _page(source="h.md")
+    hidden.hidden = True
+    xml = generate_sitemap([_page(source="a.md"), hidden], _site())
+    namespace = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    locations = [node.text for node in ET.fromstring(xml).findall("sm:url/sm:loc", namespace)]
+    assert locations == ["https://example.com/a/"]

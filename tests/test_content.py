@@ -254,3 +254,41 @@ def test_usable_dates_reach_the_page(tmp_path: Path, value: str) -> None:
     pages, _assets = discover_content(load_config(tmp_path / "bartleby.yml"), content)
     assert pages[0].date == datetime.date(2026, 3, 1)
     assert pages[0].rejected_fields == {}
+
+
+def _only_page(tmp_path: Path, front_matter: str) -> Page:
+    """Discover one page with this front matter and return it."""
+    (tmp_path / "bartleby.yml").write_text(
+        "site:\n  title: T\n  url: https://example.com\n", encoding="utf-8"
+    )
+    content = tmp_path / "content"
+    content.mkdir()
+    (content / "page.md").write_text(f"---\n{front_matter}\n---\n\nBody.\n", encoding="utf-8")
+    pages, _assets = discover_content(load_config(tmp_path / "bartleby.yml"), content)
+    return pages[0]
+
+
+def test_hidden_true_marks_the_page_and_is_not_custom_metadata(tmp_path: Path) -> None:
+    """``hidden`` is a standard field, so it never lands in ``custom_metadata``."""
+    page = _only_page(tmp_path, "hidden: true")
+    assert page.hidden is True
+    assert "hidden" not in page.custom_metadata
+
+
+@pytest.mark.parametrize(
+    "front_matter",
+    ["title: P", "hidden: false", "hidden: null", "hidden:"],
+    ids=["absent", "false", "null", "bare"],
+)
+def test_page_without_a_true_hidden_is_not_hidden(tmp_path: Path, front_matter: str) -> None:
+    """No key, ``false``, and a null all leave the page unhidden and record nothing."""
+    page = _only_page(tmp_path, front_matter)
+    assert page.hidden is False
+    assert page.rejected_fields == {}
+
+
+def test_quoted_hidden_is_rejected(tmp_path: Path) -> None:
+    """A string ``hidden`` keeps the default and is kept for metadata validation."""
+    page = _only_page(tmp_path, 'hidden: "true"')
+    assert page.hidden is False
+    assert page.rejected_fields == {"hidden": "true"}

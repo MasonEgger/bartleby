@@ -36,7 +36,7 @@ last_verified: 2026-03-10
 Bartleby sorts every key in the block into one of three groups.
 
 **Standard fields** have a meaning built into the build.
-`title`, `description`, `date`, `draft`, `template`, `url`, `url_base`, `slug`, and `authors` all belong here.
+`title`, `description`, `date`, `draft`, `hidden`, `template`, `url`, `url_base`, `slug`, and `authors` all belong here.
 They set the page's metadata, its URL, its template, and its byline.
 
 **Taxonomy values** are keys that match a taxonomy name in `bartleby.yml`.
@@ -53,6 +53,19 @@ A null value, such as `subtitle:` with nothing after it, means the key is absent
 A content type can declare a schema for these fields.
 
 The [front matter fields reference](../reference/pages/front-matter-fields.md) lists each standard field with its type and default.
+
+## Live, Draft, and Hidden Pages
+
+A page is in one of three states.
+
+- With neither key, the page is live: it is built at its URL and appears on the site's lists.
+- With `draft: true`, the page is not built, unless you pass `--include-drafts` or run `bartleby serve`.
+- With `hidden: true`, the page is built at its URL, and links to it resolve, but it is left off every list.
+
+A page that is both a draft and hidden follows the draft rule, so it is not built.
+
+A hidden page keeps its Markdown variant and its JSON-LD block.
+It is left off the navigation, the listings, the taxonomy pages (it adds no terms), the previous and next links, the feeds, the sitemap, the search index, `llms.txt`, `llms-full.txt`, `content-index.json`, and `bartleby export`.
 
 ## When Validation Happens
 

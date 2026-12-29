@@ -43,12 +43,13 @@ It is the `Page` object itself, so every attribute is reachable in a template.
 | `taxonomies` | dict of lists | For example `{"tags": ["python"]}` |
 | `taxonomy_links` | dict of lists | The same terms as links. Each entry has `term` and `url`, for example `{"tags": [{"term": "python", "url": "/blog/tags/python/"}]}`. A post in a content type links to that type's term page, which lists its siblings. A page outside any content type links to the global term page. `url` is null when the term has no page, so check it before building an anchor. |
 | `custom_metadata` | dict | Front matter fields that are neither standard nor taxonomy names |
-| `rejected_fields` | dict | A `date` or `draft` value Bartleby could not use, as written. Always empty in a template, because metadata validation fails the build first. |
+| `rejected_fields` | dict | A `date`, `draft`, or `hidden` value Bartleby could not use, as written. Always empty in a template, because metadata validation fails the build first. |
 | `toc` | list | Table of contents entries from the Markdown render |
 | `asset_usage` | dict of bools | Which bundled assets the page needs, read from its rendered HTML. The table below lists the flags. |
 | `previous`, `next` | Page or null | Neighbors in navigation order |
 | `content_type_name` | string or null | The page's content type |
 | `draft` | bool | The draft flag |
+| `hidden` | bool | The hidden flag. A hidden page is built at its URL and left off every list. |
 | `source_path` | path | The source file, relative to `content/`. Generated pages use a path that starts with `__generated__`. |
 | `abs_source_path` | path | The source file's absolute path |
 | `generated` | bool | `true` for a listing or taxonomy page that the build created, `false` for a page read from `content/` |

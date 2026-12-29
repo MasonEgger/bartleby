@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from bartleby.content_query import drop_hidden
 from bartleby.crossrefs import resolve_page_crossrefs
 from bartleby.lint_rules import Finding, Rule
 from bartleby.linting_a11y import ACCESSIBILITY_RULES, lint_accessibility
@@ -56,7 +57,7 @@ CONTENT_RULES: tuple[Rule, ...] = (
         "orphaned-page",
         _SEVERITY_WARNING,
         "A page is not in the navigation, no other page links to it,"
-        " and no reachable listing shows it.",
+        " and no reachable listing shows it. A hidden page is never reported.",
         "add the page under nav: in bartleby.yml, or link to it from another page",
     ),
     Rule(
@@ -165,11 +166,12 @@ def _lint_orphans(pages: list[Page], nav: Navigation, linked: set[str]) -> list[
     A page is reachable when the navigation holds it, another page links to it (``linked``), or
     it belongs to a content type whose generated listing (``/<name>/``) is itself in
     the navigation or linked from a page. The listing pages are generated after the
-    lint page set is built, so they are reasoned about by URL rather than searched.
+    lint page set is built, so they are reasoned about by URL rather than searched. A hidden
+    page is never reported, since it is off the lists on purpose; its links still count.
     """
     reachable = _nav_urls(nav.items) | linked
     findings: list[Finding] = []
-    for page in pages:
+    for page in drop_hidden(pages):
         if page.output_url in reachable:
             continue
         listing_url = f"/{page.content_type_name}/" if page.content_type_name else None

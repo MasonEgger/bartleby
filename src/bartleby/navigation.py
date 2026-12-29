@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from bartleby.config import ConfigError
 from bartleby.content import listing_intro_source
+from bartleby.content_query import drop_hidden
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -49,14 +50,18 @@ class Navigation:
 def build_navigation(config: BartlebyConfig, pages: list[Page]) -> Navigation:
     """Build navigation from explicit config or auto-generate from ``pages``.
 
+    A hidden page is left out of both, and an explicit entry that names one logs a warning.
+
     :raises ConfigError: When an explicit ``nav`` entry names a ``.md`` file that does not
         exist under ``content/``, or a URL that cannot be parsed.
     """
+    listed = drop_hidden(pages)
     if config.nav is not None:
-        pages_by_source = {page.source_path.as_posix(): page for page in pages}
-        items = _build_explicit_nav(config.nav, pages_by_source, config)
+        pages_by_source = {page.source_path.as_posix(): page for page in listed}
+        hidden_sources = {page.source_path.as_posix() for page in pages} - pages_by_source.keys()
+        items = _build_explicit_nav(config.nav, pages_by_source, hidden_sources, config)
     else:
-        items = _auto_generate_nav(pages, config)
+        items = _auto_generate_nav(listed, config)
 
     # A disabled type has no listing page, so a nav link to it would be dead.
     stack = list(items)
@@ -127,7 +132,10 @@ def link_pages(nav: Navigation) -> None:
 
 
 def _build_explicit_nav(
-    nav_config: Sequence[object], pages_by_source: dict[str, Page], config: BartlebyConfig
+    nav_config: Sequence[object],
+    pages_by_source: dict[str, Page],
+    hidden_sources: set[str],
+    config: BartlebyConfig,
 ) -> list[NavItem]:
     """Build NavItems from the explicit ``nav`` list, or from one of its section lists.
 
@@ -142,7 +150,7 @@ def _build_explicit_nav(
             )
             continue
         for title, target in entry.items():
-            item = _build_explicit_item(title, target, pages_by_source, config)
+            item = _build_explicit_item(title, target, pages_by_source, hidden_sources, config)
             if item is not None:
                 items.append(item)
     return items
@@ -152,13 +160,16 @@ def _build_explicit_item(
     title: str,
     target: object,
     pages_by_source: dict[str, Page],
+    hidden_sources: set[str],
     config: BartlebyConfig,
 ) -> NavItem | None:
     """Resolve a single explicit-nav entry into a NavItem (with children).
 
     :param title: The entry's title.
     :param target: A content path, a directory, a URL, or a section's list of entries.
-    :param pages_by_source: The pages in the build by their path under ``content/``.
+    :param pages_by_source: The pages in the build that are not hidden, by their path under
+        ``content/``.
+    :param hidden_sources: The paths under ``content/`` of the hidden pages in the build.
     :param config: The site config, for its content types and its directory.
     :returns: The item, or ``None`` when the target's file exists but its page is not in
         the build; a warning names the entry.
@@ -166,7 +177,7 @@ def _build_explicit_item(
         target cannot be parsed.
     """
     if isinstance(target, list):
-        children = _build_explicit_nav(target, pages_by_source, config)
+        children = _build_explicit_nav(target, pages_by_source, hidden_sources, config)
         index_url = next(
             (
                 child.url
@@ -193,6 +204,14 @@ def _build_explicit_item(
     page = pages_by_source.get(target)
     if page is not None:
         return NavItem(title=title, url=page.output_url, page=page)
+    if target in hidden_sources:
+        _LOGGER.warning(
+            "nav entry %r is left out: content/%s is hidden; "
+            "remove `hidden` from the page or remove the entry",
+            title,
+            target,
+        )
+        return None
     if target.endswith(".md"):
         # Compared as path text, the way pages are looked up, so `./about.md` and a different
         # letter case are errors on every file system.

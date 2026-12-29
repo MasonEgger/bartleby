@@ -25,8 +25,10 @@ from bartleby.content_query import (
     ContentGet,
     ContentList,
     ContentQueryError,
+    drop_hidden,
     get_content,
     list_content,
+    select_listed,
     select_published,
 )
 from bartleby.output import render
@@ -143,6 +145,48 @@ def test_select_published_excludes_drafts() -> None:
     titles = {page.title for page in published}
     assert "Secret Draft" not in titles
     assert {"Old Post", "New Post", "About"} <= titles
+
+
+def _flagged_pages() -> list[Page]:
+    """Four pages: live, draft, hidden, and both draft and hidden, in that order."""
+    return [
+        Page(source_path=Path("live.md"), abs_source_path=Path("/live.md"), title="Live"),
+        Page(
+            source_path=Path("draft.md"), abs_source_path=Path("/draft.md"), title="D", draft=True
+        ),
+        Page(
+            source_path=Path("hidden.md"),
+            abs_source_path=Path("/hidden.md"),
+            title="H",
+            hidden=True,
+        ),
+        Page(
+            source_path=Path("both.md"),
+            abs_source_path=Path("/both.md"),
+            title="B",
+            draft=True,
+            hidden=True,
+        ),
+    ]
+
+
+def _titles(pages: list[Page]) -> list[str]:
+    return [page.title for page in pages]
+
+
+def test_select_listed_keeps_pages_that_are_neither_draft_nor_hidden() -> None:
+    """Listed means published and not hidden, in the order given."""
+    assert _titles(select_listed(_flagged_pages())) == ["Live"]
+
+
+def test_select_published_keeps_a_hidden_page() -> None:
+    """A hidden page is published: it is built."""
+    assert _titles(select_published(_flagged_pages())) == ["Live", "H"]
+
+
+def test_drop_hidden_keeps_drafts() -> None:
+    """``drop_hidden`` removes only hidden pages, so an include-drafts build keeps its drafts."""
+    assert _titles(drop_hidden(_flagged_pages())) == ["Live", "D"]
 
 
 def test_list_content_returns_curated_fields() -> None:

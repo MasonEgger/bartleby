@@ -18,8 +18,8 @@ theme reads ``markdown_url``.
 * ``# <site.title>``, then ``site.description`` on its own paragraph.
 * When ``ai.agent_surface`` is on, a ``## Machine-readable`` section with absolute links to
   ``schema.json`` and ``content-index.json``.
-* One ``## <Type>`` section per content type that has published pages, in ``content_types``
-  order, then ``## Pages`` for pages with no content type.
+* One ``## <Type>`` section per content type that has listed pages (published and not
+  hidden), in ``content_types`` order, then ``## Pages`` for pages with no content type.
   Entries inside a section keep discovery order (sorted by source path).
 * Each entry is one line: ``- [<title>](<absolute .md variant URL>): <summary>``.
   With ``ai.markdown_variants`` off, the link is the page's absolute HTML URL.
@@ -31,8 +31,8 @@ published page in discovery order.
 A block is ``---``, ``# <title>``, ``URL: <absolute page URL>``, ``Date: <ISO date>`` when
 the page has one, a blank line, and the page's raw Markdown body (front matter removed).
 
-Both files list published pages only and carry no build timestamp, so the same input
-yields byte-identical output.
+Both files list published pages that are not hidden, and carry no build timestamp, so the
+same input yields byte-identical output.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from bartleby.content_query import select_published
+from bartleby.content_query import select_listed
 from bartleby.urls import absolute_url
 
 if TYPE_CHECKING:
@@ -92,9 +92,12 @@ def generate_llms_txt(pages: list[Page], config: BartlebyConfig) -> str:
 
 
 def generate_llms_full_txt(pages: list[Page], config: BartlebyConfig) -> str:
-    """Render ``llms-full.txt`` with the raw body of every published page inlined."""
+    """Render ``llms-full.txt`` with the raw body of every listed page inlined.
+
+    A listed page is published and not hidden.
+    """
     sections: list[str] = [f"# {config.site.title}", "", config.site.description or "", ""]
-    for page in select_published(pages):
+    for page in select_listed(pages):
         sections.append("---")
         sections.append(f"# {page.title}")
         sections.append(f"URL: {absolute_url(config.site.url, page.output_url)}")
@@ -164,7 +167,7 @@ def _group_by_content_type(pages: list[Page], config: BartlebyConfig) -> dict[st
     """Group ``pages`` by content type, keeping the config's content_types order."""
     groups: dict[str, list[Page]] = {name: [] for name in config.content_types}
     groups["pages"] = []
-    for page in select_published(pages):
+    for page in select_listed(pages):
         key = page.content_type_name or "pages"
         if key not in groups:
             groups[key] = []

@@ -21,9 +21,9 @@ When one is off, the other files do not link to what it would have written; the 
 |------|--------|----------|
 | `<url>/index.md` | `ai.markdown_variants` | The page's Markdown body, without front matter, next to its HTML |
 | `llms.txt` | `ai.llms_txt` | Site overview with one link per page, grouped by content type, described below |
-| `llms-full.txt` | `ai.llms_full_txt` | The Markdown body of every published page, each under a `---` separator with its title, absolute URL, and date |
+| `llms-full.txt` | `ai.llms_full_txt` | The Markdown body of every published page that is not hidden, each under a `---` separator with its title, absolute URL, and date |
 | `schema.json` | `ai.agent_surface` | Site manifest, described below |
-| `content-index.json` | `ai.agent_surface` | One entry per published page, described below |
+| `content-index.json` | `ai.agent_surface` | One entry per published page that is not hidden, described below |
 | `robots.txt` | none | Crawler directives from `ai.robots`, unless `static/robots.txt` exists |
 
 ### Per-Page Guarantee
@@ -35,6 +35,10 @@ The [JSON-LD](#json-ld) section lists the types and keys.
 Drafts and pages matched by `exclude_patterns` are never rendered, so they get neither.
 Listing pages, taxonomy pages, and `404.html` have no Markdown source and no variant.
 Their HTML omits the `text/markdown` alternate link, which the theme emits only when the variant exists.
+
+A page with `hidden: true` is published, so it has its Markdown variant and its JSON-LD block, and links to it resolve.
+It is in none of the four agent files: `llms.txt`, `llms-full.txt`, and `content-index.json` leave it out, and its terms add nothing to `schema.json`.
+`bartleby export` leaves it out too.
 
 A published page may not use `schema.json` or `content-index.json` as its output path.
 The build stops with an `AgentSurfaceError` that names the page.
@@ -53,7 +57,7 @@ The summary is the page description, else its excerpt, else its title, with whit
 `llms-full.txt` has the same header, then one block per published page.
 A block is `---`, `# Title`, `URL: <absolute page URL>`, a `Date:` line when the page has a date, a blank line, and the raw Markdown body.
 
-Both files list published pages only, in source-path order.
+Both files list published pages that are not hidden, in source-path order.
 
 ### `schema.json`
 
@@ -172,7 +176,7 @@ For `authors`, the JSON is `{"authors": [...]}`.
 Each author has `id` and `name`, plus `url`, `image`, and `bio` when set.
 
 For `taxonomies`, the JSON is `{"taxonomies": [...]}`.
-Each taxonomy has `name`, `slug_format`, and `terms`, a list of `{term, count}` objects that counts published pages only.
+Each taxonomy has `name`, `slug_format`, and `terms`, a list of `{term, count}` objects that counts published pages that are not hidden.
 
 An unknown content type is a usage error (exit 2) whose hint lists the defined types, `authors`, and `taxonomies`.
 
@@ -189,7 +193,7 @@ A path that names no page is a usage error (exit 2) whose hint names the closest
 
 ## `bartleby export`
 
-`bartleby export` writes one record per published page.
+`bartleby export` writes one record per published page that is not hidden.
 Each record has `path`, `url`, `type`, `title`, `date`, and `word_count`.
 It adds `description`, `authors`, and one key per taxonomy when the page has them.
 `--include-content` adds a `content` key.
@@ -221,8 +225,8 @@ The generated skills describe the site as it is.
   Lists are sorted, nothing reads the clock or the network, and discovery order does not matter.
 - Content types, fields, choices, authors, and taxonomy terms come from the same derivation as `schema.json`, so the two always agree.
 - The theme name, its chain, and its active features come from the `theme` object in `schema.json`.
-- Only published pages count.
-  A draft adds no term and no example path.
+- Only published pages that are not hidden count.
+  A draft or a hidden page adds no term and no example path.
 - Every `bartleby` command in a skill parses against the CLI.
   Commands use a real content type and a real page path from the site.
 - The output has no placeholder text.

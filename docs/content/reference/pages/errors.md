@@ -55,7 +55,7 @@ Two codes always print that traceback on stderr after the message, with `--outpu
 | `build_error` | `content_types.<type>.metadata.<field>` | Fix the page's front matter, or relax the schema line the message names. |
 | `build_error` | `required field 'title' is missing` | Set a non-empty `title` in the page's front matter, or delete the empty `title:` line to use the file name. |
 | `build_error` | `is not a calendar date` | Write the page's `date` as `YYYY-MM-DD`, with a day the month has. |
-| `build_error` | `is not a boolean` | Write the page's `draft` as `true` or `false`, without quotes. |
+| `build_error` | `is not a boolean` | Write the page's `draft` or `hidden` as `true` or `false`, without quotes. |
 | `build_error` | `but this page has no date` | Add a `date` to the page, or remove `{date}` from the content type's `url_format`. `content list`, `content get`, and `export` without `--include-html` report it as a `content_error`. |
 | `build_error` | `have the same output URL` | Set a different `url`, or the `slug` when the hint offers it, on one of the pages the message names. When it names only generated pages, make the config or term change in the hint. |
 | `build_error` | `a file the build writes` | Set a `url` on the page that does not name a file such as `index.html`, `llms.txt`, or `sitemap.xml`, and is not under `schema.json` or `content-index.json`. |

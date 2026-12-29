@@ -584,3 +584,19 @@ def test_built_site_feeds_carry_entries_for_enabled_types_only(tmp_path: Path) -
     assert rss_entries((site / "feed.xml").read_text(encoding="utf-8")) == combined
     assert atom_entries((site / "atom.xml").read_text(encoding="utf-8")) == combined
     assert not (site / "archive").exists()
+
+
+def test_type_and_combined_feeds_leave_out_a_hidden_post(tmp_path: Path) -> None:
+    """RSS and Atom, per type and combined, hold the published post and not the hidden one."""
+    hidden = _post(source="blog/posts/h.md", title="Hidden", date=datetime.date(2026, 3, 9))
+    hidden.hidden = True
+    pages = [
+        _post(source="blog/posts/a.md", title="First", date=datetime.date(2026, 3, 1)),
+        hidden,
+    ]
+    generate_feeds(pages, _config(), tmp_path)
+    expected = [("First", "https://example.com/blog/posts/a/")]
+    for feed in sorted(tmp_path.rglob("*.xml")):
+        text = feed.read_text(encoding="utf-8")
+        entries = rss_entries(text) if "<rss" in text else atom_entries(text)
+        assert entries == expected, feed

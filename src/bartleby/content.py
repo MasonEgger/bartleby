@@ -61,6 +61,7 @@ class Page:
     description: str | None = None
     date: datetime.date | None = None
     draft: bool = False
+    hidden: bool = False
     template_override: str | None = None
     url_override: str | None = None
     url_base_override: str | None = None
@@ -198,6 +199,7 @@ STANDARD_FRONT_MATTER_FIELDS: dict[str, str] = {
     "description": "meta description, Open Graph description, and Twitter card text",
     "date": "publication date; drives feeds, taxonomy sort order, and JSON-LD datePublished",
     "draft": "when true, builds skip the page unless --include-drafts is passed",
+    "hidden": "when true, the page is built at its URL and left off every list",
     "template": "template to render this page with",
     "url": "replaces the generated URL with a custom path",
     "url_base": "replaces only the URL base prefix; url_format still applies",
@@ -408,13 +410,13 @@ def _build_page(
 
     # A null reads as an absent key; any other value the field cannot hold is kept for
     # metadata validation to report.
-    raw_date, raw_draft = metadata.get("date"), metadata.get("draft")
+    raw_date = metadata.get("date")
     date = _coerce_date(raw_date)
     rejected_fields: dict[str, object] = {}
     if raw_date is not None and date is None:
         rejected_fields["date"] = raw_date
-    if raw_draft is not None and not isinstance(raw_draft, bool):
-        rejected_fields["draft"] = raw_draft
+    draft = _boolean_field(metadata, "draft", rejected_fields)
+    hidden = _boolean_field(metadata, "hidden", rejected_fields)
 
     return Page(
         source_path=relative,
@@ -422,7 +424,8 @@ def _build_page(
         title=title,
         description=_optional_str(metadata.get("description")),
         date=date,
-        draft=raw_draft is True,
+        draft=draft,
+        hidden=hidden,
         template_override=_optional_str(metadata.get("template")),
         url_override=_optional_str(metadata.get("url")),
         url_base_override=_optional_str(metadata.get("url_base")),
@@ -434,6 +437,16 @@ def _build_page(
         raw_content=body,
         content_type_name=content_type_name,
     )
+
+
+def _boolean_field(
+    metadata: dict[str, Any], name: str, rejected_fields: dict[str, object]
+) -> bool:
+    """Read a boolean flag: true only for YAML ``true``; any other non-null value is rejected."""
+    value = metadata.get(name)
+    if value is not None and not isinstance(value, bool):
+        rejected_fields[name] = value
+    return value is True
 
 
 def _content_type_for(rel_posix: str, config: BartlebyConfig) -> str | None:

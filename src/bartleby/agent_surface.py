@@ -5,7 +5,7 @@
 
 Both files are written at the site root as UTF-8 JSON with sorted keys and two-space
 indentation, so the same input yields byte-identical output (no timestamps, no build date).
-They describe published pages only.
+They describe listed pages only (published and not hidden).
 
 ``schema.json`` is one object with these keys:
 
@@ -14,7 +14,7 @@ They describe published pages only.
   of ``bartleby schema <type>``.
 * ``taxonomies``: each taxonomy an enabled content type uses, with ``name``,
   ``slug_format``, and the ``terms`` in use
-  with their ``count`` over published pages.
+  with their ``count`` over listed pages (published and not hidden).
 * ``authors``: the public authors, in the shape of ``bartleby schema authors``.
 * ``theme``: ``name`` (the leaf theme), ``chain`` (theme names, leaf first), and
   ``features``, an object of three sorted lists.
@@ -26,8 +26,8 @@ They describe published pages only.
 * ``resources``: absolute URLs for ``sitemap``, ``llms_txt`` (left out when ``ai.llms_txt``
   is off), ``content_index``, and a ``feeds`` list of ``{content_type, format, url}`` objects.
 
-``content-index.json`` is ``{"count": N, "content": [...]}``, one entry per published page
-in discovery order (sorted by source path).
+``content-index.json`` is ``{"count": N, "content": [...]}``, one entry per listed page
+(published and not hidden) in discovery order (sorted by source path).
 Each entry carries ``title``, ``type`` (``null`` for a page with no content type), absolute
 ``url`` and ``md_url`` (``null`` when ``ai.markdown_variants`` is off), then ``description``,
 ``date``, ``authors``, one key per taxonomy, and one key per custom metadata field when the
@@ -46,7 +46,7 @@ import json
 import math
 from typing import TYPE_CHECKING
 
-from bartleby.content_query import select_published
+from bartleby.content_query import select_listed, select_published
 from bartleby.errors import format_error
 from bartleby.feeds import aggregate_feed_path, feed_path, writes_aggregate_feed
 from bartleby.llm import absolute_variant_url
@@ -130,19 +130,19 @@ def build_schema_json(
     schemas, taxonomy terms, public authors, and resource locations. Reuses the
     Step 11 schema derivation so the static manifest and the CLI agree.
 
-    :param pages: Content pages (drafts are filtered here so taxonomy counts
-        reflect only published content).
+    :param pages: Content pages (drafts and hidden pages are filtered here so
+        taxonomy counts reflect only listed content).
     :param config: The loaded site configuration.
     :param authors: The authors mapping.
     :param theme: The resolved theme chain the build renders with.
     :returns: The schema.json payload.
     """
-    published = select_published(pages)
+    listed = select_listed(pages)
     content_types = [
         derive_content_type_schema(name, config).to_dict()
         for name in config.enabled_content_types()
     ]
-    taxonomies = derive_taxonomies_schema(published, config).to_dict()["taxonomies"]
+    taxonomies = derive_taxonomies_schema(listed, config).to_dict()["taxonomies"]
     author_entries = derive_authors_schema(authors).to_dict()["authors"]
     return {
         "site": {
@@ -160,15 +160,14 @@ def build_schema_json(
 
 
 def build_content_index(pages: list[Page], config: BartlebyConfig) -> dict[str, object]:
-    """Build the content-index.json payload: one curated entry per published page.
+    """Build the content-index.json payload: one curated entry per listed page.
 
-    :param pages: Content pages (drafts are filtered here).
+    :param pages: Content pages (drafts and hidden pages are filtered here).
     :param config: The loaded site configuration (for the absolute base URL).
     :returns: The content-index.json payload.
     """
-    published = select_published(pages)
     entries: list[dict[str, object]] = []
-    for page in published:
+    for page in select_listed(pages):
         entry = curate_page_fields(page)
         entry["url"] = absolute_url(config.site.url, page.output_url)
         entry["md_url"] = absolute_variant_url(page, config)
@@ -185,7 +184,7 @@ def write_agent_surface(
 ) -> None:
     """Emit schema.json and content-index.json at the site root.
 
-    :param pages: Content pages (drafts are filtered when building the index).
+    :param pages: Content pages (drafts and hidden pages are filtered when building the index).
     :param config: The loaded site configuration.
     :param authors: The authors mapping.
     :param theme: The resolved theme chain the build renders with.

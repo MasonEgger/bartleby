@@ -1304,7 +1304,8 @@ def _discover_pages(config: BartlebyConfig) -> list[Page]:
     Each front matter value a page cannot use, such as a ``date`` that is not a date, is
     logged as a warning, since the command goes on without it. A page whose ``draft`` value
     cannot be read counts as a draft here, so it is never published by a command that would
-    not report the value as an error.
+    not report the value as an error, and one whose ``hidden`` value cannot be read counts as
+    hidden, so it is never listed.
     """
     pages, _assets = discover_content(config, config.config_dir / "content")
     for page in pages:
@@ -1312,6 +1313,8 @@ def _discover_pages(config: BartlebyConfig) -> list[Page]:
             logging.getLogger("bartleby").warning("%s: %s", error.file_path, error.message)
         if "draft" in page.rejected_fields:
             page.draft = True
+        if "hidden" in page.rejected_fields:
+            page.hidden = True
     return pages
 
 

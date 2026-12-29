@@ -396,3 +396,22 @@ def test_page_linked_only_from_an_intro_is_not_an_orphan(tmp_path: Path) -> None
         rules=["orphaned-page"],
     )
     assert findings == []
+
+
+def test_hidden_post_is_off_its_listing_and_out_of_the_page_count(content_dir: Path) -> None:
+    """A hidden post is neither listed nor counted when the listing paginates."""
+    posts = [
+        _post(
+            source=f"blog/posts/p{number}.md",
+            title=f"P{number}",
+            date=datetime.date(2026, 1, number),
+        )
+        for number in range(1, 3)
+    ]
+    hidden = _post(source="blog/posts/h.md", title="Hidden", date=datetime.date(2026, 1, 9))
+    hidden.hidden = True
+    listings = _listings([*posts, hidden], _config(paginated=True, per_page=2), content_dir)
+    assert [page.output_url for page in listings] == ["/blog/"]
+    posts_value = listings[0].custom_metadata["posts"]
+    assert isinstance(posts_value, list)
+    assert {post.title for post in posts_value if isinstance(post, Page)} == {"P1", "P2"}

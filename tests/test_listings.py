@@ -23,7 +23,7 @@ from bartleby.config import (
     TaxonomyConfig,
     ThemeConfig,
 )
-from bartleby.content import Page
+from bartleby.content import ContentError, Page
 from bartleby.linting import lint_site
 from bartleby.listings import generate_listing_pages, read_listing_intros
 from bartleby.markdown_pipeline import create_markdown_renderer
@@ -97,8 +97,21 @@ def _config(*, paginated: bool = False, per_page: int = 10) -> BartlebyConfig:
 
 def _listings(pages: list[Page], config: BartlebyConfig, content_dir: Path) -> list[Page]:
     """Generate the listings as the build does, with the intros under ``content_dir``."""
-    intros = read_listing_intros(config, content_dir, create_markdown_renderer(config))
+    intros = read_listing_intros(
+        config, content_dir, create_markdown_renderer(config), include_drafts=False
+    )
     return generate_listing_pages(pages, config, intros)
+
+
+def _intro_names(content_dir: Path, front_matter: str, *, include_drafts: bool) -> list[str]:
+    """Write ``blog/index.md`` with ``front_matter`` and return the intros read back."""
+    (content_dir / "blog").mkdir(exist_ok=True)
+    (content_dir / "blog" / "index.md").write_text(
+        f"---\n{front_matter}---\nWelcome.\n", encoding="utf-8"
+    )
+    config = _config()
+    renderer = create_markdown_renderer(config)
+    return list(read_listing_intros(config, content_dir, renderer, include_drafts=include_drafts))
 
 
 @pytest.fixture
@@ -415,3 +428,45 @@ def test_hidden_post_is_off_its_listing_and_out_of_the_page_count(content_dir: P
     posts_value = listings[0].custom_metadata["posts"]
     assert isinstance(posts_value, list)
     assert {post.title for post in posts_value if isinstance(post, Page)} == {"P1", "P2"}
+
+
+@pytest.mark.parametrize(("include_drafts", "expected"), [(False, []), (True, ["blog"])])
+def test_draft_intro_is_read_only_when_drafts_are_included(
+    content_dir: Path, include_drafts: bool, expected: list[str]
+) -> None:
+    """``draft: true`` leaves the intro out unless drafts are included."""
+    names = _intro_names(content_dir, "draft: true\n", include_drafts=include_drafts)
+    assert names == expected
+
+
+@pytest.mark.parametrize("front_matter", ["title: Blog\n", "draft: false\n"])
+@pytest.mark.parametrize("include_drafts", [False, True])
+def test_intro_that_is_not_a_draft_is_always_read(
+    content_dir: Path, front_matter: str, include_drafts: bool
+) -> None:
+    """An intro with no ``draft`` key, or ``draft: false``, is read in both modes."""
+    assert _intro_names(content_dir, front_matter, include_drafts=include_drafts) == ["blog"]
+
+
+def test_hidden_intro_is_read_and_warns_once(
+    content_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``hidden`` has no effect on an intro, and the one warning names the file."""
+    with caplog.at_level(logging.WARNING):
+        names = _intro_names(content_dir, "hidden: true\n", include_drafts=False)
+    assert names == ["blog"]
+    assert caplog.messages == [
+        "blog/index.md: hidden: has no effect on a listing intro "
+        "(fix: remove `hidden` from the intro, or set `draft: true` to leave it off the listing)"
+    ]
+
+
+@pytest.mark.parametrize("flag", ["draft", "hidden"])
+def test_intro_flag_that_is_not_a_boolean_is_a_content_error(content_dir: Path, flag: str) -> None:
+    """A quoted ``draft`` or ``hidden`` value stops the read with the file and the fix."""
+    with pytest.raises(ContentError) as caught:
+        _intro_names(content_dir, f'{flag}: "yes"\n', include_drafts=True)
+    assert caught.value.source_path == "blog/index.md"
+    assert str(caught.value) == (
+        f"{flag}: 'yes' is not a boolean (fix: use true or false without quotes)"
+    )

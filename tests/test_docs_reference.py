@@ -695,7 +695,9 @@ def _generated_page_keys() -> Surface:
     """The ``custom_metadata`` keys on generated listing and taxonomy pages."""
     config = load_config(SAMPLE_SITE / "bartleby.yml")
     pages, _assets = discover_content(config, SAMPLE_SITE / "content")
-    intros = read_listing_intros(config, SAMPLE_SITE / "content", create_markdown_renderer(config))
+    intros = read_listing_intros(
+        config, SAMPLE_SITE / "content", create_markdown_renderer(config), include_drafts=False
+    )
     generated = generate_listing_pages(pages, config, intros)
     generated += generate_taxonomy_pages(build_taxonomies(pages, config), config)
     code = {key for page in generated for key in page.custom_metadata}

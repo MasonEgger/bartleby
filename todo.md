@@ -13,8 +13,8 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 - [x] Step 1: `hidden` is a standard front matter field
 - [x] Step 2: One module decides what is listed
 - [x] Step 3: Hidden pages stay out of the nav and the orphan rule
-- [ ] Step 4: `draft` and `hidden` on a listing intro
-- [ ] Step 5: The CLI marks hidden pages, and `render` prints every key
+- [x] Step 4: `draft` and `hidden` on a listing intro
+- [x] Step 5: The CLI marks hidden pages, and `render` prints every key
 
 ## Section 3: Hooks and Validate
 

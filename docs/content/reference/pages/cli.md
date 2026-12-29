@@ -317,7 +317,9 @@ bartleby render PATH [--format {html,markdown,metadata}]
 
 `PATH` is the page's source path relative to `content/`, as `content list` shows it.
 `--format` defaults to `html`.
-`markdown` prints the source after shortcodes and `on_page_markdown` hooks run, and `metadata` prints the title and path.
+`markdown` prints the source after shortcodes and `on_page_markdown` hooks run, and `metadata` prints the path and then one `key: value` line per front matter key, in sorted order.
+In those lines a list is joined with commas and a mapping is compact JSON.
+In every format, `metadata` in the JSON output holds every front matter key: the standard fields the page sets, `title`, `draft`, and `hidden` always, the taxonomy terms, and the custom keys.
 With `--output json`, every format also returns the URL, word count, and reading time, and `html` returns the page's broken cross-references under `warnings`.
 
 The command renders every page, drafts included, through the build's own phases and prints the one you name, so the HTML is the body that `build` puts in the page.
@@ -347,10 +349,11 @@ bartleby content list [--type TYPE] [--sort {date,title,path}] [--limit N]
 bartleby content get PATH
 ```
 
-`list` returns the path, title, date, content type, URL, and draft flag of each published page.
+`list` returns the path, title, date, content type, URL, and the `draft` and `hidden` flags of each published page.
+A hidden page is in the list, marked `hidden: true`.
 `--type` keeps one content type; a name that `bartleby.yml` does not define is a usage error whose hint lists the ones it does.
 `--sort` defaults to `date`, newest first.
-`get` returns one page's metadata, raw Markdown body, and word count.
+`get` returns one page's metadata, with `draft` and `hidden`, its raw Markdown body, and its word count.
 `PATH` is the source path, as `list` shows it.
 A `PATH` that names no page is a usage error whose hint names the closest path, when one is close, and points at `bartleby content list`.
 

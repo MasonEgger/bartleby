@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import datetime
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,9 @@ if TYPE_CHECKING:
 
 # Default field set for `content list` output (spec.md `bartleby content list`).
 _DEFAULT_LIST_FIELDS = ("path", "title", "date", "type", "url")
+
+# The standard fields `content get` reports, beside the taxonomy terms (spec.md `content get`).
+_GET_FIELDS = frozenset({"title", "date", "description", "authors", "draft", "hidden"})
 
 # Sort keys understood by `content list`.
 _SORT_DATE = "date"
@@ -167,18 +171,61 @@ def get_content(path: str, pages: list[Page], config: BartlebyConfig) -> Content
     raise ContentQueryError(f"no content page at {path!r}")
 
 
+def page_front_matter(page: Page) -> dict[str, object]:
+    """Return a page's front matter as a JSON-safe map with sorted keys.
+
+    ``render`` prints it whole and ``content get`` picks its fields from it. It holds each
+    standard field the page sets, ``title``, ``draft``, and ``hidden`` always, the taxonomy
+    terms, and the custom keys.
+
+    :param page: A discovered content page.
+    :returns: The map, a date as ISO text and each custom value through :func:`jsonable`.
+    """
+    standard: dict[str, object | None] = {
+        "title": page.title,
+        "date": page.date.isoformat() if page.date is not None else None,
+        "description": page.description,
+        "authors": list(page.author_keys) or None,
+        "template": page.template_override,
+        "url": page.url_override,
+        "url_base": page.url_base_override,
+        "slug": page.slug_override,
+    }
+    front_matter: dict[str, object] = {
+        key: value for key, value in standard.items() if value is not None
+    }
+    front_matter |= {"draft": page.draft, "hidden": page.hidden}
+    front_matter |= {name: list(terms) for name, terms in page.taxonomy_values.items()}
+    front_matter |= {key: jsonable(value) for key, value in page.custom_metadata.items()}
+    return dict(sorted(front_matter.items()))
+
+
+def jsonable(value: object) -> object:
+    """Coerce a custom-metadata value into a JSON-serialisable form.
+
+    ``render`` and ``content-index.json`` call it. JSON has no NaN or
+    infinity, so those floats become the strings ``nan`` and ``inf``.
+
+    :param value: A custom front matter value.
+    :returns: The value, a mapping coerced key by key and a date as ISO text.
+    """
+    if isinstance(value, dict):
+        return {key: jsonable(item) for key, item in value.items()}
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    isoformat = getattr(value, "isoformat", None)
+    if callable(isoformat):
+        return isoformat()
+    return value
+
+
 def _build_get(page: Page, config: BartlebyConfig) -> ContentGet:
     """Assemble the :class:`ContentGet` result for one page."""
-    metadata: dict[str, object] = {"title": page.title}
-    if page.date is not None:
-        metadata["date"] = page.date.isoformat()
-    if page.description is not None:
-        metadata["description"] = page.description
-    if page.author_keys:
-        metadata["authors"] = list(page.author_keys)
-    for taxonomy_name, terms in page.taxonomy_values.items():
-        metadata[taxonomy_name] = list(terms)
-    metadata["draft"] = page.draft
+    metadata = {
+        key: value
+        for key, value in page_front_matter(page).items()
+        if key in _GET_FIELDS or key in page.taxonomy_values
+    }
     return ContentGet(
         path=page.source_path.as_posix(),
         url=_url_for(page, config),
@@ -198,6 +245,7 @@ def _curated_entry(page: Page, config: BartlebyConfig) -> dict[str, object]:
         "type": page.content_type_name,
         "url": _url_for(page, config),
         "draft": page.draft,
+        "hidden": page.hidden,
     }
 
 

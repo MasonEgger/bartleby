@@ -862,7 +862,9 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     # Built before the listing intros are read so they render through the same renderer
     # instance the page render loop uses below.
     state.md_renderer = create_markdown_renderer(config, state.theme.icons_dirs())
-    state.intros = read_listing_intros(config, state.content_dir, state.md_renderer)
+    state.intros = read_listing_intros(
+        config, state.content_dir, state.md_renderer, include_drafts=include_drafts
+    )
     listing_pages = generate_listing_pages(pages, config, state.intros)
     state.all_pages = pages + taxonomy_pages + listing_pages
     _check_url_collisions(state, listing_pages)

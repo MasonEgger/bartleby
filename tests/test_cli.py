@@ -3074,7 +3074,13 @@ def test_render_formats_of_a_draft(
     shared = {
         "path": "wip.md",
         "url": "/wip/",
-        "metadata": {"title": "WIP", "date": "2026-05-01", "description": "D"},
+        "metadata": {
+            "title": "WIP",
+            "date": "2026-05-01",
+            "description": "D",
+            "draft": True,
+            "hidden": False,
+        },
         "word_count": 4,
         "read_time_minutes": 1,
         "warnings": [],
@@ -3088,6 +3094,79 @@ def test_render_formats_of_a_draft(
         "markdown": "Hi **you**\n",
     }
     assert _json_result(capsys, "render", "wip.md", "--format", "metadata") == shared
+
+
+_EVERY_KEY_PAGE = (
+    "---\n"
+    "title: Every Key\n"
+    "date: 2026-05-01\n"
+    "description: D\n"
+    "authors: [ann]\n"
+    "tags: [x]\n"
+    "level: 3\n"
+    "gear: {tent: 1, stove: [gas]}\n"
+    "slug: s\n"
+    "---\n"
+    "Body.\n"
+)
+
+
+def _enter_every_key_site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enter a site whose ``every.md`` sets standard, taxonomy, and custom keys."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "content/every.md": _EVERY_KEY_PAGE,
+            ".authors.yml": "authors:\n  ann:\n    name: Ann\n",
+        },
+    )
+    _append_to_config("taxonomies:\n  tags: {}\n")
+
+
+@pytest.mark.parametrize("render_format", ["metadata", "html", "markdown"])
+def test_render_metadata_holds_every_front_matter_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    render_format: str,
+) -> None:
+    """Every key the page sets is in ``metadata``, plus ``draft`` and ``hidden``, in any format."""
+    _enter_every_key_site(tmp_path, monkeypatch)
+    payload = _json_result(capsys, "render", "every.md", "--format", render_format)
+    assert payload["metadata"] == {
+        "authors": ["ann"],
+        "date": "2026-05-01",
+        "description": "D",
+        "draft": False,
+        "gear": {"stove": ["gas"], "tent": 1},
+        "hidden": False,
+        "level": 3,
+        "slug": "s",
+        "tags": ["x"],
+        "title": "Every Key",
+    }
+
+
+def test_render_metadata_leaves_out_unset_standard_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A standard field the page does not set is absent; ``draft`` and ``hidden`` never are."""
+    _enter_site(tmp_path, monkeypatch, {"content/plain.md": "---\ntitle: Plain\n---\nText.\n"})
+    payload = _json_result(capsys, "render", "plain.md", "--format", "metadata")
+    metadata = payload["metadata"]
+    for name in ("template", "url", "url_base", "slug", "description", "date"):
+        assert name not in metadata
+    assert metadata == {"draft": False, "hidden": False, "title": "Plain"}
+
+
+def test_render_metadata_keys_are_sorted_in_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The ``metadata`` object prints its keys in sorted order."""
+    _enter_every_key_site(tmp_path, monkeypatch)
+    metadata = _json_result(capsys, "render", "every.md", "--format", "metadata")["metadata"]
+    assert list(metadata) == sorted(metadata)
 
 
 @pytest.mark.parametrize("command", [["render"], ["content", "get"]], ids=["render", "get"])

@@ -43,10 +43,9 @@ or set a different ``url``, as ``content/<page>: would overwrite the generated a
 from __future__ import annotations
 
 import json
-import math
 from typing import TYPE_CHECKING
 
-from bartleby.content_query import select_listed, select_published
+from bartleby.content_query import jsonable, select_listed, select_published
 from bartleby.errors import format_error
 from bartleby.feeds import aggregate_feed_path, feed_path, writes_aggregate_feed
 from bartleby.llm import absolute_variant_url
@@ -114,7 +113,7 @@ def curate_page_fields(page: Page) -> dict[str, object]:
         curated[taxonomy_name] = list(terms)
     # Custom metadata-schema fields (e.g. difficulty) are semantic describers.
     for field_name, value in page.custom_metadata.items():
-        curated[field_name] = _jsonable(value)
+        curated[field_name] = jsonable(value)
     return curated
 
 
@@ -286,18 +285,3 @@ def schema_json_url(site: SiteConfig) -> str:
 def content_index_url(site: SiteConfig) -> str:
     """Absolute URL of the content-index.json artifact (used by llms.txt discovery)."""
     return absolute_url(site.url, f"/{CONTENT_INDEX_PATH}")
-
-
-def _jsonable(value: object) -> object:
-    """Coerce a custom-metadata value into a JSON-serialisable form.
-
-    JSON has no NaN or infinity, so those floats become the strings ``nan`` and ``inf``.
-    """
-    if isinstance(value, dict):
-        return {key: _jsonable(item) for key, item in value.items()}
-    if isinstance(value, float) and not math.isfinite(value):
-        return str(value)
-    isoformat = getattr(value, "isoformat", None)
-    if callable(isoformat):
-        return isoformat()
-    return value

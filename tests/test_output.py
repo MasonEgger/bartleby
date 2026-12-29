@@ -14,6 +14,7 @@ from bartleby.output import (
     ErrorOutput,
     NewPostOutput,
     NewSiteOutput,
+    RenderOutput,
     ServeStartOutput,
     ValidateOutput,
     ValidationError,
@@ -272,3 +273,34 @@ def test_new_post_output_json_shape() -> None:
     result = NewPostOutput(path="content/blog/posts/hello.md")
     payload = json.loads(render(result, "json"))
     assert payload["path"] == "content/blog/posts/hello.md"
+
+
+def _metadata_render(metadata: dict[str, object]) -> RenderOutput:
+    return RenderOutput(
+        path="every.md", url="/every/", metadata=metadata, word_count=1, read_time_minutes=1
+    )
+
+
+def test_render_metadata_text_prints_one_line_per_key_in_sorted_order() -> None:
+    """Strings print bare, a list joins with commas, and a mapping is compact JSON."""
+    result = _metadata_render(
+        {
+            "title": "Every Key",
+            "tags": ["x", "y"],
+            "gear": {"tent": 1, "stove": ["gas"]},
+            "draft": False,
+            "level": 3,
+        }
+    )
+    assert render(result, "text").splitlines()[1:] == [
+        "draft: false",
+        'gear: {"stove":["gas"],"tent":1}',
+        "level: 3",
+        "tags: x, y",
+        "title: Every Key",
+    ]
+
+
+def test_render_metadata_text_prints_the_path_first() -> None:
+    """The first line is the page's path."""
+    assert render(_metadata_render({"title": "T"}), "text").splitlines()[0] == "every.md"

@@ -3,14 +3,23 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from bartleby.content import ContentError, Page, listing_intro_source, read_page_file
-from bartleby.content_query import select_listed
+from bartleby.content import (
+    ContentError,
+    Page,
+    listing_intro_source,
+    read_boolean_field,
+    read_page_file,
+)
+from bartleby.content_query import select_listed, select_published
+from bartleby.errors import format_error
 from bartleby.markdown_pipeline import SnippetError, render_markdown
+from bartleby.metadata import validate_standard_fields
 from bartleby.pagination import paginate
 
 if TYPE_CHECKING:
@@ -18,6 +27,8 @@ if TYPE_CHECKING:
     from markwright import Diagnostic
 
     from bartleby.config import BartlebyConfig
+
+_LOGGER = logging.getLogger("bartleby")
 
 #: ``custom_metadata`` key carrying the listing page kind.
 LISTING_KIND_KEY = "listing_kind"
@@ -49,16 +60,24 @@ class ListingIntro:
 
 
 def read_listing_intros(
-    config: BartlebyConfig, content_dir: Path, renderer: markdown.Markdown
+    config: BartlebyConfig,
+    content_dir: Path,
+    renderer: markdown.Markdown,
+    *,
+    include_drafts: bool,
 ) -> dict[str, ListingIntro]:
     """Read and render the intro file of each enabled content type that has one.
+
+    An intro with ``draft: true`` is left out unless drafts are included, and ``hidden``
+    on an intro has no effect beyond one warning that names the file.
 
     :param config: Parsed Bartleby config.
     :param content_dir: The site's ``content/`` directory.
     :param renderer: The build's shared markdown renderer.
+    :param include_drafts: Whether a draft intro is read too.
     :returns: The intros by content type name.
-    :raises ContentError: When an intro file is not UTF-8, its front matter is malformed, or
-        it names a snippet that cannot be read.
+    :raises ContentError: When an intro file is not UTF-8, its front matter is malformed, its
+        ``draft`` or ``hidden`` value is not a boolean, or it names a snippet that cannot be read.
     """
     intros: dict[str, ListingIntro] = {}
     for content_type_name in config.enabled_content_types():
@@ -66,20 +85,38 @@ def read_listing_intros(
         intro_path = content_dir / source
         if not intro_path.exists():
             continue
-        _metadata, body = read_page_file(intro_path, source)
-        try:
-            rendered = render_markdown(body, renderer)
-        except SnippetError as exc:
-            raise ContentError(str(exc), source_path=source.as_posix()) from exc
+        metadata, body = read_page_file(intro_path, source)
+        rejected_fields: dict[str, object] = {}
+        hidden = read_boolean_field(metadata, "hidden", rejected_fields)
         page = Page(
             source_path=source,
             abs_source_path=intro_path,
             title=content_type_name.title(),
+            draft=read_boolean_field(metadata, "draft", rejected_fields),
             raw_content=body,
             content_type_name=content_type_name,
             output_url=_listing_url(content_type_name),
-            rendered_content=rendered.html,
+            rejected_fields=rejected_fields,
         )
+        if errors := validate_standard_fields(page):
+            raise ContentError(errors[0].message, source_path=source.as_posix())
+        if not (include_drafts or select_published([page])):
+            continue
+        if hidden:
+            _LOGGER.warning(
+                format_error(
+                    "has no effect on a listing intro",
+                    source=source.as_posix(),
+                    key_path="hidden",
+                    hint="remove `hidden` from the intro, "
+                    "or set `draft: true` to leave it off the listing",
+                )
+            )
+        try:
+            rendered = render_markdown(body, renderer)
+        except SnippetError as exc:
+            raise ContentError(str(exc), source_path=source.as_posix()) from exc
+        page.rendered_content = rendered.html
         intros[content_type_name] = ListingIntro(page=page, diagnostics=rendered.diagnostics)
     return intros
 

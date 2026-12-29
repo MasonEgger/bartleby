@@ -464,8 +464,20 @@ class RenderOutput:
             return self.html
         if self.markdown is not None:
             return self.markdown
-        title = self.metadata.get("title", "")
-        return f"{title} ({self.path})"
+        lines = [self.path]
+        lines += [
+            f"{key}: {_metadata_text(value)}" for key, value in sorted(self.metadata.items())
+        ]
+        return "\n".join(lines)
+
+
+def _metadata_text(value: object) -> str:
+    """Show one front matter value: a list joined with commas, a mapping as compact JSON."""
+    if isinstance(value, list):
+        return ", ".join(format_config_value(item) for item in value)
+    if isinstance(value, dict):
+        return json.dumps(value, separators=(",", ":"), sort_keys=True, default=str)
+    return format_config_value(value)
 
 
 @dataclass(slots=True)

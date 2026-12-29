@@ -69,6 +69,8 @@ The file is only the intro and never a page of its own.
 A Markdown link to it, such as `[Blog](blog/index.md)`, opens the listing, and in `nav` the listing's target is `blog/`.
 The listing is in the sitemap once, and the intro is not in search, `llms.txt`, or the Markdown variants.
 A file beside the intro, such as `content/blog/cover.png`, belongs to the listing and is served at the listing's URL, `/blog/cover.png`, even when posts share the directory.
+An intro with `draft: true` is left off the listing in a normal build and shows under `bartleby build --include-drafts` and `bartleby serve`; the listing itself is built either way.
+`hidden` has no effect on an intro, since the intro is not on any list of its own, and the build logs a warning that names the file.
 When the content type is disabled, or no content type has that name, `content/{type}/index.md` is an ordinary static page.
 
 Each row in the list shows the page's title, its date when it has one, and its excerpt when the content type sets `excerpt_separator`.

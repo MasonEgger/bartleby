@@ -183,12 +183,12 @@ An unknown content type is a usage error (exit 2) whose hint lists the defined t
 ## `bartleby content`
 
 `bartleby content list --output json` returns `{"count": N, "content": [...]}`.
-Each entry has `path`, `title`, `date`, `type`, `url`, and `draft`.
-Only published pages appear.
+Each entry has `path`, `title`, `date`, `type`, `url`, `draft`, and `hidden`.
+Only published pages appear, and a hidden page is one of them, marked `hidden: true`.
 An unknown `--type` is a usage error (exit 2) whose hint lists the defined types; it is never an empty list.
 
 `bartleby content get PATH --output json` returns one object with `path`, `url`, `content_type`, `metadata`, `content` (the raw Markdown body), and `word_count`.
-`metadata` holds the title, date, description, authors, taxonomy terms, and draft flag.
+`metadata` holds the title, date, description, authors, taxonomy terms, and the `draft` and `hidden` flags.
 A path that names no page is a usage error (exit 2) whose hint names the closest path and `bartleby content list`.
 
 ## `bartleby export`

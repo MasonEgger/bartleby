@@ -62,6 +62,7 @@ from bartleby.content_query import (
     get_content,
     list_content,
     normalise_source_path,
+    page_front_matter,
 )
 from bartleby.content_shapes import CONTENT_SHAPES
 from bartleby.errors import describe_value_error, format_error
@@ -1393,7 +1394,7 @@ def _cmd_render(args: argparse.Namespace) -> RenderOutput:
     result = RenderOutput(
         path=args.path,
         url=page.output_url,
-        metadata=_render_metadata(page),
+        metadata=page_front_matter(page),
         word_count=len(page.raw_content.split()),
         read_time_minutes=calculate_readtime(page.raw_content),
     )
@@ -1570,18 +1571,6 @@ def _find_page(path: str, pages: list[Page]) -> Page | None:
         if normalise_source_path(page.source_path.as_posix()) == target:
             return page
     return None
-
-
-def _render_metadata(page: Page) -> dict[str, object]:
-    """Build the metadata map for a single rendered page."""
-    metadata: dict[str, object] = {"title": page.title}
-    if page.date is not None:
-        metadata["date"] = page.date.isoformat()
-    if page.description is not None:
-        metadata["description"] = page.description
-    if page.author_keys:
-        metadata["authors"] = list(page.author_keys)
-    return metadata
 
 
 def _cmd_theme_compile(args: argparse.Namespace) -> ThemeCompileResult:

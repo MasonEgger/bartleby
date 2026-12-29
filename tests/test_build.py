@@ -2024,3 +2024,65 @@ def test_build_json_carries_the_hidden_nav_target_warning(
         "message": "nav entry 'Secret' is left out: content/secret.md is hidden; "
         "remove `hidden` from the page or remove the entry"
     } in payload["warnings"]
+
+
+_DRAFT_INTRO = "---\ndraft: true\n---\nThe draft intro text.\n"
+_FIRST_POST = "---\ntitle: First\n---\nFirst.\n"
+
+
+def _draft_intro_site(root: Path, files: dict[str, str] | None = None) -> Path:
+    """Write a ``blog`` site whose intro is a draft, plus ``files``; return its config path.
+
+    With no ``files`` the one post is ``blog/posts/first.md``.
+    """
+    return _colliding_site(
+        root,
+        {"content/blog/index.md": _DRAFT_INTRO}
+        | (files or {"content/blog/posts/first.md": _FIRST_POST}),
+    )
+
+
+@pytest.mark.parametrize(("include_drafts", "shown"), [(False, False), (True, True)])
+def test_draft_intro_is_on_the_listing_only_with_drafts(
+    tmp_path: Path, include_drafts: bool, shown: bool
+) -> None:
+    """The listing is built either way, and carries the draft intro only with drafts."""
+    build(_draft_intro_site(tmp_path), include_drafts=include_drafts)
+    listing = (tmp_path / "site" / "blog" / "index.html").read_text(encoding="utf-8")
+    assert ">First<" in listing
+    assert ("The draft intro text." in listing) is shown
+
+
+@pytest.mark.parametrize("include_drafts", [False, True])
+def test_file_beside_a_draft_intro_is_at_the_listing_url(
+    tmp_path: Path, include_drafts: bool
+) -> None:
+    """A draft intro, a post, and an image in one directory build, image at ``/blog/``."""
+    config_path = _draft_intro_site(
+        tmp_path,
+        {
+            "bartleby.yml": _COLLISION_SITE.replace("blog/posts", "blog"),
+            "content/blog/first.md": _FIRST_POST,
+            "content/blog/hero.svg": "<svg/>",
+        },
+    )
+    build(config_path, include_drafts=include_drafts)
+    assert (tmp_path / "site" / "blog" / "hero.svg").read_text(encoding="utf-8") == "<svg/>"
+    assert (tmp_path / "site" / "blog" / "first" / "index.html").is_file()
+
+
+@pytest.mark.parametrize(("include_drafts", "reported"), [(False, False), (True, True)])
+def test_broken_link_in_a_draft_intro_is_reported_only_with_drafts(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, include_drafts: bool, reported: bool
+) -> None:
+    """A normal build never reads the draft intro, so its broken link is not reported."""
+    config_path = _draft_intro_site(
+        tmp_path,
+        {
+            "content/blog/index.md": _DRAFT_INTRO + "\n[gone](gone.md)\n",
+            "content/blog/posts/first.md": _FIRST_POST,
+        },
+    )
+    with caplog.at_level(logging.WARNING, logger="bartleby"):
+        build(config_path, include_drafts=include_drafts)
+    assert ("gone.md" in caplog.text) is reported

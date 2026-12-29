@@ -415,8 +415,8 @@ def _build_page(
     rejected_fields: dict[str, object] = {}
     if raw_date is not None and date is None:
         rejected_fields["date"] = raw_date
-    draft = _boolean_field(metadata, "draft", rejected_fields)
-    hidden = _boolean_field(metadata, "hidden", rejected_fields)
+    draft = read_boolean_field(metadata, "draft", rejected_fields)
+    hidden = read_boolean_field(metadata, "hidden", rejected_fields)
 
     return Page(
         source_path=relative,
@@ -439,10 +439,17 @@ def _build_page(
     )
 
 
-def _boolean_field(
+def read_boolean_field(
     metadata: dict[str, Any], name: str, rejected_fields: dict[str, object]
 ) -> bool:
-    """Read a boolean flag: true only for YAML ``true``; any other non-null value is rejected."""
+    """Read a boolean flag: true only for YAML ``true``; any other non-null value is rejected.
+
+    :param metadata: A file's parsed front matter.
+    :param name: The flag's key.
+    :param rejected_fields: Receives the value under ``name`` when it is neither null nor a
+        boolean, for :func:`bartleby.metadata.validate_standard_fields` to report.
+    :returns: Whether the flag is set.
+    """
     value = metadata.get(name)
     if value is not None and not isinstance(value, bool):
         rejected_fields[name] = value

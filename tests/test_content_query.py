@@ -20,7 +20,7 @@ from bartleby.config import (
     TaxonomyConfig,
     ThemeConfig,
 )
-from bartleby.content import Page
+from bartleby.content import STANDARD_FRONT_MATTER_FIELDS, Page
 from bartleby.content_query import (
     ContentGet,
     ContentList,
@@ -28,6 +28,7 @@ from bartleby.content_query import (
     drop_hidden,
     get_content,
     list_content,
+    page_front_matter,
     select_listed,
     select_published,
 )
@@ -198,6 +199,57 @@ def test_list_content_returns_curated_fields() -> None:
     assert new["type"] == "blog"
     assert new["url"] == "/blog/2026/05/01/new/"
     assert new["draft"] is False
+
+
+def test_list_content_marks_hidden_pages_and_lists_them() -> None:
+    """Each entry carries ``hidden``, and a hidden page is in the list."""
+    hidden = replace(
+        _page(rel="secret.md", title="Secret", date=None, content_type=None), hidden=True
+    )
+    result = list_content([*_pages(), hidden], _config())
+    by_title = {entry["title"]: entry for entry in result.content}
+    assert by_title["Secret"]["hidden"] is True
+    assert by_title["New Post"]["hidden"] is False
+    assert result.count == 4
+
+
+def test_get_content_metadata_carries_hidden_beside_draft() -> None:
+    """``content get`` reports both flags, and only the fields the spec names."""
+    page = replace(
+        _page(rel="secret.md", title="Secret", date=None, content_type=None, tags=["x"]),
+        hidden=True,
+        template_override="wide.html",
+        custom_metadata={"level": 3},
+    )
+    result = get_content("secret.md", [page], _config())
+    assert result.metadata == {"title": "Secret", "tags": ["x"], "draft": False, "hidden": True}
+
+
+def test_page_front_matter_holds_every_standard_field_a_page_sets() -> None:
+    """A page that sets every standard field gets every one back, values JSON-safe."""
+    page = replace(
+        _page(
+            rel="all.md",
+            title="All",
+            date=datetime.date(2026, 5, 1),
+            content_type=None,
+            authors=["ann"],
+            tags=["x"],
+        ),
+        description="D",
+        hidden=True,
+        template_override="wide.html",
+        url_override="/all/",
+        url_base_override="docs",
+        slug_override="every",
+        custom_metadata={"when": datetime.date(2026, 1, 2), "nested": {"a": 1}},
+    )
+    front_matter = page_front_matter(page)
+    assert set(STANDARD_FRONT_MATTER_FIELDS) <= set(front_matter)
+    assert front_matter["date"] == "2026-05-01"
+    assert front_matter["when"] == "2026-01-02"
+    assert front_matter["nested"] == {"a": 1}
+    assert list(front_matter) == sorted(front_matter)
 
 
 def test_list_content_reports_the_slugged_url_on_the_path_based_default() -> None:

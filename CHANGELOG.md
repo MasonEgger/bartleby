@@ -389,6 +389,11 @@ The docs site builds on the Scrivener theme, with a corrected listing, excerpt, 
 The CI and release workflows run `just check`, the full gate: ruff, mypy over `src/` and `tests/`, pytest, and the end-to-end smoke test.
 Before, neither type-checked the tests, and the release build could start before its checks finished.
 
+`bartleby render` reports every front matter key in `metadata`: the standard fields the page sets, `title`, `draft`, and `hidden` always, the taxonomy terms, and the custom keys.
+Before, it held `title`, plus `date`, `description`, and `authors` when set.
+In text mode, `--format metadata` prints the path and then one `key: value` line per key, where it printed `<title> (<path>)`.
+`content list` and `content get` carry `hidden` beside `draft`, and `content list` includes hidden pages.
+
 ### Fixed
 
 #### Errors, JSON Output, and Silent Failures
@@ -438,6 +443,9 @@ Before, neither type-checked the tests, and the release build could start before
 
 - A file beside a listing intro, such as `content/blog/cover.png` next to `content/blog/index.md`, belongs to the listing and is copied to `/blog/cover.png`.
   Before, a post in the same directory made the build fail with a shared asset directory error.
+- A listing intro with `draft: true` is left off its listing unless drafts are included (`--include-drafts`, `serve`); the listing is still built, and a quoted `draft` or `hidden` value on an intro is a content error with the hint `use true or false without quotes`.
+  Before, `draft` on an intro was ignored and its text was published.
+  `hidden: true` on an intro has no effect and logs a warning that names the file.
 - The back-to-top link renders inside `main`, so it sits in a landmark.
   Before, it sat between `main` and the footer, and an accessibility audit of a scrolled page reported it as content outside every landmark.
 - A global flag given before the subcommand name is honored: `bartleby --output json validate` prints JSON, `bartleby --quiet build` prints nothing, and `bartleby --config PATH build` reads that file.

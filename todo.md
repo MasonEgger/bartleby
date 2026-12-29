@@ -18,9 +18,9 @@ Mirrors plan.md, one checkbox per step; check off each step as it finalizes.
 
 ## Section 3: Hooks and Validate
 
-- [ ] Step 1: Hook stdout goes to stderr
-- [ ] Step 2: `validate` checks metadata and templates after the hooks
-- [ ] Step 3: The rebuild tests poll through the swap window
+- [x] Step 1: Hook stdout goes to stderr
+- [x] Step 2: `validate` checks metadata and templates after the hooks
+- [x] Step 3: The rebuild tests poll through the swap window
 
 ## Section 4: Final Gate
 

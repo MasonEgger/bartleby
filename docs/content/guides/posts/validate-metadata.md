@@ -89,6 +89,8 @@ Those lines come from four sample pages:
 `bartleby build` runs the same checks.
 It prints each failure as `error [build_error] <file>: <message>` on stderr and exits 1.
 
+Both commands read a page's metadata after your `on_files` hooks run, so a field a hook fills in passes validation the same way in each.
+
 ## Step 4: Use Validate in CI
 
 `bartleby validate` exits 0 on success and 1 on any error.

@@ -158,8 +158,11 @@ bartleby validate [--set KEY.PATH=VALUE] [--base-url URL]
 The checks run in this order:
 
 1. The config loads.
-2. Metadata matches each content type's schema and names known authors (`E001`), each page can be given a URL (`E002`), and each `template:` override in front matter loads (`E003`).
-3. When there is no `E001` or `E002` error, every page body, drafts included, renders the way `build` renders it, [plugin hooks](plugin-hooks.md#hooks-outside-a-build) included.
+2. The pages go through the same phases as in `build`, [plugin hooks](plugin-hooks.md#hooks-outside-a-build) included, so each check reads a page as the hooks left it.
+   Metadata matches each content type's schema and names known authors (`E001`), after `on_files`, so a field an `on_files` hook supplies passes and one it removes is reported.
+   Each page can be given a URL (`E002`).
+   Each `template:` override in front matter loads (`E003`), after `on_env`, so a template an `on_env` hook adds passes.
+3. When there is no `E001` or `E002` error, every page body, drafts included, renders the way `build` renders it.
    A page that fails to render is an `E005` error, such as one that calls an unknown shortcode.
    Two pages with the same output URL are an `E002` error, found just before the bodies render.
    Anything else that stops a build before it writes a page, such as a missing `content/` directory, is an `E005` error too.

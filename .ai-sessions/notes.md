@@ -36,3 +36,29 @@
 - Plan said: move `_jsonable` where both callers can import it, and print the path line first in text mode.
 - Deviated: the converter is the public `content_query.jsonable` (content_query imports nothing from agent_surface.py), the text-mode first line is the path alone, and `content get` picks its spec fields (`title`, `date`, `description`, `authors`, `draft`, `hidden`, and the taxonomy terms) out of `page_front_matter`, so it gains no custom keys.
 - Impact: agent-surface.md has no `render` section, so only cli.md describes the `render` map.
+
+### Section 3, Step 1
+
+- Plan said: write the server's own lines to the stream the server captured at start, if the server test shows they can land on stderr.
+- Deviated: the test showed it (an `on_serve` hook that holds the loop thread sent the worker's `change` and `rebuild` events to stderr), so `DevServer` keeps the stdout it had at construction and `_print_line` writes every stdout line through it: the events, `Rebuilt`, the output directory change, the startup summary, and the Tailwind hint.
+- Impact: a hook running on one thread never moves the server's lines written from another; stderr lines still go through `sys.stderr`.
+
+### Section 3, Step 2
+
+- Plan said: a `BuildError` subclass for the metadata and URL failure carries the environment, and `_cmd_validate` builds `E003` from it.
+- Deviated: the subclass is `PagePlacementError`, and `UrlCollisionError` is now one of them (it carries the pages and, under `env_on_failure`, the environment), and a body that fails to render raises `PageRenderError(BuildError)` with the pages and the environment.
+  Without both, a page with a missing `template:` would no longer be `E003` in a run that also finds a shared URL or an `E005`, which it was before; `files_checked` on an `E005` run also counts the pages, as before.
+  `_cmd_validate` looks up a front matter line through `_front_matter_line`, which gives no line for a page an `on_files` hook added with no file on disk.
+- Impact: `E003` and `files_checked` keep their behavior on every failing path; a missing `content/` directory is still one `E005` with 0 files checked.
+
+### Section 3, Step 1 (redirect)
+
+- Plan said: run the guarded block under `contextlib.redirect_stdout(sys.stderr)`.
+- Deviated: `_plugin_errors` enters `_StdoutRouter.to_stderr()`, which points `sys.stdout` at stderr when the first block opens and puts the replaced stream back after the last, by count, for every thread.
+  `redirect_stdout` restores by stack, so an `on_serve` hook that ended while a rebuild hook ran on the worker let the worker's print reach stdout and left `sys.stdout` pointed at stderr.
+- Impact: a thread a hook starts prints on stderr too, and while any hook runs another thread's print does as well; the server's own stdout lines go through `_print_line` to the stream it held at construction, so they stay on stdout.
+  `test_overlapping_hooks_on_two_threads_route_each_print` and `test_print_from_a_thread_a_hook_starts_goes_to_stderr` cover both.
+
+## Owner Items
+
+- src/bartleby/plugins.py (simplify-dropped, decision): While a hook runs, a print from a thread outside any hook goes to stderr too, where the per-thread version left it on stdout. The last validator pass upheld the drop: the dev server writes its own lines to the stdout it holds from construction, so they stay on stdout.

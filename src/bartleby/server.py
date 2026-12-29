@@ -75,6 +75,7 @@ from bartleby.themes import bundled_theme_root
 if TYPE_CHECKING:
     import concurrent.futures
     from collections.abc import Callable, Sequence
+    from typing import TextIO
 
     from starlette.responses import Response
     from starlette.types import Scope
@@ -542,6 +543,10 @@ class DevServer:
         self.quiet = quiet
         self.quiet_window = quiet_window
         self.last_result: BuildResult | None = None
+        # The stdout the server was started with. A hook runs with ``sys.stdout`` pointed at
+        # stderr, and the loop thread and the rebuild worker each run hooks, so the server's
+        # own lines go here and never through whatever ``sys.stdout`` is at that moment.
+        self._stdout: TextIO = sys.stdout
         # What failed the latest rebuild when it was code, a hook's or Bartleby's own, so
         # its traceback is printed; ``None`` for a mistake in the project's files.
         self._code_failure: Exception | None = None
@@ -662,7 +667,7 @@ class DevServer:
         try:
             resolve_tailwind_binary(cache_dir=cache_dir, allow_download=False)
         except ThemeCompileError:
-            print(
+            self._print_line(
                 "theme override changed but no Tailwind binary is cached; "
                 "run `bartleby theme compile` to refresh the CSS"
             )
@@ -710,8 +715,12 @@ class DevServer:
 
         :param event: A mapping with at least a ``type`` key.
         """
-        sys.stdout.write(json.dumps(event) + "\n")
-        sys.stdout.flush()
+        self._print_line(json.dumps(event))
+
+    def _print_line(self, text: str) -> None:
+        """Write one line of the server's own output to the stdout it was started with."""
+        self._stdout.write(text + "\n")
+        self._stdout.flush()
 
     def rebuild_with_events(self, rel_path: str) -> list[PageError]:
         """Rebuild for one watched change and emit structured ``--events`` output.
@@ -761,7 +770,7 @@ class DevServer:
                 )
             elif not self.quiet:
                 duration_ms = round(result.duration_seconds * 1000)
-                print(f"Rebuilt {result.page_count} pages in {duration_ms} ms", flush=True)
+                self._print_line(f"Rebuilt {result.page_count} pages in {duration_ms} ms")
         return errors
 
     def _follow_output_dir(self, result: BuildResult, *, events: bool) -> None:
@@ -774,7 +783,7 @@ class DevServer:
             return
         site_dir = self.config_path.parent / result.config.output_dir
         if self._files.serve_from(site_dir) and not events and not self.quiet:
-            print(f"Output directory changed to {result.output_dir}", flush=True)
+            self._print_line(f"Output directory changed to {result.output_dir}")
 
     def watch_config_paths(self, config: BartlebyConfig, *, keep_current: bool = False) -> None:
         """Watch the authors file, theme directories, and site icon packs ``config`` names.
@@ -987,7 +996,7 @@ class DevServer:
             if self.events:
                 self.emit_event(startup.to_dict())
             elif not self.quiet:
-                print(render(startup, "text"), flush=True)
+                self._print_line(render(startup, "text"))
             if ready is not None:
                 ready(port)
             await uvicorn_server.serve(sockets=[listener])

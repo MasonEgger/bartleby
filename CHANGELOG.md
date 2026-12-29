@@ -394,10 +394,16 @@ Before, it held `title`, plus `date`, `description`, and `authors` when set.
 In text mode, `--format metadata` prints the path and then one `key: value` line per key, where it printed `<title> (<path>)`.
 `content list` and `content get` carry `hidden` beside `draft`, and `content list` includes hidden pages.
 
+What a hook prints goes to stderr in every output mode, in a handler and in a hook file's top level, so stdout holds only the command's result and `--output json` prints one JSON object.
+Before, a hook's `print` landed in the JSON on stdout.
+A child process the hook starts still writes to Bartleby's own stdout.
+
 ### Fixed
 
 #### Errors, JSON Output, and Silent Failures
 
+- `bartleby validate` checks metadata after the `on_files` hooks and `template:` overrides after the `on_env` hooks, as `build` and `render` do.
+  Before, it checked the files as written, so a required field an `on_files` hook fills in was an `E001` error and a template an `on_env` hook adds was an `E003` error, though the build passed.
 - Any unexpected exception outside a hook is an `internal_error` with a hint to report it, the traceback on stderr, and an error object under `--output json`.
   Before, it was a bare traceback with no JSON.
 - A template or shortcode expression that Python refuses (`{{ page.title + 1 }}`) is a page error with a fix, and so is a template file that is not UTF-8.

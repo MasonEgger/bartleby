@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.metadata
 import inspect
 import sys
+import threading
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,6 +17,7 @@ from bartleby.errors import format_error
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from typing import TextIO
 
 PLUGIN_ENTRY_POINT_GROUP = "bartleby.plugins"
 
@@ -79,6 +81,42 @@ class PluginError(Exception):
         return format_error(self.message, source=self.source, key_path=self.event, hint=self.hint)
 
 
+class _StdoutRouter:
+    """Points ``sys.stdout`` at stderr when the first hook starts and back after the last.
+
+    The whole process is redirected while any hook runs, so a thread a hook starts prints
+    on stderr too. A count, not a stack, decides when ``sys.stdout`` goes back, because
+    hooks on two threads can end in either order.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._open = 0
+        self._original: TextIO | None = None
+        self._redirected: TextIO | None = None
+
+    @contextmanager
+    def to_stderr(self) -> Iterator[None]:
+        """Send ``sys.stdout`` writes to ``sys.stderr``, as it was when the first block opened."""
+        with self._lock:
+            if self._open == 0:
+                self._original, self._redirected = sys.stdout, sys.stderr
+                sys.stdout = sys.stderr
+            self._open += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._open -= 1
+                # A stream someone else installed meanwhile is theirs to keep.
+                if self._open == 0 and sys.stdout is self._redirected:
+                    assert self._original is not None
+                    sys.stdout = self._original
+
+
+_STDOUT_ROUTER = _StdoutRouter()
+
+
 @contextmanager
 def _plugin_errors(
     event: str,
@@ -92,6 +130,10 @@ def _plugin_errors(
     That includes ``SystemExit``: a hook's ``sys.exit()`` would otherwise end a build in
     silence, or stop the dev server's rebuild thread. Ctrl+C is left alone.
 
+    What the plugin code prints goes to stderr for the length of the block, so stdout
+    holds only the command's result in every output mode. Every thread's ``sys.stdout``
+    is redirected while any block is open; ``sys.stderr`` is read when the first one opens.
+
     :param event: The event being dispatched, or ``import``.
     :param locate: Names the source of the code; called only after a failure.
     :param passthrough: Exception types that leave the block unchanged.
@@ -99,7 +141,8 @@ def _plugin_errors(
     :raises PluginError: From the original exception.
     """
     try:
-        yield
+        with _STDOUT_ROUTER.to_stderr():
+            yield
     except passthrough:
         raise
     except (Exception, SystemExit) as exc:

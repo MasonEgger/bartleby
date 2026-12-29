@@ -336,6 +336,20 @@ def _fetch(port: int, path: str = "/") -> str:
     return body.decode("utf-8")
 
 
+def _fetch_or_none(port: int, path: str = "/") -> str | None:
+    """GET ``path`` like :func:`_fetch`, but return ``None`` for a 404.
+
+    A request that lands while a rebuild swaps the output directory in gets a 404 by
+    decision, so a condition that waits for a rebuild polls through it with this.
+    """
+    try:
+        return _fetch(port, path)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+
+
 def _run_and_fetch_root(project: Path) -> str:
     """Start ``DevServer.run`` in a worker thread, fetch ``/``, then shut down.
 
@@ -409,20 +423,9 @@ def test_run_rebuilds_on_watched_content_change(project: Path) -> None:
         (project / "content" / "index.md").write_text(
             "---\ntitle: Home\n---\n\nWatcher rebuild marker.\n", encoding="utf-8"
         )
-        deadline = time.monotonic() + 10
-        body = ""
-        last_error: OSError | None = None
-        while time.monotonic() < deadline:
-            try:
-                body = _fetch(port)
-            except OSError as error:
-                # The first fetch can land before the rebuild finished. Keep polling.
-                last_error = error
-            else:
-                if "Watcher rebuild marker." in body:
-                    break
-            time.sleep(0.1)
-        assert "Watcher rebuild marker." in body, f"last error: {last_error!r}"
+        assert _wait_for(lambda: "Watcher rebuild marker." in (_fetch_or_none(port) or "")), (
+            "the content edit never rebuilt"
+        )
     finally:
         stop_running_server(server, worker)
 
@@ -1111,7 +1114,9 @@ def test_run_rebuilds_when_a_path_theme_template_changes(
     try:
         assert "own footer" in _fetch(port)
         partial.write_text("<footer>edited footer</footer>\n", encoding="utf-8")
-        assert _wait_for(lambda: "edited footer" in _fetch(port)), "the theme edit never rebuilt"
+        assert _wait_for(lambda: "edited footer" in (_fetch_or_none(port) or "")), (
+            "the theme edit never rebuilt"
+        )
     finally:
         stop_running_server(server, worker)
 
@@ -1619,3 +1624,92 @@ def test_watcher_forwards_directory_deletes_and_moves_only(tmp_path: Path) -> No
     )
     handler.dispatch(DirModifiedEvent(str(tmp_path / "content")))
     assert changes == ["content/articles", "content/guides"]
+
+
+def test_serve_json_stdout_holds_only_json_while_a_hook_prints(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Under ``serve --output json`` stdout holds only JSON lines while hooks print.
+
+    The ``on_serve`` handler prints and then holds the loop thread inside its hook while a
+    rebuild runs on the worker thread, whose own ``on_page_markdown`` handler prints too. The
+    worker's ``change`` and ``rebuild`` lines still reach stdout, and the hook text reaches stderr.
+    """
+    hooks_dir = project / "hooks"
+    hooks_dir.mkdir(exist_ok=True)
+    started, release = project / "serve-started", project / "serve-release"
+    (hooks_dir / "loud.py").write_text(
+        "import time\n"
+        "from pathlib import Path\n\n"
+        "ROOT = Path(__file__).parent.parent\n\n\n"
+        "def on_page_markdown(markdown, **kwargs):\n"
+        "    print('page hook says hi')\n\n\n"
+        "def on_serve(server, config):\n"
+        "    print('serve hook says hi')\n"
+        "    (ROOT / 'serve-started').touch()\n"
+        "    deadline = time.monotonic() + 10\n"
+        "    while not (ROOT / 'serve-release').exists() and time.monotonic() < deadline:\n"
+        "        time.sleep(0.02)\n",
+        encoding="utf-8",
+    )
+    servers: list[DevServer] = []
+
+    class RecordedServer(DevServer):
+        def run(self, *, ready: Callable[[int], None] | None = None) -> None:
+            servers.append(self)
+            super().run(ready=ready)
+
+    monkeypatch.setattr("bartleby.server.DevServer", RecordedServer)
+    argv = ["serve", "--config", str(project / "bartleby.yml"), "--port", "0", "--output", "json"]
+    worker = threading.Thread(target=main, args=(argv,), daemon=True)
+    worker.start()
+    out_seen, err_seen = "", ""
+    try:
+        assert _wait_for(started.exists), "on_serve never ran"
+        (project / "content" / "index.md").write_text(
+            "---\ntitle: Home\n---\n\nEdited.\n", encoding="utf-8"
+        )
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and '"type": "rebuild"' not in out_seen:
+            captured = capsys.readouterr()
+            out_seen, err_seen = out_seen + captured.out, err_seen + captured.err
+            time.sleep(0.05)
+        release.touch()
+        out_seen += _events_until(capsys, '"type": "ready"')
+    finally:
+        release.touch()
+        stop_running_server(servers[0], worker)
+    err_seen += capsys.readouterr().err
+    events = [json.loads(line) for line in out_seen.splitlines() if line.strip()]
+    assert [event["type"] for event in events] == ["change", "rebuild", "ready"]
+    assert "serve hook says hi" in err_seen
+    assert "page hook says hi" in err_seen
+
+
+def test_a_rebuild_wait_polls_through_a_missing_output_directory(project: Path) -> None:
+    """A condition built on :func:`_fetch_or_none` passes once the output is back.
+
+    The first request lands while the output directory is gone, as in the swap window, and
+    gets a 404; the condition then puts the directory back and the next request serves it.
+    """
+    server = DevServer(project / "bartleby.yml", host="127.0.0.1", port=0)
+    worker, port = start_running_server(server)
+    site, away = project / "site", project / "site-away"
+    seen: list[str | None] = []
+
+    def served_again() -> bool:
+        body = _fetch_or_none(port)
+        seen.append(body)
+        if body is None:
+            away.rename(site)
+        return body is not None and "Welcome" in body
+
+    try:
+        # Served once first, as the server has by the time any rebuild swaps the output.
+        assert "Welcome" in _fetch(port)
+        site.rename(away)
+        assert _wait_for(served_again)
+    finally:
+        stop_running_server(server, worker)
+    assert seen[0] is None
+    assert len(seen) == 2

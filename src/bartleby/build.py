@@ -243,8 +243,54 @@ class BuildError(Exception):
         super().__init__(f"build failed with {len(errors)} error(s): {summary}")
 
 
-class UrlCollisionError(BuildError):
+class PagePlacementError(BuildError):
+    """Raised before any page body renders when a page cannot be given its place.
+
+    The pages are the ones ``on_files`` plugins left, so ``validate`` reports each problem
+    against the page as the build saw it.
+
+    :ivar metadata_errors: Every metadata problem, each with the field it names.
+    :ivar url_errors: Every page that has no output URL, or shares one.
+    :ivar pages: The content pages as the ``on_files`` plugins left them.
+    :ivar env: The Jinja environment after ``on_env`` plugins ran, when the caller of
+        :func:`render_content` asked for it with ``env_on_failure``; otherwise ``None``.
+    """
+
+    def __init__(
+        self,
+        metadata_errors: list[ValidationError],
+        url_errors: list[PageError],
+        pages: list[Page],
+    ) -> None:
+        metadata_page_errors = [
+            PageError(file_path=error.file_path, message=error.message)
+            for error in metadata_errors
+        ]
+        super().__init__(metadata_page_errors + url_errors)
+        self.metadata_errors = metadata_errors
+        self.url_errors = url_errors
+        self.pages = pages
+        self.env: Environment | None = None
+
+
+class PageRenderError(BuildError):
+    """Raised once every page has its place, when one or more page bodies fail to render.
+
+    :ivar pages: The content pages as the ``on_files`` plugins left them.
+    :ivar env: The Jinja environment after ``on_env`` plugins ran.
+    """
+
+    def __init__(self, errors: list[PageError], pages: list[Page], env: Environment) -> None:
+        super().__init__(errors)
+        self.pages = pages
+        self.env = env
+
+
+class UrlCollisionError(PagePlacementError):
     """Raised before any page body renders when two or more pages have one output URL."""
+
+    def __init__(self, errors: list[PageError], pages: list[Page]) -> None:
+        super().__init__([], errors, pages)
 
 
 #: The author-facing error types, each reported as one labeled line. The CLI maps each to
@@ -429,6 +475,7 @@ class RenderedContent:
     :ivar crossref_errors: Every unresolved cross-reference, once per file and target.
     :ivar draft_collisions: Each output URL that pages share only because drafts were read
         too, so a normal build passes and one with drafts fails.
+    :ivar env: The Jinja environment after ``on_env`` plugins ran.
     """
 
     config: BartlebyConfig
@@ -439,6 +486,7 @@ class RenderedContent:
     diagnostics: list[PageDiagnostic]
     crossref_errors: list[CrossRefError]
     draft_collisions: list[PageError]
+    env: Environment
 
 
 def render_content(
@@ -447,6 +495,7 @@ def render_content(
     command: str = "export",
     include_drafts: bool = False,
     overrides: list[str] | None = None,
+    env_on_failure: bool = False,
 ) -> RenderedContent:
     """Render the content pages' bodies through the build's own render phase.
 
@@ -465,21 +514,32 @@ def render_content(
         reach drafts.
     :param overrides: ``key.path=value`` config overrides; see
         :func:`bartleby.config.load_config`.
+    :param env_on_failure: When ``True``, a :class:`PagePlacementError` still creates the
+        Jinja environment and fires ``on_env`` before it leaves, and carries the environment,
+        so ``validate`` can check ``template:`` overrides against what the hooks added.
     :returns: The final config, the pages with ``rendered_content`` set, and what the render
         found.
-    :raises UrlCollisionError: When published or generated pages share an output URL.
-    :raises BuildError: When metadata validation or a page's render fails.
+    :raises PagePlacementError: When metadata validation fails or a page has no URL of its
+        own; :class:`UrlCollisionError` when pages share one.
+    :raises PageRenderError: When a page's render fails.
     :raises PluginError: When a hook fails.
     """
     state = _load_inputs(config_path, None, command=command, overrides=overrides)
     state.draft_sources = frozenset(page.source_path for page in state.pages if page.draft)
     with _pair_failure_hooks(state.plugins):
-        _filter_and_validate(state, include_drafts=include_drafts)
+        try:
+            _filter_and_validate(state, include_drafts=include_drafts)
+        except PagePlacementError as exc:
+            if env_on_failure:
+                exc.env = _plugin_env(state)
+            raise
         _render_page_bodies(state, strict=False)
     # A failed render already fired on_build_error and on_shutdown in _pair_failure_hooks, and
     # a failure in on_shutdown must not fire them again.
     state.plugins.run_lifecycle("on_shutdown")
 
+    # _filter_and_validate always sets the environment; narrow for the type checker.
+    assert state.env is not None
     # A page may hold the same broken link more than once.
     crossref_errors: list[CrossRefError] = []
     for error in state.crossref_errors:
@@ -494,6 +554,7 @@ def render_content(
         diagnostics=state.diagnostics,
         crossref_errors=crossref_errors,
         draft_collisions=state.draft_collisions,
+        env=state.env,
     )
 
 
@@ -831,8 +892,8 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     pages), navigation, the Jinja environment, the markdown renderer, data
     files, and build info.
 
-    :raises BuildError: When metadata validation fails, or a page cannot be given a URL.
-    :raises UrlCollisionError: When two or more pages share an output URL.
+    :raises PagePlacementError: When metadata validation fails, or a page cannot be given a
+        URL; :class:`UrlCollisionError` when two or more pages share an output URL.
     """
     config = state.config
     plugins = state.plugins
@@ -849,12 +910,9 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     state.pages = pages
 
     metadata_errors = validate_all_metadata(pages, config, state.authors)
-    page_errors = [
-        PageError(file_path=error.file_path, message=error.message) for error in metadata_errors
-    ]
-    page_errors += assign_urls(pages, config, metadata_errors)
-    if page_errors:
-        raise BuildError(page_errors)
+    url_errors = assign_urls(pages, config, metadata_errors)
+    if metadata_errors or url_errors:
+        raise PagePlacementError(metadata_errors, url_errors, pages)
 
     # A hidden page adds no term, so a term only hidden pages carry gets no page.
     state.taxonomy_data = build_taxonomies(drop_hidden(pages), config)
@@ -876,11 +934,17 @@ def _filter_and_validate(state: _BuildState, *, include_drafts: bool) -> None:
     link_pages(nav)
     state.nav = plugins.run_event("on_nav", nav, config=config)
 
-    env = create_jinja_env(config, state.project_dir, state.theme)
-    state.env = plugins.run_event("on_env", env, config=config)
+    state.env = _plugin_env(state)
 
     state.data = load_data_files(state.project_dir)
     state.build_info = BuildInfo(date=datetime.date.today(), bartleby_version=bartleby.__version__)
+
+
+def _plugin_env(state: _BuildState) -> Environment:
+    """Create the site's Jinja environment and pass it through the ``on_env`` plugins."""
+    env = create_jinja_env(state.config, state.project_dir, state.theme)
+    environment: Environment = state.plugins.run_event("on_env", env, config=state.config)
+    return environment
 
 
 def _check_url_collisions(state: _BuildState, listing_pages: list[Page]) -> None:
@@ -902,7 +966,7 @@ def _check_url_collisions(state: _BuildState, listing_pages: list[Page]) -> None
         state.draft_collisions = collisions
         collisions = find_url_collisions(built + built_terms + listing_pages, config, config_name)
     if collisions:
-        raise UrlCollisionError(collisions)
+        raise UrlCollisionError(collisions, state.pages)
 
 
 def _create_staging_dir(state: _BuildState) -> None:
@@ -1041,8 +1105,8 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
     ``state``. The build and :func:`render_content` both call this, so the body a command
     reads is the HTML the built page embeds.
 
-    :raises BuildError: When a page fails to render, or when ``strict`` is set and a
-        cross-reference is broken.
+    :raises PageRenderError: When a page fails to render.
+    :raises BuildError: When ``strict`` is set and a cross-reference is broken.
     """
     config = state.config
     plugins = state.plugins
@@ -1103,7 +1167,7 @@ def _render_page_bodies(state: _BuildState, *, strict: bool) -> None:
             page.excerpt = html_to_plain_text(page.excerpt_html)
 
     if page_errors:
-        raise BuildError(page_errors)
+        raise PageRenderError(page_errors, state.pages, state.env)
 
     # Cross-reference resolution needs every page rendered before any rewriting,
     # so it lives between the markdown loop above and the template loop below.

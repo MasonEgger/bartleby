@@ -29,8 +29,8 @@ from bartleby.build import (
     LABELED_ERRORS,
     BuildError,
     PageError,
-    UrlCollisionError,
-    assign_urls,
+    PagePlacementError,
+    PageRenderError,
     async_build,
     build_dry_run,
     calculate_readtime,
@@ -68,7 +68,7 @@ from bartleby.content_shapes import CONTENT_SHAPES
 from bartleby.errors import describe_value_error, format_error
 from bartleby.export import export_content
 from bartleby.linting import RULES, RULES_BY_ID, lint_site
-from bartleby.metadata import validate_all_metadata, validate_standard_fields
+from bartleby.metadata import validate_standard_fields
 from bartleby.navigation import content_type_dirs, nav_lists_source
 from bartleby.output import (
     BuildOutput,
@@ -114,6 +114,8 @@ from bartleby.theme_loader import (
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from jinja2 import Environment
 
     from bartleby.config import BartlebyConfig
     from bartleby.content import Page
@@ -1152,83 +1154,117 @@ def _cmd_build(args: argparse.Namespace) -> BuildOutput | DryRunOutput:
 def _cmd_validate(args: argparse.Namespace) -> ValidateOutput:
     """Check the config and every page, drafts included, without writing output.
 
-    Metadata, output URLs, and ``template:`` overrides are checked first. Once metadata and
-    URLs are valid, the page bodies render through the build's own phases, plugin hooks
-    included, which finds broken cross-references, pages that fail to render, and
-    markwright's render problems (Design 17).
+    The pages go through the build's own phases, plugin hooks included, so metadata and
+    output URLs are checked after ``on_files`` and ``template:`` overrides after ``on_env``.
+    Once metadata and URLs are valid, the page bodies render, which finds broken
+    cross-references, pages that fail to render, and markwright's render problems
+    (Design 17).
     """
     config_path = _resolve_config_path(args)
-    project_dir = config_path.parent
-    overrides = _config_overrides(args)
-    config = load_config(config_path, overrides)
-    authors = load_authors(config.config_dir / config.authors_file)
-    pages, _assets = discover_content(config, project_dir / "content")
-    pages_by_path = {page.source_path: page for page in pages}
-
-    metadata_errors = validate_all_metadata(pages, config, authors)
-    errors: list[ValidationError] = [
-        ValidationError(
-            file=error.file_path,
-            line=front_matter_key_line(pages_by_path[Path(error.file_path)], error.field),
-            field=error.field,
-            # The line prints the field itself, so a message that opens with it drops that.
-            message=error.message.removeprefix(f"{error.field}: "),
-            code="E001",
+    unrendered_note = "cross-references are checked once every page renders"
+    try:
+        rendered = render_content(
+            config_path,
+            command="validate",
+            include_drafts=True,
+            overrides=_config_overrides(args),
+            env_on_failure=True,
         )
-        for error in metadata_errors
-    ]
-    errors += _url_errors(assign_urls(pages, config, metadata_errors))
-    renderable = not errors
-    errors += _validate_template_overrides(pages, config, project_dir)
-
-    warnings: list[ValidationError] = []
-    note: str | None = None
-    unplaced_note = "page bodies and cross-references are checked once metadata and URLs are valid"
-    if renderable:
-        try:
-            rendered = render_content(
-                config_path, command="validate", include_drafts=True, overrides=overrides
+    except PagePlacementError as exc:
+        # env_on_failure fires on_env before the error leaves, so the environment is set.
+        assert exc.env is not None
+        pages_by_path = {page.source_path: page for page in exc.pages}
+        errors: list[ValidationError] = [
+            ValidationError(
+                file=error.file_path,
+                line=_front_matter_line(pages_by_path.get(Path(error.file_path)), error.field),
+                field=error.field,
+                # The line prints the field itself, so a message that opens with it drops that.
+                message=error.message.removeprefix(f"{error.field}: "),
+                code="E001",
             )
-        except UrlCollisionError as exc:
-            note = unplaced_note
-            errors += _url_errors(exc.errors)
-        except BuildError as exc:
-            note = "cross-references are checked once every page renders"
-            errors += [
-                ValidationError(
-                    file=error.file_path, line=None, field="", message=error.message, code="E005"
-                )
-                for error in exc.errors
-            ]
-        else:
-            errors += _url_errors(rendered.draft_collisions)
-            pages_by_path |= {intro.source_path: intro for intro in rendered.intros}
-            errors += [
-                ValidationError(
-                    file=error.source_path,
-                    line=_link_line(pages_by_path.get(Path(error.source_path)), error.target_path),
-                    field="",
-                    message=format_error(error.message, hint=error.hint),
-                    code="E004",
-                )
-                for error in rendered.crossref_errors
-            ]
-            warnings = [
-                ValidationError(
-                    file=diagnostic.file_path,
-                    line=diagnostic.line,
-                    field="",
-                    message=format_error(diagnostic.message, hint=diagnostic.hint),
-                    code="W001",
-                )
-                for diagnostic in rendered.diagnostics
-            ]
-    else:
-        note = unplaced_note
+            for error in exc.metadata_errors
+        ]
+        errors += _url_errors(exc.url_errors)
+        errors += _validate_template_overrides(exc.pages, exc.env)
+        return ValidateOutput(
+            valid=False,
+            files_checked=len(exc.pages),
+            errors=errors,
+            warnings=[],
+            note="page bodies and cross-references are checked once metadata and URLs are valid",
+        )
+    except PageRenderError as exc:
+        errors = _validate_template_overrides(exc.pages, exc.env) + _render_errors(exc.errors)
+        return ValidateOutput(
+            valid=False,
+            files_checked=len(exc.pages),
+            errors=errors,
+            warnings=[],
+            note=unrendered_note,
+        )
+    except BuildError as exc:
+        # The content/ directory is missing, so no page was read.
+        return ValidateOutput(
+            valid=False,
+            files_checked=0,
+            errors=_render_errors(exc.errors),
+            warnings=[],
+            note=unrendered_note,
+        )
 
+    pages_by_path = {page.source_path: page for page in rendered.pages}
+    errors = _url_errors(rendered.draft_collisions)
+    errors += _validate_template_overrides(rendered.pages, rendered.env)
+    pages_by_path |= {intro.source_path: intro for intro in rendered.intros}
+    errors += [
+        ValidationError(
+            file=error.source_path,
+            line=_link_line(pages_by_path.get(Path(error.source_path)), error.target_path),
+            field="",
+            message=format_error(error.message, hint=error.hint),
+            code="E004",
+        )
+        for error in rendered.crossref_errors
+    ]
+    warnings = [
+        ValidationError(
+            file=diagnostic.file_path,
+            line=diagnostic.line,
+            field="",
+            message=format_error(diagnostic.message, hint=diagnostic.hint),
+            code="W001",
+        )
+        for diagnostic in rendered.diagnostics
+    ]
     return ValidateOutput(
-        valid=not errors, files_checked=len(pages), errors=errors, warnings=warnings, note=note
+        valid=not errors,
+        files_checked=len(rendered.pages),
+        errors=errors,
+        warnings=warnings,
+        note=None,
     )
+
+
+def _front_matter_line(page: Page | None, key: str) -> int | None:
+    """The line of ``key`` in a page's file, or ``None`` when no file on disk holds the page.
+
+    :param page: The page as the hooks left it, or ``None`` when no page has that path.
+    :param key: The front matter key.
+    """
+    if page is None or not page.abs_source_path.is_file():
+        return None
+    return front_matter_key_line(page, key)
+
+
+def _render_errors(errors: list[PageError]) -> list[ValidationError]:
+    """The ``E005`` form of each page that failed before its body could be checked."""
+    return [
+        ValidationError(
+            file=error.file_path, line=None, field="", message=error.message, code="E005"
+        )
+        for error in errors
+    ]
 
 
 def _url_errors(errors: list[PageError]) -> list[ValidationError]:
@@ -1261,18 +1297,14 @@ def _link_line(page: Page | None, target: str) -> int | None:
     return source_line(page, *(re.compile(opener + written) for opener in _LINK_OPENERS))
 
 
-def _validate_template_overrides(
-    pages: list[Page], config: BartlebyConfig, project_dir: Path
-) -> list[ValidationError]:
-    """Report pages whose ``template:`` override is missing or does not load."""
-    from bartleby.templates import (
-        create_jinja_env,
-        missing_override_hint,
-        template_error_hint,
-        template_errors,
-    )
+def _validate_template_overrides(pages: list[Page], env: Environment) -> list[ValidationError]:
+    """Report pages whose ``template:`` override is missing or does not load.
 
-    env = create_jinja_env(config, project_dir)
+    :param pages: The pages as the hooks left them.
+    :param env: The site's Jinja environment after ``on_env`` plugins ran.
+    """
+    from bartleby.templates import missing_override_hint, template_error_hint, template_errors
+
     errors: list[ValidationError] = []
     for page in pages:
         if page.template_override is None:
@@ -1290,7 +1322,7 @@ def _validate_template_overrides(
         errors.append(
             ValidationError(
                 file=str(page.source_path),
-                line=front_matter_key_line(page, "template"),
+                line=_front_matter_line(page, "template"),
                 field="template",
                 message=format_error(problem, hint=hint),
                 code="E003",

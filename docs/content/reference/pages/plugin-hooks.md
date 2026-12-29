@@ -24,8 +24,15 @@ A handler with side effects, such as writing a file or calling a service, runs d
 If the command fails after the config and the hooks load, `on_build_error` fires first, then `on_shutdown`, each once.
 
 `on_page_context`, `on_post_page`, `on_post_build`, and `on_serve` never fire during these commands.
-`validate` fires no hooks while the site has a metadata or URL error, because it renders no page until those are fixed.
+`validate` checks metadata after `on_files` and `template:` overrides after `on_env`.
+While the site has a metadata or URL error it renders no page, so it fires `on_startup`, `on_config`, `on_pre_build`, `on_files`, and `on_env`, then `on_build_error` and `on_shutdown`; `on_nav` and the per-page events do not fire.
 `bartleby export` without `--include-html` only reads content and fires no hooks.
+
+## Hook Output
+
+What a hook prints goes to stderr in every output mode, so stdout holds only the command's result.
+That covers `print` and `sys.stdout.write` in a handler and in a hook file's top level while it loads, so `bartleby --output json build` still prints one JSON object on stdout.
+A child process the hook starts is not redirected: it writes to the stdout Bartleby was started with.
 
 ## Return Values
 

@@ -3995,3 +3995,237 @@ def test_page_with_an_unreadable_hidden_value_is_never_listed(
     )
     assert "visible" in output + skills or "shown.md" in output
     assert "leak" not in output + skills
+
+
+_PRINTING_HOOK = (
+    "def on_page_markdown(markdown, **kwargs):\n    print('hook says hi')\n    return None\n"
+)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["build"],
+        ["validate"],
+        ["render", "content/index.md"],
+        ["lint"],
+    ],
+    ids=["build", "validate", "render", "lint"],
+)
+def test_hook_print_leaves_json_stdout_one_object(
+    argv: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Under ``--output json`` a hook's ``print`` is on stderr, and stdout is one JSON object."""
+    _enter_site(tmp_path, monkeypatch, {"hooks/h.py": _PRINTING_HOOK})
+    capsys.readouterr()
+    main(["--output", "json", *argv])
+    captured = capsys.readouterr()
+    assert isinstance(json.loads(captured.out), dict)
+    assert "hook says hi" not in captured.out
+    assert "hook says hi" in captured.err
+
+
+def test_hook_print_in_text_build_goes_to_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A text-mode build prints the hook's text on stderr and its ``Built`` line on stdout."""
+    _enter_site(tmp_path, monkeypatch, {"hooks/h.py": _PRINTING_HOOK})
+    capsys.readouterr()
+    main(["build"])
+    captured = capsys.readouterr()
+    assert "hook says hi" in captured.err
+    assert "hook says hi" not in captured.out
+    assert "Built" in captured.out
+
+
+_OWNER_CONFIG = (
+    "site: {title: T, url: https://example.com}\n"
+    "content_types:\n  blog:\n    path: blog\n    metadata:\n"
+    "      owner: {type: string, required: true}\n"
+)
+
+
+def _validate_codes(payload: dict[str, Any]) -> list[tuple[str, str, int | None, str]]:
+    """Each error's code, file, line, and field, in order."""
+    return [
+        (error["code"], error["file"], error["line"], error["field"])
+        for error in payload["errors"]
+    ]
+
+
+def test_validate_passes_a_required_field_an_on_files_hook_sets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A required field an ``on_files`` hook supplies passes ``validate``, as in ``build``."""
+    hook = (
+        "def on_files(pages, config):\n"
+        "    for page in pages:\n"
+        "        page.custom_metadata['owner'] = 'hook'\n"
+    )
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {"bartleby.yml": _OWNER_CONFIG, "content/blog/a.md": "A.\n", "hooks/h.py": hook},
+    )
+    payload = _json_result(capsys, "validate")
+    assert payload["valid"] is True
+    assert payload["errors"] == []
+    assert payload["files_checked"] == 2
+
+
+def test_validate_reports_a_field_an_on_files_hook_removes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A removed field is ``E001`` with its name; the line is the key's when the file holds it."""
+    hook = (
+        "def on_files(pages, config):\n"
+        "    for page in pages:\n"
+        "        page.custom_metadata.pop('owner', None)\n"
+    )
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "bartleby.yml": _OWNER_CONFIG,
+            "content/blog/a.md": "---\nowner: me\n---\nA.\n",
+            "content/blog/b.md": "---\ntitle: B\n---\nB.\n",
+            "hooks/h.py": hook,
+        },
+    )
+    payload = _failed_validation(capsys)
+    assert _validate_codes(payload) == [
+        ("E001", "blog/a.md", 2, "owner"),
+        ("E001", "blog/b.md", None, "owner"),
+    ]
+
+
+def test_validate_reports_an_error_on_a_page_an_on_files_hook_adds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A page with no file behind it is ``E001`` with no line, not a crash."""
+    hook = (
+        "import dataclasses\n"
+        "from pathlib import Path\n\n"
+        "def on_files(pages, config):\n"
+        "    model = next(page for page in pages if page.content_type_name == 'blog')\n"
+        "    extra = dataclasses.replace(\n"
+        "        model,\n"
+        "        source_path=Path('blog/virtual.md'),\n"
+        "        abs_source_path=model.abs_source_path.with_name('virtual.md'),\n"
+        "        custom_metadata={},\n"
+        "    )\n"
+        "    return [*pages, extra]\n"
+    )
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "bartleby.yml": _OWNER_CONFIG,
+            "content/blog/a.md": "---\nowner: me\n---\nA.\n",
+            "hooks/h.py": hook,
+        },
+    )
+    payload = _failed_validation(capsys)
+    assert _validate_codes(payload) == [("E001", "blog/virtual.md", None, "owner")]
+    assert payload["files_checked"] == 3
+
+
+def test_validate_passes_a_template_an_on_env_hook_adds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A ``template:`` override that only an ``on_env`` hook's loader holds passes."""
+    hook = (
+        "import jinja2\n\n"
+        "def on_env(env, config):\n"
+        "    env.loader = jinja2.ChoiceLoader(\n"
+        "        [jinja2.DictLoader({'extra.html': '{{ page.title }}'}), env.loader]\n"
+        "    )\n"
+        "    return env\n"
+    )
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {"content/about.md": "---\ntemplate: extra.html\n---\nAbout.\n", "hooks/h.py": hook},
+    )
+    payload = _json_result(capsys, "validate")
+    assert payload["valid"] is True
+
+
+def test_validate_reports_a_metadata_page_and_a_template_page_in_one_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``E001`` on one page and ``E003`` on another both print, then the note, never ``E005``."""
+    _enter_site(
+        tmp_path,
+        monkeypatch,
+        {
+            "bartleby.yml": _OWNER_CONFIG,
+            "content/blog/a.md": "A.\n",
+            "content/about.md": "---\ntitle: About\ntemplate: gone.html\n---\nAbout.\n",
+        },
+    )
+    note = "page bodies and cross-references are checked once metadata and URLs are valid"
+    payload = _failed_validation(capsys)
+    assert _validate_codes(payload) == [
+        ("E001", "blog/a.md", None, "owner"),
+        ("E003", "about.md", 3, "template"),
+    ]
+    assert payload["note"] == note
+    assert set(payload) == {"valid", "errors", "warnings", "files_checked", "note"}
+    for error in payload["errors"]:
+        assert set(error) == {"file", "line", "field", "message", "code"}
+    out, _err = _run_failing(capsys, "validate")
+    assert out.splitlines()[-1] == f"note: {note}"
+    assert "[E005]" not in out
+
+
+def test_validate_with_a_metadata_error_pairs_startup_and_shutdown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``on_startup`` gets ``validate`` once and ``on_shutdown`` fires once on an ``E001`` run."""
+    site = _site_with_event_recorder(tmp_path, monkeypatch)
+    (site / "content" / "blog" / "posts" / "bad.md").write_text(
+        "---\ntitle: Bad\ndate: never\n---\nBad.\n", encoding="utf-8"
+    )
+    payload = _failed_validation(capsys)
+    assert "E001" in [error["code"] for error in payload["errors"]]
+    fired = (site / "fired.log").read_text(encoding="utf-8").splitlines()
+    assert fired.count("on_startup validate") == 1
+    assert [event for event in fired if event.startswith("on_startup")] == ["on_startup validate"]
+    assert fired.count("on_shutdown") == 1
+    assert fired[-1] == "on_shutdown"
+    assert fired.index("on_files") < fired.index("on_env")
+    assert "on_nav" not in fired
+
+
+@pytest.mark.parametrize(
+    ("files", "first_code"),
+    [
+        (
+            {
+                "content/a.md": "---\nurl: /same/\n---\nA.\n",
+                "content/b.md": "---\nurl: /same/\n---\n",
+            },
+            "E002",
+        ),
+        ({"content/c.md": "[% nope %]\n"}, "E005"),
+    ],
+    ids=["collision", "render"],
+)
+def test_validate_checks_templates_beside_a_collision_or_a_render_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    files: dict[str, str],
+    first_code: str,
+) -> None:
+    """A missing ``template:`` is ``E003`` even when another page fails later in the run."""
+    page = "---\ntitle: About\ntemplate: gone.html\n---\nAbout.\n"
+    _enter_site(tmp_path, monkeypatch, {"content/about.md": page, **files})
+    payload = _failed_validation(capsys)
+    codes = sorted({error["code"] for error in payload["errors"]})
+    assert codes == sorted({first_code, "E003"})
+    assert payload["files_checked"] == 2 + len(files)

@@ -51,6 +51,7 @@ Most events pass a value through the handlers.
 A handler that returns `None` leaves the value unchanged.
 Any other return value replaces it for the handlers that run next.
 That rule makes a hook safe to write as "change this page if it matches, otherwise do nothing."
+What a hook prints goes to stderr in every output mode, so stdout holds only the command's result.
 
 ## When a Hook Fails
 

@@ -7,7 +7,9 @@ import importlib.metadata
 import json
 import shutil
 import sys
+import threading
 import types
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -963,3 +965,185 @@ def test_render_and_validate_fire_the_events_through_on_page_content(
         "on_page_content",
         "on_shutdown",
     ]
+
+
+def test_handler_print_goes_to_stderr(capsys: pytest.CaptureFixture[str]) -> None:
+    """What a handler prints lands on stderr, so stdout holds only the command's result."""
+    collection = PluginCollection()
+
+    def handler(item: str, **_: object) -> None:
+        print("hi")
+
+    collection.register("on_config", handler)
+    collection.run_event("on_config", "value")
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "hi\n"
+
+
+def test_handler_stdout_write_goes_to_stderr(capsys: pytest.CaptureFixture[str]) -> None:
+    """A handler that writes to ``sys.stdout`` directly is redirected as well."""
+    collection = PluginCollection()
+
+    def handler(item: str, **_: object) -> None:
+        sys.stdout.write("direct\n")
+
+    collection.register("on_config", handler)
+    collection.run_event("on_config", "value")
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "direct\n"
+
+
+def test_hook_file_print_at_import_goes_to_stderr(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A ``hooks/*.py`` file whose top level prints writes to stderr while it loads."""
+    hooks_dir = tmp_path / "hooks"
+    hooks_dir.mkdir()
+    (hooks_dir / "loud.py").write_text("print('loading')\n", encoding="utf-8")
+    discover_hooks(tmp_path)
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "loading\n"
+
+
+def test_stdout_is_restored_after_a_handler_returns_or_raises() -> None:
+    """``sys.stdout`` is the stream it was before the call, on return and on a raise."""
+    collection = PluginCollection()
+    before = sys.stdout
+
+    def quiet(item: str, **_: object) -> None:
+        return None
+
+    def failing(item: str, **_: object) -> None:
+        raise ValueError("boom")
+
+    collection.register("on_config", quiet)
+    collection.run_event("on_config", "value")
+    assert sys.stdout is before
+
+    collection.register("on_pre_build", failing)
+    with pytest.raises(PluginError):
+        collection.run_event("on_pre_build", "value")
+    assert sys.stdout is before
+
+
+def test_nested_dispatch_restores_stdout_at_the_outer_exit(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A handler that dispatches another event stays redirected until it returns itself."""
+    collection = PluginCollection()
+    before = sys.stdout
+    restored_early: list[bool] = []
+
+    def inner(item: str, **_: object) -> None:
+        print("inner")
+
+    def outer(item: str, **_: object) -> None:
+        collection.run_event("on_pre_build", item)
+        restored_early.append(sys.stdout is before)
+        print("outer")
+
+    collection.register("on_pre_build", inner)
+    collection.register("on_config", outer)
+    collection.run_event("on_config", "value")
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", "inner\nouter\n")
+    assert restored_early == [False]
+    assert sys.stdout is before
+
+
+def _site_with_a_metadata_error(project_dir: Path) -> Path:
+    """Give ``project_dir`` a page with an unusable date and a hook that logs ``on_env``."""
+    (project_dir / "content" / "blog" / "posts" / "bad.md").write_text(
+        "---\ntitle: Bad\ndate: never\n---\nBad.\n", encoding="utf-8"
+    )
+    hooks_dir = project_dir / "hooks"
+    hooks_dir.mkdir(exist_ok=True)
+    (hooks_dir / "env.py").write_text(
+        "from pathlib import Path\n\n"
+        "LOG = Path(__file__).parent.parent / 'env.log'\n\n\n"
+        "def on_env(env, config):\n"
+        "    with LOG.open('a', encoding='utf-8') as handle:\n"
+        "        handle.write('on_env\\n')\n",
+        encoding="utf-8",
+    )
+    return project_dir / "env.log"
+
+
+def test_failing_build_fires_no_on_env(project: Path) -> None:
+    """A build that fails on metadata fires no ``on_env``, as before."""
+    log = _site_with_a_metadata_error(project)
+    with pytest.raises(BuildError):
+        build(project / "bartleby.yml")
+    assert not log.exists()
+
+
+@pytest.mark.parametrize(("env_on_failure", "fired"), [(False, 0), (True, 1)])
+def test_render_content_fires_on_env_on_a_metadata_error_only_when_asked(
+    project: Path, env_on_failure: bool, fired: int
+) -> None:
+    """``env_on_failure`` fires ``on_env`` exactly once before the metadata error leaves."""
+    from bartleby.build import PagePlacementError
+
+    log = _site_with_a_metadata_error(project)
+    with pytest.raises(PagePlacementError) as exc_info:
+        render_content(project / "bartleby.yml", command="validate", env_on_failure=env_on_failure)
+    lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    assert lines == ["on_env"] * fired
+    assert (exc_info.value.env is not None) is env_on_failure
+
+
+def test_overlapping_hooks_on_two_threads_route_each_print(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """While any hook runs every print goes to stderr, whichever hook ends first.
+
+    ``on_serve`` returns on the main thread while a rebuild hook is still running on a
+    worker, as in ``serve``: both threads' prints go to stderr until the worker's hook ends,
+    and once both end ``sys.stdout`` is the stream it was.
+    """
+    collection = PluginCollection()
+    worker_inside, serve_done = threading.Event(), threading.Event()
+    worker = threading.Thread(target=lambda: collection.run_event("on_page_markdown", "md"))
+
+    def serve_handler(item: str, **_: object) -> None:
+        print("serve hook")
+        worker.start()
+        assert worker_inside.wait(timeout=10)
+
+    def page_handler(item: str, **_: object) -> None:
+        worker_inside.set()
+        assert serve_done.wait(timeout=10)
+        print("worker hook")
+
+    collection.register("on_serve", serve_handler)
+    collection.register("on_page_markdown", page_handler)
+    before = sys.stdout
+    collection.run_event("on_serve", "server")
+    print("main during the worker hook")
+    serve_done.set()
+    worker.join(timeout=10)
+    print("main after both")
+    captured = capsys.readouterr()
+    assert captured.out == "main after both\n"
+    assert captured.err == "serve hook\nmain during the worker hook\nworker hook\n"
+    assert sys.stdout is before
+
+
+def test_print_from_a_thread_a_hook_starts_goes_to_stderr(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A hook that prints from a thread pool it starts and joins still prints on stderr."""
+    collection = PluginCollection()
+
+    def handler(item: str, **_: object) -> None:
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(lambda index: print(f"optimized image {index}"), range(2)))
+
+    collection.register("on_post_build", handler)
+    collection.run_event("on_post_build", "config")
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert sorted(captured.err.splitlines()) == ["optimized image 0", "optimized image 1"]

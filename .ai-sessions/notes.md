@@ -72,3 +72,4 @@
 
 - src/bartleby/plugins.py (simplify-dropped, decision): While a hook runs, a print from a thread outside any hook goes to stderr too, where the per-thread version left it on stdout. The last validator pass upheld the drop: the dev server writes its own lines to the stdout it holds from construction, so they stay on stdout.
 - src/bartleby/urls.py:181 (slug.empty, decision): A `slug` that slugifies to nothing (`!!!`) puts the page at its parent directory's URL with no message, as `{slug}` already does under url_base. The spec does not say whether that is an error, a warning, or a fall back to the file name.
+- src/bartleby/build.py (static-colocated.shared-path, decision): With static/robots.txt and content/robots.txt both present, the output holds the co-located file and nothing is logged. spec.md covers only build-written files; it does not say whether a static and co-located clash warns.
